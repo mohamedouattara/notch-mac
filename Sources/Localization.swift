@@ -277,6 +277,7 @@ private let frenchStrings: [String: String] = [
         "Allow": "Autoriser",
         "Deny": "Refuser",
         "Notification": "Notification",
+        "Volume": "Volume",
         "Open": "Ouvrir",
         "Click to open": "Cliquer pour ouvrir",
         "Notifications": "Notifications",

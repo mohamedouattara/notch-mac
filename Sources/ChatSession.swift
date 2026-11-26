@@ -15,8 +15,12 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var seconds: Double? = nil
     var clipboard: String? = nil
     var provider: String? = nil
+    var quickAction: AIAction? = nil
 
     var promptText: String {
+        if let quickAction {
+            return quickAction.instructions + "\n\n<text>\n" + text + "\n</text>"
+        }
         guard let clipboard else { return text }
         return text + "\n\n<clipboard>\n" + clipboard + "\n</clipboard>"
     }
@@ -94,6 +98,7 @@ final class ChatSession: ObservableObject {
     private var needsHistory = false
     private struct Turn {
         let prompt: String
+        let web: Bool
         var tried: Set<AIAgent> = []
     }
     private var turn: Turn?
@@ -284,8 +289,12 @@ final class ChatSession: ObservableObject {
         writeSaved()
     }
 
+    var lastAnswerText: String? {
+        messages.last { $0.role == .assistant && !$0.text.isEmpty }?.text
+    }
+
     func copyLast() {
-        guard let text = messages.last(where: { $0.role == .assistant })?.text else { return }
+        guard let text = lastAnswerText else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
     }
@@ -297,28 +306,40 @@ final class ChatSession: ObservableObject {
         send(raw, clipboard: clip.flatMap { $0.isEmpty ? nil : $0 })
     }
 
-    private func send(_ raw: String, clipboard: String?) {
+    func apply(_ action: AIAction, to input: String) {
+        guard state != .waiting else { return }
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return show(L("The clipboard contains no text.")) }
+        guard text.count <= AISession.maxCharacters else {
+            return show(String(format: L("Text too long (%d characters, %d at most)."), text.count, AISession.maxCharacters))
+        }
+        send(text, clipboard: nil, quickAction: action)
+    }
+
+    private func send(_ raw: String, clipboard: String?, quickAction: AIAction? = nil) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, state != .waiting else { return }
-        let user = ChatMessage(role: .user, text: text, clipboard: clipboard)
+        let user = ChatMessage(role: .user, text: text, clipboard: clipboard, quickAction: quickAction)
+        let prompt = user.promptText
+        let web = quickAction == nil && webAccess
         messages.append(user)
         messages.append(ChatMessage(role: .assistant, text: ""))
-        turn = Turn(prompt: user.promptText)
+        turn = Turn(prompt: prompt, web: web)
         state = .waiting
         turnStart = Date()
         firstTextAt = nil
-        if depth != .quick {
-            if multiAgentUnavailable == nil { return runDebate(question: user.promptText) }
+        if quickAction == nil && depth != .quick {
+            if multiAgentUnavailable == nil { return runDebate(question: prompt) }
             depth = .quick
         }
-        if auto, multiAgentUnavailable == nil, forcedTier == nil, TaskRouter.classify(action: nil, text: user.promptText).0 == .demanding {
+        if quickAction == nil, auto, multiAgentUnavailable == nil, forcedTier == nil, TaskRouter.classify(action: nil, text: prompt).0 == .demanding {
             show(L("Demanding question: Debate mode (⌘3) has Claude and Codex challenge each other for a safer answer."))
         }
         if auto, !limitedAgents.contains(.claudeCode), !missingAgents.contains(.claudeCode) {
             // Niveau de la tâche (jamais redescendu dans la conversation), puis le plus rapide des modèles adaptés.
             // Avec le web, chercher et synthétiser des sources demande au moins le niveau standard.
-            let minimum = webAccess ? max(tier ?? .standard, .standard) : tier
-            let d = TaskRouter.decide(action: nil, text: user.promptText, minimum: minimum, forced: forcedTier)
+            let minimum = web ? max(tier ?? .standard, .standard) : tier
+            let d = TaskRouter.decide(action: quickAction, text: quickAction == nil ? prompt : text, minimum: minimum, forced: forcedTier)
             tier = d.tier
             setRoute(agent: .claudeCode, model: d.model)
             label = "Auto · \(d.tier.title) → \(TaskRouter.modelTitle(d.model)) · \(d.reason)"
@@ -341,7 +362,7 @@ final class ChatSession: ObservableObject {
         turn?.tried.insert(agent)
         attemptID = UUID()
         let text = needsHistory ? contextualPrompt(request.prompt) : request.prompt
-        if agent == .codex { sendCodex(text) } else { sendClaude(text) }
+        if agent == .codex { sendCodex(text, web: request.web) } else { sendClaude(text, web: request.web) }
     }
 
     private func availableAlternative(excluding excluded: Set<AIAgent>) -> AIAgent? {
@@ -368,18 +389,18 @@ final class ChatSession: ObservableObject {
 
     private static let basePrompt = "You are a chat assistant built into the Mac's notch. Always answer in the language of the user's last message (French or English). Be brief and directly useful. Use Markdown when it helps: headings, lists, tables, code blocks with a language tag."
     /// Consigne selon l'accès au web : sans web, aucun outil ; avec le web, recherche autorisée et sources citées.
-    private var systemPrompt: String {
-        Self.basePrompt + (webAccess
+    private func systemPrompt(web: Bool) -> String {
+        Self.basePrompt + (web
             ? " When the question is about recent or verifiable facts, search the web, then cite your sources as Markdown links."
             : " Do not use any tool.")
     }
 
-    private func sendClaude(_ text: String) {
+    private func sendClaude(_ text: String, web: Bool) {
         // Modèle changé (niveau relevé) : la session repart avec le nouveau modèle, contexte conservé (--resume).
-        if process?.isRunning == true, runningModel != model || runningWeb != webAccess || runningEffort != effort {
+        if process?.isRunning == true, runningModel != model || runningWeb != web || runningEffort != effort {
             stopProcess(immediately: true)
         }
-        if process == nil || process?.isRunning != true { startClaude() }
+        if process == nil || process?.isRunning != true { startClaude(web: web) }
         let line: [String: Any] = ["type": "user", "message": ["role": "user", "content": [["type": "text", "text": text]]]]
         guard let input, let data = try? JSONSerialization.data(withJSONObject: line) else { return }
         do { try input.write(contentsOf: data + Data("\n".utf8)) }
@@ -387,7 +408,7 @@ final class ChatSession: ObservableObject {
         resetIdleTimer()
     }
 
-    private func startClaude() {
+    private func startClaude(web: Bool) {
         guard let path = CLIRunner.executable("claude") else { return fail(L("Claude Code is not installed.")) }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
@@ -395,8 +416,8 @@ final class ChatSession: ObservableObject {
         p.environment = CLIRunner.environment
         var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
                     "--verbose", "--settings", "{\"disableAllHooks\":true}",
-                    "--system-prompt", systemPrompt]
-        if webAccess {
+                    "--system-prompt", systemPrompt(web: web)]
+        if web {
             // ToolSearch : Claude Code s'en sert pour charger les outils web, différés par défaut.
             args += ["--allowedTools", "WebSearch WebFetch ToolSearch", "--disallowedTools", "Bash Edit Write Read Glob Grep NotebookEdit Task Agent"]
         } else {
@@ -446,7 +467,7 @@ final class ChatSession: ObservableObject {
         do { try p.run() } catch { return fail(String(format: L("Could not launch Claude Code: %@"), error.localizedDescription)) }
         process = p
         runningModel = model
-        runningWeb = webAccess
+        runningWeb = web
         runningEffort = effort
         input = inp.fileHandleForWriting
     }
@@ -488,11 +509,11 @@ final class ChatSession: ObservableObject {
         }
     }
 
-    private func sendCodex(_ text: String) {
+    private func sendCodex(_ text: String, web: Bool) {
         let id = attemptID
         let runner = CLIRunner()
         codexRunner = runner
-        runner.runCodexChat(text: systemPrompt + "\n\n" + text, model: model, resume: sessionID, web: webAccess, effort: effort.argument,
+        runner.runCodexChat(text: systemPrompt(web: web) + "\n\n" + text, model: model, resume: sessionID, web: web, effort: effort.argument,
                             onThread: { [weak self] thread in DispatchQueue.main.async {
                                 guard let self, self.attemptID == id else { return }
                                 self.sessionID = thread
@@ -615,7 +636,7 @@ final class ChatSession: ObservableObject {
         let question = messages[u]
         messages.removeSubrange(u...)
         retireSession()
-        send(question.text, clipboard: question.clipboard)
+        send(question.text, clipboard: question.clipboard, quickAction: question.quickAction)
     }
 
     func copy(_ message: ChatMessage) {

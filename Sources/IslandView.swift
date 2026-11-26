@@ -32,6 +32,7 @@ struct IslandView: View {
     let onAction: (URL) -> Void
     let onDismiss: (String) -> Void
     let onChat: () -> Void
+    let onChatResize: (ChatResize) -> Void
 
     private var visibleIDs: Set<String> { Set(store.visible.map(\.id)) }
     private var ordered: [Activity] {
@@ -115,7 +116,7 @@ struct IslandView: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: model.geometry.notch.height)   // zone de la caméra
             if chat.open && model.peeking == nil {
-                ChatView(chat: chat).frame(height: IslandModel.chatHeight - 8)
+                ChatView(chat: chat, onResize: onChatResize).frame(height: max(1, model.chatSize.height - 8))
             } else if ai.isShowing && model.peeking == nil {
                 AIResultView(ai: ai).frame(height: IslandModel.aiResultHeight)
             } else if let peek = model.peeking {
@@ -128,7 +129,7 @@ struct IslandView: View {
             }
         }
         .padding(.horizontal, 16)
-        .frame(width: IslandModel.expandedWidth)
+        .frame(width: size.width)
     }
 
     private var activities: some View {

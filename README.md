@@ -193,6 +193,9 @@ From a script or a keyboard shortcut tool: `notch ai summarize | rephrase | tran
 
 Press **⌃⌥Space** (or the purple button in the AI bar) and type: Notch keeps the focus without activating itself, like Spotlight. A clipboard button attaches the copied text to your question.
 
+- **Resize the chat** by dragging its lower-right corner. The header’s resize menu also offers step-by-step adjustment, **Maximize chat**, and **Reset chat size**. Notch remembers your size and fits it to the display.
+- **Quick actions** beside the message field can summarize, rephrase, translate or explain the draft, last answer or clipboard. Notch adds the result to the conversation. Each action uses one agent and leaves the draft intact.
+
 - **Model** lets you pick a Claude Code or Codex model and its reasoning effort for Quick chat. Changes apply to the next message in the same conversation. Notch reuses the current agent session when possible and sends the conversation transcript when switching between CLIs.
 - **Usage limits** switch Quick chat to the other installed CLI on demand. Verified, Debate and Second Opinion pause with a reason while either agent is unavailable. The **Model** menu lets you retry two-agent modes after access returns. There are no background quota checks.
 - **Code blocks** use syntax highlighting for common languages once the answer finishes. The copy button preserves the original text.
@@ -274,7 +277,7 @@ The full reference (endpoints, fields, kinds, colors) is in [docs/API.md](docs/A
 
 - **Activities and pointer tracking are event-driven.** A single timer handles activity expiry. Hover closure uses a one-shot delay after the pointer exits.
 - **The folded island uses static indicators.** With **Reduce Motion**, springs and symbol effects become short fades.
-- **The window has a fixed size:** a transparent AppKit panel and a lightweight pointer sensor keep transitions smooth.
+- **The activity panel has a fixed size.** The chat resizes on drag or menu events, and a lightweight sensor handles pointer entry and exit.
 - **AI runs only on demand.** Streamed text is redrawn at most 10 times per second.
 - **Pending permission requests use no processor** while waiting.
 

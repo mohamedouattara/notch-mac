@@ -6,6 +6,8 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 
 ### Attention and chat
 
+- Resize the chat by dragging its corner, or maximize and reset it from the header. The chosen size is remembered.
+- Run summarize, rephrase, translate and explain on the draft, last answer or clipboard from the chat composer.
 - Prioritize pending agent requests around the notch and open their activity list with Control–Option–A.
 - Configure app notification previews individually and hide their text when sharing your screen.
 - Replay a sample activity and check the state of Claude Code, Codex and SysMon integrations locally.

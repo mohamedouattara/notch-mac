@@ -5,6 +5,7 @@ import Carbon
 /// Conversation dans l'île, à la façon de Messages : vos messages à droite, les réponses à gauche, au fil de l'eau.
 struct ChatView: View {
     @ObservedObject var chat: ChatSession
+    let onResize: (ChatResize) -> Void
     @State private var draft = ""
     @State private var attach = false
     @FocusState private var focused: Bool
@@ -62,6 +63,19 @@ struct ChatView: View {
             inputBar
         }
         .padding(.vertical, 8)
+        .padding(.bottom, 12)
+        .overlay(alignment: .bottomTrailing) {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.5))
+                .frame(width: 28, height: 20)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .onChanged { _ in onResize(.drag(NSEvent.mouseLocation)) }
+                    .onEnded { _ in onResize(.endDrag) })
+                .help(L("Drag to resize the chat"))
+                .accessibilityHidden(true)
+        }
         .onAppear { focused = true }
         .onChange(of: chat.open) { _, open in if open { focused = true } }
         .onExitCommand { chat.close() }
@@ -75,6 +89,7 @@ struct ChatView: View {
                 Text(chat.label).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
+                resizeMenu
                 iconButton("xmark", L("Close (Esc)")) { chat.close() }
             }
             HStack(spacing: 6) {
@@ -90,6 +105,23 @@ struct ChatView: View {
                 labelButton("doc.on.doc", L("Copy"), help: L("Copy the last answer")) { chat.copyLast() }
             }
         }
+    }
+
+    private var resizeMenu: some View {
+        Menu {
+            Button(L("Larger")) { onResize(.adjust(CGSize(width: 120, height: 80))) }
+            Button(L("Smaller")) { onResize(.adjust(CGSize(width: -120, height: -80))) }
+            Divider()
+            Button(L("Maximize chat")) { onResize(.maximize) }
+            Button(L("Reset chat size")) { onResize(.reset) }
+        } label: {
+            Image(systemName: "rectangle.expand.vertical")
+                .font(.system(size: 12, weight: .semibold))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(L("Resize chat"))
+        .accessibilityLabel(L("Resize chat"))
     }
 
     private var routeMenu: some View {
@@ -164,6 +196,7 @@ struct ChatView: View {
         HStack {
             depthPicker
             Spacer(minLength: 6)
+            quickActionMenu
         }
         if let reason = chat.multiAgentUnavailable {
             Label(reason, systemImage: "pause.circle")
@@ -196,6 +229,36 @@ struct ChatView: View {
             .help(chat.state == .waiting ? L("Stop") : L("Send"))
             .accessibilityLabel(chat.state == .waiting ? L("Stop") : L("Send"))
         }
+        }
+    }
+
+    private var quickActionMenu: some View {
+        Menu {
+            if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Menu(L("Draft")) { quickActions { draft } }
+            }
+            if let answer = chat.lastAnswerText {
+                Menu(L("Last answer")) { quickActions { answer } }
+            }
+            Menu(L("Clipboard")) { quickActions { NSPasteboard.general.string(forType: .string) ?? "" } }
+        } label: {
+            Label(L("Quick actions"), systemImage: "bolt.fill")
+                .font(.system(size: 11, weight: .semibold))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(chat.state == .waiting)
+        .help(L("Apply a quick action in this conversation"))
+    }
+
+    private func quickActions(text: @escaping () -> String) -> some View {
+        ForEach(AIAction.allCases) { action in
+            Button {
+                chat.apply(action, to: text())
+                focused = true
+            } label: {
+                Label(action.title, systemImage: action.symbol)
+            }
         }
     }
 
@@ -236,7 +299,7 @@ struct ChatView: View {
 
     private func send() {
         let text = draft
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard chat.state != .waiting, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         draft = ""
         chat.send(text, attachClipboard: attach)
         attach = false
@@ -265,8 +328,16 @@ struct Bubble: View {
         if message.role == .user {
             HStack {
                 Spacer(minLength: 60)
-                Text(message.text + (message.clipboard != nil ? "\n📋 " + L("clipboard attached") : ""))
-                    .font(.system(size: 12.5)).foregroundStyle(.white).textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 4) {
+                    if let action = message.quickAction {
+                        Label(action.title, systemImage: action.symbol).font(.system(size: 11, weight: .semibold))
+                    }
+                    Text(message.text + (message.clipboard != nil ? "\n📋 " + L("clipboard attached") : ""))
+                        .font(.system(size: 12.5))
+                        .lineLimit(message.quickAction == nil ? nil : 3)
+                        .textSelection(.enabled)
+                }
+                    .foregroundStyle(.white)
                     .padding(.horizontal, 11).padding(.vertical, 7)
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .controlAccentColor)))
             }

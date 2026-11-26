@@ -5,7 +5,7 @@ import Security
 /// Actions IA rapides sur le presse-papiers (API Claude, appel direct en HTTP : pas de SDK officiel pour Swift).
 /// Sobriété : rien ne tourne en arrière-plan ; la clé n'est lue qu'au moment de l'action ; l'affichage du texte
 /// reçu est regroupé (10 fois par seconde au plus) au lieu d'être redessiné à chaque fragment.
-enum AIAction: String, CaseIterable, Identifiable {
+enum AIAction: String, CaseIterable, Identifiable, Codable {
     case summarize, rephrase, translate, explain
     var id: String { rawValue }
 

@@ -32,6 +32,7 @@ struct NotchShape: Shape {
 /// Dimensions de l'encoche (ou de la pastille dessinée sur un écran sans encoche).
 struct NotchGeometry: Equatable {
     var screenFrame: CGRect
+    var visibleFrame: CGRect
     var notch: CGSize
     var hasNotch: Bool
 
@@ -40,11 +41,13 @@ struct NotchGeometry: Equatable {
         let frame = screen.frame
         if screen.safeAreaInsets.top > 0,
            let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
-            return NotchGeometry(screenFrame: frame, notch: CGSize(width: frame.width - left.width - right.width,
-                                                                  height: screen.safeAreaInsets.top), hasNotch: true)
+            return NotchGeometry(screenFrame: frame, visibleFrame: screen.visibleFrame,
+                                 notch: CGSize(width: frame.width - left.width - right.width,
+                                               height: screen.safeAreaInsets.top), hasNotch: true)
         }
         let menuBar = max(frame.maxY - screen.visibleFrame.maxY, 24)
-        return NotchGeometry(screenFrame: frame, notch: CGSize(width: 190, height: menuBar), hasNotch: false)
+        return NotchGeometry(screenFrame: frame, visibleFrame: screen.visibleFrame,
+                             notch: CGSize(width: 190, height: menuBar), hasNotch: false)
     }
 }
 
@@ -63,7 +66,10 @@ final class IslandModel: ObservableObject {
     static let maxRows = 6
     static let aiBarHeight: CGFloat = 40
     static let aiResultHeight: CGFloat = 280
-    static let chatHeight: CGFloat = 380
+    static let defaultChatSize = CGSize(width: expandedWidth, height: 380)
+    static let panelSidePadding: CGFloat = 80
+    private static let minimumChatHeight: CGFloat = 300
+    @Published var chatSize = IslandModel.defaultChatSize
     /// Conversation ouverte : l'île prend la hauteur de la conversation et reste ouverte.
     @Published var chatShowing = false
     /// Réponse IA affichée : l'île reste ouverte et prend la hauteur du panneau de réponse.
@@ -76,13 +82,26 @@ final class IslandModel: ObservableObject {
 
     static func rowLimit(media: Bool) -> Int { maxRows - (media ? 1 : 0) }
 
+    var maximumChatSize: CGSize {
+        let center = geometry.screenFrame.midX
+        let halfWidth = min(center - geometry.visibleFrame.minX, geometry.visibleFrame.maxX - center)
+        return CGSize(width: max(1, halfWidth * 2 - Self.panelSidePadding),
+                      height: max(1, geometry.screenFrame.maxY - geometry.visibleFrame.minY - geometry.notch.height - 32))
+    }
+
+    func fittingChatSize(_ size: CGSize) -> CGSize {
+        let limit = maximumChatSize
+        return CGSize(width: min(max(Self.defaultChatSize.width, size.width), limit.width),
+                      height: min(max(Self.minimumChatHeight, size.height), limit.height))
+    }
+
     /// Taille de l'île (hors raccords concaves). Repliée : ailes seulement s'il reste des notifications visibles ;
     /// ouverte : toutes les activités récentes (6 lignes au plus).
     func islandSize(visibleCount: Int, totalCount: Int) -> CGSize {
         let g = geometry.notch
         if expanded {
             if chatShowing && peeking == nil {
-                return CGSize(width: IslandModel.expandedWidth, height: g.height + IslandModel.chatHeight)
+                return CGSize(width: chatSize.width, height: g.height + chatSize.height)
             }
             if aiShowing && peeking == nil {
                 return CGSize(width: IslandModel.expandedWidth, height: g.height + IslandModel.aiResultHeight + 14)
@@ -99,13 +118,12 @@ final class IslandModel: ObservableObject {
     var topRadius: CGFloat { expanded ? 16 : 7 }
 }
 
-/// Fenêtre de l'île, à la façon de BoringNotch : une fenêtre transparente de taille fixe qui ne bouge jamais ;
-/// seule la forme s'anime à l'intérieur (aucun redimensionnement de fenêtre, donc aucune saccade).
-///
-/// Souris : la grande fenêtre ignore la souris par défaut (sinon elle bloquerait la barre des menus, même transparente).
-/// Un capteur invisible, aux dimensions de l'île visible, détecte l'arrivée de la souris ; la grande fenêtre
-/// devient alors cliquable, et une vérification légère (4 fois par seconde, seulement île ouverte) la referme
-/// quand la souris s'éloigne.
+enum ChatResize: Equatable {
+    case drag(CGPoint), endDrag, adjust(CGSize), maximize, reset
+}
+
+/// The island animates within its panel. Chat resizing adjusts the panel on user events while keeping it anchored to the notch.
+/// A small sensor and a tracking area handle pointer entry and exit.
 @MainActor
 final class IslandController {
     private let store: ActivityStore
@@ -120,6 +138,9 @@ final class IslandController {
     private var peekEnd: DispatchWorkItem?
     private var pendingClose: DispatchWorkItem?
     private var keyboardOpen = false
+    private static let chatSizeKey = "chatWindowSize"
+    private var preferredChatSize = IslandModel.defaultChatSize
+    private var resizeStart: (cursor: CGPoint, size: CGSize)?
     /// Île masquée depuis le menu (le bus continue de recevoir les activités).
     private(set) var isHidden = false
     /// Menu du clic droit sur l'île (fourni par l'app).
@@ -158,11 +179,16 @@ final class IslandController {
         // 1 % d'opacité, invisible à l'œil, suffit pour recevoir les entrées et sorties de la souris.
         sensor.backgroundColor = NSColor(white: 0, alpha: 0.01)
         panel.ignoresMouseEvents = true
+        if let saved = UserDefaults.standard.array(forKey: Self.chatSizeKey) as? [Double], saved.count == 2,
+           saved[0].isFinite, saved[1].isFinite, saved[0] > 0, saved[1] > 0 {
+            preferredChatSize = CGSize(width: saved[0], height: saved[1])
+        }
 
         let view = IslandView(model: model, store: store, ai: ai, chat: chat, media: NowPlayingService.shared,
                               onAction: { [weak self] url in self?.perform(url) },
                               onDismiss: { store.remove($0) },
-                              onChat: { [weak self] in self?.openChat() })
+                              onChat: { [weak self] in self?.openChat() },
+                              onChatResize: { [weak self] in self?.resizeChat($0) })
         let hosting = FirstMouseHostingView(rootView: view)
         hosting.onEnter = { [weak self] in self?.cancelClose() }
         hosting.onExit = { [weak self] in self?.scheduleClose() }
@@ -397,12 +423,49 @@ final class IslandController {
         withAnimation(open ? Self.openAnimation : Self.closeAnimation) { model.chatShowing = open }
         refresh()
         if !open {
+            finishChatResize()
             panel.resignKey()
             // Fermeture : l'île se replie si la souris n'est plus dessus.
             if !islandRect().insetBy(dx: -6, dy: -6).contains(NSEvent.mouseLocation) {
                 closeActivities()
             }
         }
+    }
+
+    private func resizeChat(_ change: ChatResize) {
+        if case .endDrag = change { finishChatResize(); return }
+        guard chat.open, model.expanded else { return }
+        let size: CGSize
+        switch change {
+        case .drag(let cursor):
+            if resizeStart == nil { resizeStart = (cursor, model.chatSize) }
+            guard let start = resizeStart else { return }
+            size = CGSize(width: start.size.width + 2 * (cursor.x - start.cursor.x),
+                          height: start.size.height + start.cursor.y - cursor.y)
+        case .adjust(let offset):
+            size = CGSize(width: model.chatSize.width + offset.width, height: model.chatSize.height + offset.height)
+        case .maximize: size = model.maximumChatSize
+        case .reset: size = IslandModel.defaultChatSize
+        case .endDrag: return
+        }
+        let fitted = model.fittingChatSize(size)
+        if model.chatSize != fitted {
+            model.chatSize = fitted
+            refresh()
+        }
+        if resizeStart == nil { saveChatSize(change == .reset ? size : fitted) }
+    }
+
+    private func finishChatResize() {
+        guard let start = resizeStart else { return }
+        resizeStart = nil
+        if start.size != model.chatSize { saveChatSize(model.chatSize) }
+    }
+
+    private func saveChatSize(_ size: CGSize) {
+        guard size != preferredChatSize else { return }
+        preferredChatSize = size
+        UserDefaults.standard.set([Double(size.width), Double(size.height)], forKey: Self.chatSizeKey)
     }
 
     private func perform(_ url: URL) {
@@ -420,22 +483,28 @@ final class IslandController {
         return CGRect(x: g.screenFrame.midX - width / 2, y: g.screenFrame.maxY - size.height, width: width, height: size.height)
     }
 
-    /// Fenêtre fixe centrée sur l'encoche, assez grande pour l'île ouverte (5 lignes) et son ombre.
     private func place() {
         model.geometry = .current()
-        let g = model.geometry
-        let size = CGSize(width: IslandModel.expandedWidth + 80,
-                          height: g.notch.height + CGFloat(IslandModel.maxRows) * IslandModel.rowHeight
-                              + IslandModel.aiBarHeight + 70)
-        panel.setFrame(CGRect(x: g.screenFrame.midX - size.width / 2, y: g.screenFrame.maxY - size.height,
-                              width: size.width, height: size.height), display: true)
+        model.chatSize = model.fittingChatSize(preferredChatSize)
         refresh()
+    }
+
+    private func fitPanel() {
+        let g = model.geometry
+        let chatSize = model.chatShowing && model.expanded ? model.chatSize : .zero
+        let width = min(g.screenFrame.width, max(IslandModel.expandedWidth, chatSize.width) + IslandModel.panelSidePadding)
+        let activityHeight = CGFloat(IslandModel.maxRows) * IslandModel.rowHeight + IslandModel.aiBarHeight + 70
+        let height = min(g.screenFrame.height, g.notch.height + max(activityHeight, chatSize.height + 32))
+        let frame = CGRect(x: g.screenFrame.midX - width / 2, y: g.screenFrame.maxY - height,
+                           width: width, height: height)
+        if panel.frame != frame { panel.setFrame(frame, display: panel.isVisible) }
     }
 
     /// Capteur ajusté à l'île visible ; fenêtres masquées sur un écran sans encoche quand il n'y a rien à dire.
     private var trackIsland: ((CGRect) -> Void)?
 
     func refresh() {
+        fitPanel()
         let rect = islandRect()
         if sensor.frame != rect { sensor.setFrame(rect, display: false) }
         let visible = !isHidden && !LockScreen.shared.locked && (model.expanded || model.geometry.hasNotch || !store.visible.isEmpty || model.mediaWings)

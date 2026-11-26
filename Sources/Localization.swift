@@ -32,6 +32,17 @@ func L(_ english: String) -> String {
 }
 
 private let frenchStrings: [String: String] = [
+        "Apply a quick action in this conversation": "Appliquer une action rapide dans cette conversation",
+        "Clipboard": "Presse-papiers",
+        "Draft": "Brouillon",
+        "Drag to resize the chat": "Faites glisser pour redimensionner le chat",
+        "Larger": "Agrandir",
+        "Last answer": "Dernière réponse",
+        "Maximize chat": "Maximiser le chat",
+        "Quick actions": "Actions rapides",
+        "Reset chat size": "Rétablir la taille du chat",
+        "Resize chat": "Redimensionner le chat",
+        "Smaller": "Réduire",
         "Activity timestamps refer to the current Notch session.": "Les horaires concernent la session Notch en cours.",
         "Agent requests waiting: %d": "%d demande(s) d’agent en attente",
         "App installed · waiting for activity": "App installée · en attente d’activité",

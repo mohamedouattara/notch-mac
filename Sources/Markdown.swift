@@ -227,22 +227,23 @@ struct TableBlock: View {
     let size: CGFloat
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
-                GridRow { ForEach(Array(header.enumerated()), id: \.offset) { _, h in cell(h).fontWeight(.semibold) } }
-                Divider().overlay(.white.opacity(0.25))
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    GridRow {
-                        ForEach(0..<header.count, id: \.self) { c in cell(c < row.count ? row[c] : "") }
-                    }
+        // Cells wrap inside the width of the chat: nothing is cut off at the right edge.
+        Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 5) {
+            GridRow { ForEach(Array(header.enumerated()), id: \.offset) { _, h in cell(h).fontWeight(.semibold) } }
+            Divider().overlay(.white.opacity(0.25))
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                GridRow {
+                    ForEach(0..<header.count, id: \.self) { c in cell(c < row.count ? row[c] : "") }
                 }
             }
-            .padding(9)
         }
+        .padding(9)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.white.opacity(0.06)))
     }
 
-    private func cell(_ s: String) -> Text {
+    private func cell(_ s: String) -> some View {
         Text((try? AttributedString(markdown: s)) ?? AttributedString(s)).font(.system(size: size - 1))
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

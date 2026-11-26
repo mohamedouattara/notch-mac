@@ -221,6 +221,8 @@ final class CLIRunner {
         var buffer = Data()
         var errors = Data()
         var failure: String?
+        var hasCodexMessage = false
+        let outputLock = NSLock()
         let parse: (String) -> Void = { line in
             guard let event = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { return }
             if agent == .codex {
@@ -229,7 +231,10 @@ final class CLIRunner {
                     if let id = event["thread_id"] as? String { onThread?(id) }
                 case "item.completed":
                     if let item = event["item"] as? [String: Any], item["type"] as? String == "agent_message",
-                       let text = item["text"] as? String { onText(text) }
+                       let text = item["text"] as? String, !text.isEmpty {
+                        onText((hasCodexMessage ? "\n\n" : "") + text)
+                        hasCodexMessage = true
+                    }
                 case "turn.failed", "error":
                     let detail = event["error"] as? [String: Any]
                     let message = (detail?["message"] ?? event["message"]) as? String
@@ -249,28 +254,36 @@ final class CLIRunner {
             }
         }
         out.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            guard !chunk.isEmpty else { return }
-            buffer.append(chunk)
-            while let newline = buffer.firstIndex(of: 0x0A) {
-                let line = String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self)
-                buffer.removeSubrange(buffer.startIndex...newline)
-                parse(line)
+            outputLock.withLock {
+                let chunk = handle.availableData
+                guard !chunk.isEmpty else { return }
+                buffer.append(chunk)
+                while let newline = buffer.firstIndex(of: 0x0A) {
+                    let line = String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self)
+                    buffer.removeSubrange(buffer.startIndex...newline)
+                    parse(line)
+                }
             }
         }
-        err.fileHandleForReading.readabilityHandler = { handle in errors.append(handle.availableData) }
+        err.fileHandleForReading.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            outputLock.withLock { errors = Data((errors + chunk).suffix(4096)) }
+        }
         p.terminationHandler = { proc in
             out.fileHandleForReading.readabilityHandler = nil
             err.fileHandleForReading.readabilityHandler = nil
             // Fin de la sortie qui n'aurait pas encore été lue.
-            buffer.append(out.fileHandleForReading.readDataToEndOfFile())
-            for line in String(decoding: buffer, as: UTF8.self).split(separator: "\n") { parse(String(line)) }
-            if proc.terminationReason == .uncaughtSignal { return onFinish(nil) }   // arrêté par l'utilisateur
-            if proc.terminationStatus != 0, failure == nil {
-                let tail = String(decoding: errors.suffix(400), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                failure = String(format: L("%@ stopped (code %d)"), agent.title, Int(proc.terminationStatus)) + (tail.isEmpty ? "." : " : " + tail)
+            let error = outputLock.withLock { () -> String? in
+                buffer.append(out.fileHandleForReading.readDataToEndOfFile())
+                for line in String(decoding: buffer, as: UTF8.self).split(separator: "\n") { parse(String(line)) }
+                if proc.terminationReason == .uncaughtSignal { return nil }
+                if proc.terminationStatus != 0, failure == nil {
+                    let tail = String(decoding: errors.suffix(400), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                    return String(format: L("%@ stopped (code %d)"), agent.title, Int(proc.terminationStatus)) + (tail.isEmpty ? "." : " : " + tail)
+                }
+                return failure
             }
-            onFinish(failure)
+            onFinish(error)
         }
         do {
             try p.run()

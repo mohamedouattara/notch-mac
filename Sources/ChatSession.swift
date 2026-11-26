@@ -197,6 +197,8 @@ final class ChatSession: ObservableObject {
         messages = []
         sessionID = nil
         state = .idle
+        notice = nil
+        activity = nil
         open = false
     }
 

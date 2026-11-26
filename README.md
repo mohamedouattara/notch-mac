@@ -155,8 +155,9 @@ notify = ["/Users/<you>/Library/Application Support/Notch/bin/codex-relay", "<or
 
 Without an existing `notify`, use the relay alone: `notify = [".../codex-relay"]`.
 
-> [!NOTE]
-> Codex only notifies the end of a turn, so Notch cannot show "Codex working" or Codex permission requests.
+The installer also adds a read-only observer to `~/.codex/hooks.json` for permission requests and their lifecycle. Existing hooks are preserved. If Codex asks you to review the new hooks, open `/hooks` in Codex and review the Notch observer. Approve or decline each tool request from Codex.
+
+Notch shows waiting agent requests in the island and sends macOS banners when they arrive. Use **Notifications > Banners when an agent needs attention** to control desktop banners, and macOS System Settings to allow notifications from Notch.
 
 **In summary:** hooks for Claude Code, a transparent relay for Codex.
 
@@ -191,19 +192,22 @@ From a script or a keyboard shortcut tool: `notch ai summarize | rephrase | tran
 
 ### Chat
 
-Press **⌃⌥Space** (or the purple button in the AI bar) and type: Notch keeps the focus without activating itself, like Spotlight. A clipboard button attaches the copied text to your question.
+Click the idle notch, choose **Open chat**, or press **⌃⌥Space**. The first screen shows up to five saved conversations. The chat supports **Return** to send, **Option–Return** for a new line, **⌘1–3** to switch between Quick, Verified and Debate, and **Esc** to close.
 
 - **Resize the chat** by dragging its lower-right corner. The header’s resize menu also offers step-by-step adjustment, **Maximize chat**, and **Reset chat size**. Notch remembers your size and fits it to the display.
 - **Quick actions** beside the message field can summarize, rephrase, translate or explain the draft, last answer or clipboard. Notch adds the result to the conversation. Each action uses one agent and leaves the draft intact.
 
 - **Model** lets you pick a Claude Code or Codex model and its reasoning effort for Quick chat. Changes apply to the next message in the same conversation. Notch reuses the current agent session when possible and sends the conversation transcript when switching between CLIs.
+- **Model usage** shows input, output and cached tokens by model for requests made through Notch since launch. Claude Code updates from streaming usage events. Codex updates after each turn. The popover also shows the latest subscription usage windows the CLIs reported.
+- **Attach a file** reads a local text file, CSV, code or a PDF with selectable text and includes the extracted text with your message. Image-only and locked PDFs cannot be read. The extracted text is kept locally if you save the chat.
+- **Create an image** runs a Codex turn with a dedicated output folder. Images and animated GIFs appear below the reply when Codex supplies a valid file. Select the filename to open it or **Download** to save the original file.
 - **Usage limits** switch Quick chat to the other installed CLI on demand. Verified, Debate and Second Opinion pause with a reason while either agent is unavailable. The **Model** menu lets you retry two-agent modes after access returns. There are no background quota checks.
 - **Code blocks** use syntax highlighting for common languages once the answer finishes. The copy button preserves the original text.
 
 [Watch the English chat demo with a SQL code block and a follow-up in French](docs/media/notch-chat.gif).
 
 - **Ephemeral by default:** when you close the chat, nothing is kept, including the agent's own session file.
-- **Keep** (bookmark button, *Garder*) saves the conversation, including attached clipboard text, locally. Reopen it from the **History** button or from **Menu > Saved conversations** to continue with its context.
+- **Keep** (bookmark button, *Garder*) saves the conversation, including attachments and generated images, locally. Reopen it from the chat start screen, **History** or **Menu > Saved conversations**.
 - **Web** (globe button) lets the agent search the web and read pages, and asks it to cite its sources. It is off by default because answers take longer (about 10 to 15 s instead of 3 to 5 s); while the agent searches, the island shows *Recherche sur le web…*. Turning it on or off during a conversation restarts the agent session with the same context. With the web on, the task level is at least *Standard*.
 
 Where saved conversations are stored:

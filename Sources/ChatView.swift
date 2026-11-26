@@ -8,6 +8,11 @@ struct ChatView: View {
     let onResize: (ChatResize) -> Void
     @State private var draft = ""
     @State private var attach = false
+    @State private var document: ChatDocument?
+    @State private var fileLoading = false
+    @State private var fileError: String?
+    @State private var createImage = false
+    @State private var showUsage = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -16,12 +21,16 @@ struct ChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
-                        if chat.messages.isEmpty { EmptyChat() }
+                        if chat.messages.isEmpty {
+                            EmptyChat()
+                            recentChats
+                        }
                         ForEach(chat.messages) { message in
                             let isLast = message.id == chat.messages.last?.id
                             VStack(alignment: .leading, spacing: 4) {
                                 Bubble(message: message, typing: chat.state == .waiting && isLast)
-                                if message.role == .assistant, !message.text.isEmpty, !(chat.state == .waiting && isLast) {
+                                if message.role == .assistant, (!message.text.isEmpty || message.images?.isEmpty == false),
+                                   !(chat.state == .waiting && isLast) {
                                     MessageFooter(message: message, isLast: isLast, chat: chat)
                                 }
                             }
@@ -89,6 +98,8 @@ struct ChatView: View {
                 Text(chat.label).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
+                iconButton("chart.bar.xaxis", L("Model usage")) { showUsage.toggle() }
+                    .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView() }
                 resizeMenu
                 iconButton("xmark", L("Close (Esc)")) { chat.close() }
             }
@@ -173,7 +184,7 @@ struct ChatView: View {
     private var depthPicker: some View {
         HStack(spacing: 2) {
             ForEach(Array(AnswerDepth.allCases.enumerated()), id: \.element) { index, d in
-                Button { chat.depth = d } label: {
+                Button { chat.selectDepth(d) } label: {
                     Text(d.title).font(.system(size: 11, weight: .semibold))
                         .padding(.horizontal, 10).padding(.vertical, 4)
                         .foregroundStyle(chat.depth == d ? .black : .white.opacity(0.75))
@@ -182,7 +193,6 @@ struct ChatView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(chat.state == .waiting || (d != .quick && chat.multiAgentUnavailable != nil))
-                .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
                 .help((d != .quick ? chat.multiAgentUnavailable : nil) ?? "\(d.detail) (⌘\(index + 1))")
             }
         }
@@ -204,9 +214,28 @@ struct ChatView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(reason)
         }
+        if let fileError {
+            Label(fileError, systemImage: "exclamationmark.triangle").font(.system(size: 11))
+                .foregroundStyle(Color(nsColor: .systemOrange))
+        }
+        if let document {
+            HStack(spacing: 5) {
+                Label(document.name, systemImage: "doc.text").lineLimit(1)
+                Button { self.document = nil } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).accessibilityLabel(L("Remove file"))
+            }
+            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
+        }
         HStack(spacing: 8) {
             iconButton("doc.on.clipboard", attach ? L("The clipboard will be attached") : L("Attach the clipboard"),
                        tint: attach ? Color(nsColor: .controlAccentColor) : nil) { attach.toggle() }
+            iconButton("paperclip", L("Attach a file"), tint: document == nil ? nil : Color(nsColor: .controlAccentColor)) {
+                chooseDocument()
+            }
+            .disabled(fileLoading || chat.state == .waiting)
+            iconButton("photo.badge.plus", createImage ? L("Image creation on · Codex") : L("Create an image with Codex"),
+                       tint: createImage ? Color(nsColor: .controlAccentColor) : nil) { createImage.toggle() }
+                .disabled(chat.state == .waiting)
             TextField(L("Ask…"), text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
@@ -214,6 +243,11 @@ struct ChatView: View {
                 .lineLimit(1...4)
                 .focused($focused)
                 .onSubmit(send)
+                .onKeyPress(keys: [.return], phases: .down) { press in
+                    if press.modifiers.contains(.option) || press.modifiers.contains(.shift) { return .ignored }
+                    send()
+                    return .handled
+                }
                 .padding(.horizontal, 10).padding(.vertical, 7)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.1)))
             // Send, or stop while an answer is being written (as in current chat apps).
@@ -225,10 +259,66 @@ struct ChatView: View {
                                      : draft.isEmpty ? .white.opacity(0.3) : Color(nsColor: .controlAccentColor))
             }
             .buttonStyle(.plain)
-            .disabled(draft.isEmpty && chat.state != .waiting)
+            .disabled((draft.isEmpty && document == nil && chat.state != .waiting) || fileLoading)
             .help(chat.state == .waiting ? L("Stop") : L("Send"))
             .accessibilityLabel(chat.state == .waiting ? L("Stop") : L("Send"))
         }
+        }
+    }
+
+    @ViewBuilder private var recentChats: some View {
+        if !chat.saved.isEmpty {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(L("Recent saved chats"))
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+                ForEach(chat.saved.prefix(5)) { conversation in
+                    Button {
+                        chat.resume(conversation)
+                        focused = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "bookmark")
+                            Text(conversation.title).lineLimit(1)
+                            Spacer(minLength: 8)
+                            Text(conversation.date.formatted(date: .abbreviated, time: .omitted))
+                                .font(.system(size: 10)).foregroundStyle(.white.opacity(0.55))
+                        }
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.9))
+                        .padding(.horizontal, 9).padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 14).padding(.top, 8)
+        }
+    }
+
+    private func chooseDocument() {
+        let picker = NSOpenPanel()
+        picker.canChooseDirectories = false
+        picker.allowsMultipleSelection = false
+        picker.message = L("Choose a text file, CSV, code or a PDF with selectable text.")
+        picker.begin { response in
+            guard response == .OK, let url = picker.url, chat.open else { return }
+            fileLoading = true
+            fileError = nil
+            Task {
+                let result = await Task.detached(priority: .userInitiated) { Result { try ChatDocument.read(url) } }.value
+                fileLoading = false
+                guard chat.open else { return }
+                switch result {
+                case .success(let selected):
+                    document = selected
+                case .failure(let error):
+                    switch error {
+                    case ChatDocument.ReadError.tooLarge: fileError = L("The file is too large to attach.")
+                    case ChatDocument.ReadError.noText: fileError = L("The file contains no extractable text.")
+                    default: fileError = L("This file could not be read as text or PDF.")
+                    }
+                }
+                focused = true
+            }
         }
     }
 
@@ -299,10 +389,15 @@ struct ChatView: View {
 
     private func send() {
         let text = draft
-        guard chat.state != .waiting, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard chat.state != .waiting, !fileLoading,
+              document != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         draft = ""
-        chat.send(text, attachClipboard: attach)
+        chat.send(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? L("Analyze this file.") : text,
+                  attachClipboard: attach, document: document, image: createImage)
         attach = false
+        createImage = false
+        document = nil
+        fileError = nil
     }
 
     private func iconButton(_ symbol: String, _ help: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
@@ -332,6 +427,9 @@ struct Bubble: View {
                     if let action = message.quickAction {
                         Label(action.title, systemImage: action.symbol).font(.system(size: 11, weight: .semibold))
                     }
+                    if let document = message.document {
+                        Label(document.name, systemImage: "paperclip").font(.system(size: 11, weight: .semibold))
+                    }
                     Text(message.text + (message.clipboard != nil ? "\n📋 " + L("clipboard attached") : ""))
                         .font(.system(size: 12.5))
                         .lineLimit(message.quickAction == nil ? nil : 3)
@@ -348,6 +446,7 @@ struct Bubble: View {
             VStack(alignment: .leading, spacing: 7) {
                 if let debate = message.debate { DebateBadge(result: debate) }
                 MarkdownView(text: message.text, highlightCode: !typing)
+                ForEach(message.images ?? []) { image in ChatImagePreview(artifact: image) }
                 if let debate = message.debate { DebateDetails(result: debate) }
             }
             .font(.system(size: 12.5))
@@ -472,12 +571,35 @@ final class GlobalHotKey {
 
 /// Panneau qui peut recevoir le clavier sans activer l'application (comme Spotlight).
 final class KeyablePanel: NSPanel {
-    var activityKey: ((NSEvent) -> Bool)?
+    var handleKey: ((NSEvent) -> Bool)?
+    var chatEditingKeys: (() -> Bool)?
     override var canBecomeKey: Bool { true }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown && activityKey?(event) == true { return }
+        if event.type == .keyDown && handleKey?(event) == true { return }
         super.sendEvent(event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if handleKey?(event) == true { return true }
+        if chatEditingKeys?() == true, let responder = firstResponder {
+            let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+            if let key = event.charactersIgnoringModifiers?.lowercased() {
+                if modifiers == [.command, .shift], key == "z", let undo = responder.undoManager, undo.canRedo {
+                    undo.redo()
+                    return true
+                }
+                if modifiers == .command {
+                    let actions = ["a": "selectAll:", "c": "copy:", "v": "paste:", "x": "cut:"]
+                    if let action = actions[key], responder.tryToPerform(NSSelectorFromString(action), with: self) { return true }
+                    if key == "z", let undo = responder.undoManager, undo.canUndo {
+                        undo.undo()
+                        return true
+                    }
+                }
+            }
+        }
+        return super.performKeyEquivalent(with: event)
     }
 }
 

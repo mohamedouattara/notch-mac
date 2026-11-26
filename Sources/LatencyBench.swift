@@ -95,7 +95,7 @@ final class LatencyBench: ObservableObject {
         let start = Date()
         var first: Double?
         let runner = CLIRunner()
-        runner.run(agent: agent, model: next.model, instructions: "Reply only: OK", input: "OK",
+        runner.run(agent: agent, model: next.model, instructions: "Reply only: OK", input: "OK", trackUsage: false,
                    onText: { _ in if first == nil { first = Date().timeIntervalSince(start) } },
                    onFinish: { [weak self] error in
                        DispatchQueue.main.async {

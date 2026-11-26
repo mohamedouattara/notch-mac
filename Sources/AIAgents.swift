@@ -162,10 +162,11 @@ final class CLIRunner {
     }
 
     /// Conversation avec Codex : un appel par message, en reprenant la session (`codex exec resume`).
-    func runCodexChat(text: String, model: String, resume: String?, web: Bool = false, effort: String? = nil, onThread: @escaping (String) -> Void,
+    func runCodexChat(text: String, model: String, resume: String?, web: Bool = false, effort: String? = nil, imageFolder: URL? = nil,
+                      onThread: @escaping (String) -> Void,
                       onText: @escaping (String) -> Void, onFinish: @escaping (String?) -> Void) {
         run(agent: .codex, model: model, instructions: "", input: text, web: web, effort: effort, codexResume: resume, onThread: onThread,
-            onText: onText, onFinish: onFinish)
+            imageFolder: imageFolder, onText: onText, onFinish: onFinish)
     }
 
     /// `web` enables the provider's web tools for this request.
@@ -173,6 +174,7 @@ final class CLIRunner {
     func run(agent: AIAgent, model: String, instructions: String, input: String, web: Bool = false, effort: String? = nil,
              codexResume: String? = nil,
              onThread: ((String) -> Void)? = nil,
+             imageFolder: URL? = nil, trackUsage: Bool = true,
              onText: @escaping (String) -> Void, onFinish: @escaping (String?) -> Void) {
         let name = agent.cliName
         guard let path = Self.executable(name) else {
@@ -187,15 +189,23 @@ final class CLIRunner {
         let stdinText: String
         switch agent {
         case .codex:
-            // Lecture seule, sans trace de session, sans notification (ni Notch ni Computer Use), sans MCP ni plugins.
-            // Conversation : session gardée (reprise au message suivant) ; action rapide : éphémère.
+            // Read-only for ordinary chat. An explicit image request gets its own writable directory.
             let chat = onThread != nil
-            var args = ["exec"]
+            let directory = imageFolder ?? Self.workspace
+            var args = ["exec", "-C", directory.path, "-s", imageFolder == nil ? "read-only" : "workspace-write"]
+            if let imageFolder {
+                p.currentDirectoryURL = imageFolder
+                p.environment?["TMPDIR"] = imageFolder.path
+                args += ["-c", "sandbox_workspace_write.writable_roots=[]",
+                         "-c", "sandbox_workspace_write.network_access=false",
+                         "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
+                         "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true"]
+            }
             if let codexResume { args += ["resume", codexResume] }
-            args += ["--json", "--skip-git-repo-check", "-c", "notify=[]", "-c", "model_reasoning_effort=\"\(effort ?? "low")\""]
+            args += ["--json", "--skip-git-repo-check", "--disable", "hooks", "-c", "notify=[]",
+                     "-c", "model_reasoning_effort=\"\(effort ?? "low")\""]
             if !chat { args += ["--ephemeral"] }
             args += ["-c", web ? "web_search=\"live\"" : "web_search=\"disabled\""]
-            if codexResume == nil { args += ["-s", "read-only", "-C", Self.workspace.path] }
             args += CodexConfig.lightweightOverrides()
             if !model.isEmpty { args += ["-m", model] }
             args.append("-")
@@ -222,18 +232,35 @@ final class CLIRunner {
         var errors = Data()
         var failure: String?
         var hasCodexMessage = false
+        var threadID: String?
+        var codexTotal: TokenCounts?
+        var codexModel = agent == .codex ? (model.isEmpty ? (CodexConfig.defaultModel ?? "") : model) : ""
+        let codexBaseline: TokenCounts? = !trackUsage || agent != .codex ? nil
+            : (codexResume.map { CodexUsageLog.read(thread: $0)?.totals } ?? TokenCounts())
+        var claudeUsage = ClaudeUsageStream()
         let outputLock = NSLock()
         let parse: (String) -> Void = { line in
             guard let event = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { return }
             if agent == .codex {
                 switch event["type"] as? String {
                 case "thread.started":
-                    if let id = event["thread_id"] as? String { onThread?(id) }
+                    if let id = event["thread_id"] as? String {
+                        threadID = id
+                        onThread?(id)
+                    }
+                case "turn.completed":
+                    if trackUsage, let usage = event["usage"] as? [String: Any] {
+                        codexTotal = CodexUsageLog.counts(usage)
+                    }
                 case "item.completed":
                     if let item = event["item"] as? [String: Any], item["type"] as? String == "agent_message",
                        let text = item["text"] as? String, !text.isEmpty {
                         onText((hasCodexMessage ? "\n\n" : "") + text)
                         hasCodexMessage = true
+                    } else if let item = event["item"] as? [String: Any], item["type"] as? String == "error",
+                              let message = item["message"] as? String, message.hasPrefix("model rerouted: "),
+                              let target = message.components(separatedBy: " -> ").last?.split(separator: " ").first {
+                        codexModel = String(target)
                     }
                 case "turn.failed", "error":
                     let detail = event["error"] as? [String: Any]
@@ -244,6 +271,12 @@ final class CLIRunner {
                 default: break
                 }
             } else {
+                if trackUsage, let (model, delta) = claudeUsage.consume(event) {
+                    DispatchQueue.main.async { ModelUsage.shared.add(delta, agent: .claudeCode, model: model) }
+                }
+                if trackUsage, let limit = ClaudeUsageStream.limit(event) {
+                    DispatchQueue.main.async { ModelUsage.shared.updateLimit(limit, agent: .claudeCode) }
+                }
                 if event["type"] as? String == "stream_event", let e = event["event"] as? [String: Any],
                    e["type"] as? String == "content_block_delta", let delta = e["delta"] as? [String: Any],
                    delta["type"] as? String == "text_delta", let text = delta["text"] as? String {
@@ -273,15 +306,28 @@ final class CLIRunner {
             out.fileHandleForReading.readabilityHandler = nil
             err.fileHandleForReading.readabilityHandler = nil
             // Fin de la sortie qui n'aurait pas encore été lue.
-            let error = outputLock.withLock { () -> String? in
+            let (error, totals, thread, model) = outputLock.withLock { () -> (String?, TokenCounts?, String?, String) in
                 buffer.append(out.fileHandleForReading.readDataToEndOfFile())
                 for line in String(decoding: buffer, as: UTF8.self).split(separator: "\n") { parse(String(line)) }
-                if proc.terminationReason == .uncaughtSignal { return nil }
+                if proc.terminationReason == .uncaughtSignal { return (nil, codexTotal, threadID, codexModel) }
                 if proc.terminationStatus != 0, failure == nil {
                     let tail = String(decoding: errors.suffix(400), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                    return String(format: L("%@ stopped (code %d)"), agent.title, Int(proc.terminationStatus)) + (tail.isEmpty ? "." : " : " + tail)
+                    let message = String(format: L("%@ stopped (code %d)"), agent.title, Int(proc.terminationStatus))
+                    failure = message + (tail.isEmpty ? "." : " : " + tail)
                 }
-                return failure
+                return (failure, codexTotal, threadID, codexModel)
+            }
+            if trackUsage, agent == .codex {
+                let limits = (onThread == nil ? nil : thread.flatMap { CodexUsageLog.read(thread: $0)?.limits }) ?? []
+                if let totals, let codexBaseline {
+                    let delta = totals.increase(from: codexBaseline)
+                    DispatchQueue.main.async { ModelUsage.shared.add(delta, agent: .codex, model: model) }
+                }
+                if !limits.isEmpty {
+                    DispatchQueue.main.async {
+                        for limit in limits { ModelUsage.shared.updateLimit(limit, agent: .codex) }
+                    }
+                }
             }
             onFinish(error)
         }

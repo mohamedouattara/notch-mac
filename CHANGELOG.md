@@ -6,6 +6,11 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 
 ### Attention and chat
 
+- Open chat directly from the idle notch. See the five most recently saved conversations and resume one with a click.
+- Attach text, CSV, code and text-based PDFs for analysis, or create images and animated GIFs with Codex and preview them in the conversation.
+- See input, output and cached tokens by model and the provider quota windows reported by the CLIs.
+- Handle chat shortcuts in the floating panel and send macOS banners for agent attention requests, including Codex permission hooks.
+
 - Resize the chat by dragging its corner, or maximize and reset it from the header. The chosen size is remembered.
 - Run summarize, rephrase, translate and explain on the draft, last answer or clipboard from the chat composer.
 - Prioritize pending agent requests around the notch and open their activity list with Control–Option–A.

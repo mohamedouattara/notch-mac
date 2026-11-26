@@ -170,6 +170,9 @@ final class AppMenu: NSObject, NSMenuDelegate {
         let redact = item(L("Hide notification previews"), #selector(toggleNotificationPreviews), symbol: "eye.slash")
         redact.state = SystemNotifications.shared.hidePreviews ? .on : .off
         notifMenu.addItem(redact)
+        let attention = item(L("Banners when an agent needs attention"), #selector(toggleAgentAttention), symbol: "bell.badge")
+        attention.state = LockScreen.shared.agentAttentionEnabled ? .on : .off
+        notifMenu.addItem(attention)
         let lock = item(L("Important events on the lock screen"), #selector(toggleLockNotifications), symbol: nil)
         lock.state = LockScreen.shared.notificationsEnabled ? .on : .off
         lock.toolTip = L("While the Mac is locked, Notch sleeps and sends agent requests, finished answers and power events as macOS notifications.")
@@ -357,6 +360,7 @@ final class AppMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func toggleLockNotifications() { LockScreen.shared.notificationsEnabled.toggle() }
+    @objc private func toggleAgentAttention() { LockScreen.shared.agentAttentionEnabled.toggle() }
 
     @objc private func toggleMedia() { NowPlayingService.shared.enabled.toggle() }
 

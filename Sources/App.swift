@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.menu = menu
         SystemNotifications.shared.attach(store)
         LockScreen.shared.onChange = { [weak island] in island?.visibilityChanged() }
+        LockScreen.shared.onOpenAgentRequest = { [weak island] id in island?.revealAgentRequest(id) }
         LockScreen.shared.start()
         // ⌃⌥Espace : ouvrir (ou refermer) la conversation, depuis n'importe quelle application.
         hotKey = GlobalHotKey { [weak island] in

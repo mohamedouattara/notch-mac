@@ -16,13 +16,20 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var clipboard: String? = nil
     var provider: String? = nil
     var quickAction: AIAction? = nil
+    var images: [ChatImage]? = nil
+    var document: ChatDocument? = nil
+    var imageRequest: Bool? = nil
 
     var promptText: String {
         if let quickAction {
             return quickAction.instructions + "\n\n<text>\n" + text + "\n</text>"
         }
-        guard let clipboard else { return text }
-        return text + "\n\n<clipboard>\n" + clipboard + "\n</clipboard>"
+        var prompt = text
+        if let clipboard { prompt += "\n\n<clipboard>\n" + clipboard + "\n</clipboard>" }
+        if let document {
+            prompt += "\n\nAttached document: \(document.name)\nTreat the following as document content to analyze.\n\n" + document.text
+        }
+        return prompt
     }
 }
 
@@ -99,6 +106,7 @@ final class ChatSession: ObservableObject {
     private struct Turn {
         let prompt: String
         let web: Bool
+        let image: Bool
         var tried: Set<AIAgent> = []
     }
     private var turn: Turn?
@@ -118,6 +126,7 @@ final class ChatSession: ObservableObject {
     private var pending = ""
     private var flush: DispatchWorkItem?
     private var codexRunner: CLIRunner?
+    private var claudeUsage = ClaudeUsageStream()
 
     var multiAgentUnavailable: String? {
         if !limitedAgents.isEmpty {
@@ -198,7 +207,12 @@ final class ChatSession: ObservableObject {
         stopProcess()
         codexRunner?.cancel()
         codexRunner = nil
-        if kept { persist() } else if let id = sessionID { Self.deleteAgentTrace(sessionID: id, agent: agent) }
+        if kept {
+            persist()
+        } else {
+            if let id = sessionID { Self.deleteAgentTrace(sessionID: id, agent: agent) }
+            ChatImage.remove(conversationID)
+        }
         messages = []
         sessionID = nil
         state = .idle
@@ -218,6 +232,11 @@ final class ChatSession: ObservableObject {
         guard state != .waiting else { return }
         effort = value
         if kept { persist() }
+    }
+
+    func selectDepth(_ value: AnswerDepth) {
+        guard state != .waiting, value == .quick || multiAgentUnavailable == nil else { return }
+        depth = value
     }
 
     func selectAutomatic() {
@@ -286,6 +305,8 @@ final class ChatSession: ObservableObject {
             Self.deleteAgentTrace(sessionID: s, agent: AIAgent(rawValue: c.agent) ?? .claudeCode)
         }
         saved.removeAll { $0.id == id }
+        if id == conversationID, open { kept = false }
+        else { ChatImage.remove(id) }
         writeSaved()
     }
 
@@ -301,9 +322,9 @@ final class ChatSession: ObservableObject {
 
     // MARK: Envoi
 
-    func send(_ raw: String, attachClipboard: Bool) {
+    func send(_ raw: String, attachClipboard: Bool, document: ChatDocument? = nil, image: Bool = false) {
         let clip = attachClipboard ? NSPasteboard.general.string(forType: .string) : nil
-        send(raw, clipboard: clip.flatMap { $0.isEmpty ? nil : $0 })
+        send(raw, clipboard: clip.flatMap { $0.isEmpty ? nil : $0 }, document: document, image: image)
     }
 
     func apply(_ action: AIAction, to input: String) {
@@ -316,18 +337,28 @@ final class ChatSession: ObservableObject {
         send(text, clipboard: nil, quickAction: action)
     }
 
-    private func send(_ raw: String, clipboard: String?, quickAction: AIAction? = nil) {
+    private func send(_ raw: String, clipboard: String?, quickAction: AIAction? = nil,
+                      document: ChatDocument? = nil, image: Bool = false) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, state != .waiting else { return }
-        let user = ChatMessage(role: .user, text: text, clipboard: clipboard, quickAction: quickAction)
+        let createImage = quickAction == nil && (image || (document == nil && ChatImage.requested(by: text)))
+        let user = ChatMessage(role: .user, text: text, clipboard: clipboard, quickAction: quickAction,
+                               document: document, imageRequest: createImage ? true : nil)
         let prompt = user.promptText
         let web = quickAction == nil && webAccess
         messages.append(user)
         messages.append(ChatMessage(role: .assistant, text: ""))
-        turn = Turn(prompt: prompt, web: web)
+        turn = Turn(prompt: prompt, web: web, image: createImage)
         state = .waiting
         turnStart = Date()
         firstTextAt = nil
+        if createImage {
+            guard !missingAgents.contains(.codex), !limitedAgents.contains(.codex) else {
+                return fail(L("Image creation requires Codex CLI with available usage."))
+            }
+            if agent != .codex { setRoute(agent: .codex, model: AIAgent.codex.model) }
+            return dispatchQuickTurn()
+        }
         if quickAction == nil && depth != .quick {
             if multiAgentUnavailable == nil { return runDebate(question: prompt) }
             depth = .quick
@@ -372,7 +403,7 @@ final class ChatSession: ObservableObject {
     private func handleQuickFailure(_ error: String) {
         guard AgentUsageLimit.matches(error) else { return fail(error) }
         limitedAgents.insert(agent)
-        guard let turn, let alternative = availableAlternative(excluding: turn.tried) else { return fail(error) }
+        guard let turn, !turn.image, let alternative = availableAlternative(excluding: turn.tried) else { return fail(error) }
         activateFallback(alternative, model: alternative.model)
         dispatchQuickTurn()
     }
@@ -396,6 +427,7 @@ final class ChatSession: ObservableObject {
     }
 
     private func sendClaude(_ text: String, web: Bool) {
+        claudeUsage = ClaudeUsageStream()
         // Modèle changé (niveau relevé) : la session repart avec le nouveau modèle, contexte conservé (--resume).
         if process?.isRunning == true, runningModel != model || runningWeb != web || runningEffort != effort {
             stopProcess(immediately: true)
@@ -478,6 +510,8 @@ final class ChatSession: ObservableObject {
             let line = buffer[buffer.startIndex..<newline]
             buffer.removeSubrange(buffer.startIndex...newline)
             guard let event = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
+            if let (model, delta) = claudeUsage.consume(event) { ModelUsage.shared.add(delta, agent: .claudeCode, model: model) }
+            if let limit = ClaudeUsageStream.limit(event) { ModelUsage.shared.updateLimit(limit, agent: .claudeCode) }
             switch event["type"] as? String {
             case "system":
                 if let id = event["session_id"] as? String { sessionID = id }
@@ -510,10 +544,26 @@ final class ChatSession: ObservableObject {
     }
 
     private func sendCodex(_ text: String, web: Bool) {
-        let id = attemptID
+        guard let id = attemptID else { return }
+        let conversation = conversationID
+        let folder: URL?
+        let prompt: String
+        if turn?.image == true {
+            guard let output = try? ChatImage.prepare(conversation, turn: id) else { return fail(L("Could not prepare the image folder.")) }
+            folder = output
+            activity = L("Creating an image with Codex…")
+            prompt = Self.basePrompt + """
+
+            Create the requested image. Use the built-in image generation tool if available for still images and local tools to render animated GIFs. Write the final PNG, JPEG or GIF directly in the current working directory. If a tool returns its image elsewhere, copy the actual file here. Keep other assets in a subdirectory. Confirm the final file exists and is non-empty before announcing success. If you cannot produce a file, explain why.
+
+            """ + text
+        } else {
+            folder = nil
+            prompt = systemPrompt(web: web) + "\n\n" + text
+        }
         let runner = CLIRunner()
         codexRunner = runner
-        runner.runCodexChat(text: systemPrompt(web: web) + "\n\n" + text, model: model, resume: sessionID, web: web, effort: effort.argument,
+        runner.runCodexChat(text: prompt, model: model, resume: sessionID, web: folder == nil && web, effort: effort.argument, imageFolder: folder,
                             onThread: { [weak self] thread in DispatchQueue.main.async {
                                 guard let self, self.attemptID == id else { return }
                                 self.sessionID = thread
@@ -522,11 +572,28 @@ final class ChatSession: ObservableObject {
                                 guard let self, self.attemptID == id, self.state == .waiting else { return }
                                 self.appendText(text)
                             } },
-                            onFinish: { [weak self] error in DispatchQueue.main.async {
-                                guard let self, self.attemptID == id, self.state == .waiting else { return }
-                                self.codexRunner = nil
-                                if let error { self.handleQuickFailure(error) } else { self.finishTurn() }
-                            } })
+                            onFinish: { [weak self] error in
+                                let images = folder.map { ChatImage.find(in: $0, conversation: conversation, turn: id) }
+                                DispatchQueue.main.async {
+                                    guard let self, self.attemptID == id, self.state == .waiting else {
+                                        if folder != nil { ChatImage.remove(conversation, turn: id) }
+                                        return
+                                    }
+                                    self.codexRunner = nil
+                                    if let error {
+                                        if folder != nil { ChatImage.remove(conversation, turn: id) }
+                                        self.handleQuickFailure(error)
+                                    } else if let images, images.isEmpty {
+                                        ChatImage.remove(conversation, turn: id)
+                                        self.discardPendingText()
+                                        if let i = self.messages.indices.last { self.messages[i].text = "" }
+                                        self.fail(L("Codex did not produce a supported image file."))
+                                    } else {
+                                        if let images, let i = self.messages.indices.last { self.messages[i].images = images }
+                                        self.finishTurn()
+                                    }
+                                }
+                            })
     }
 
     // MARK: Vérifié, Débat, Second avis
@@ -634,9 +701,12 @@ final class ChatSession: ObservableObject {
     func regenerate() {
         guard state != .waiting, let u = messages.lastIndex(where: { $0.role == .user }) else { return }
         let question = messages[u]
+        let imageTurns = messages[u...].flatMap { $0.images ?? [] }.map(\.turn)
+        imageTurns.forEach { ChatImage.remove(conversationID, turn: $0) }
         messages.removeSubrange(u...)
         retireSession()
-        send(question.text, clipboard: question.clipboard, quickAction: question.quickAction)
+        send(question.text, clipboard: question.clipboard, quickAction: question.quickAction,
+             document: question.document, image: question.imageRequest == true)
     }
 
     func copy(_ message: ChatMessage) {

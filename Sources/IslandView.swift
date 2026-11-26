@@ -142,9 +142,9 @@ struct IslandView: View {
         let rows = count - (pinned == nil ? 0 : 1)
         return Group {
             if list.isEmpty && mediaInfo == nil {
-                Label(L("All quiet"), systemImage: "checkmark.circle")
+                Text(L("Ask a question or analyze a file"))
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(.white.opacity(0.62))
                     .frame(height: IslandModel.rowHeight)
             } else {
                 VStack(spacing: 0) {
@@ -316,6 +316,15 @@ struct AIBar: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            Button(action: onChat) {
+                Label(L("Open chat"), systemImage: "bubble.left.and.text.bubble.right.fill")
+                    .font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
+                    .foregroundStyle(.white).padding(.horizontal, 11).padding(.vertical, 6)
+                    .background(Capsule().fill(Color(nsColor: .systemPurple).opacity(0.68)))
+            }
+            .buttonStyle(.plain)
+            .help(L("Chat (⌃⌥Space)"))
+            Spacer(minLength: 0)
             // Agent des prochaines actions : un clic bascule entre Codex et Claude Code.
             Button { ai.cycleAgent() } label: {
                 HStack(spacing: 4) {
@@ -333,41 +342,17 @@ struct AIBar: View {
             }
             .buttonStyle(.plain)
             .help(L("Automatic (fastest) → Claude Code → Codex. Click to change."))
-            Button(action: onChat) {
-                Image(systemName: "bubble.left.and.text.bubble.right.fill").font(.system(size: 11))
-                    .foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 5)
-                    .background(Capsule().fill(Color(nsColor: .systemPurple).opacity(0.55)))
+            Menu {
+                ForEach(AIAction.allCases) { action in
+                    Button { ai.run(action) } label: { Label(action.title, systemImage: action.symbol) }
+                }
+            } label: {
+                Image(systemName: "bolt.fill").font(.system(size: 11, weight: .semibold))
             }
-            .buttonStyle(.plain)
-            .help(L("Chat (⌃⌥Space)"))
-            // Full labels when they fit, icons only otherwise (labels are longer in some languages).
-            ViewThatFits(in: .horizontal) {
-                actions(labels: true)
-                actions(labels: false)
-            }
-            Spacer(minLength: 0)
+            .menuStyle(.borderlessButton).fixedSize()
+            .help(L("Quick actions")).accessibilityLabel(L("Quick actions"))
         }
         .padding(.top, 6)
-    }
-
-    private func actions(labels: Bool) -> some View {
-        HStack(spacing: 5) {
-            ForEach(AIAction.allCases) { action in
-                Button { ai.run(action) } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: action.symbol)
-                        if labels { Text(action.title) }
-                    }
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1).fixedSize()
-                    .padding(.horizontal, labels ? 8 : 10).padding(.vertical, 5)
-                    .foregroundStyle(.white.opacity(0.9))
-                    .background(Capsule().fill(.white.opacity(0.1)))
-                }
-                .buttonStyle(.plain)
-                .help(action.title)
-            }
-        }
     }
 }
 

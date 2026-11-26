@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Combine
+import Carbon
 
 /// Forme de l'encoche : bord supérieur droit, raccords concaves en haut (comme l'encoche matérielle qui « coule »
 /// dans le bord de l'écran) et arrondis continus en bas. Les deux rayons s'animent pendant l'ouverture.
@@ -193,13 +194,21 @@ final class IslandController {
         hosting.onEnter = { [weak self] in self?.cancelClose() }
         hosting.onExit = { [weak self] in self?.scheduleClose() }
         panel.contentView = hosting
-        (panel as? KeyablePanel)?.activityKey = { [weak self] in self?.handleActivityKey($0) ?? false }
+        (panel as? KeyablePanel)?.handleKey = { [weak self] event in
+            guard let self else { return false }
+            return self.chat.open ? self.handleChatKey(event) : self.handleActivityKey(event)
+        }
+        (panel as? KeyablePanel)?.chatEditingKeys = { [weak self] in self?.chat.open == true }
         trackIsland = { [weak hosting] in hosting?.trackingRect = $0 }
 
         let sensorView = SensorView()
         sensorView.onEnter = { [weak self] in self?.mouseEnteredIsland() }
         sensorView.onExit = { [weak self] in self?.pending?.cancel() }   // simple passage : on n'ouvre pas
-        sensorView.onClick = { [weak self] in self?.openActivities() }
+        sensorView.onClick = { [weak self] in
+            guard let self else { return }
+            if self.store.visible.isEmpty && self.store.agentRequests.isEmpty { self.openChat() }
+            else { self.openActivities() }
+        }
         sensorView.onRightClick = { [weak self] event, view in
             guard let menu = self?.contextMenu?() else { return }
             NSMenu.popUpContextMenu(menu, with: event, for: view)
@@ -349,6 +358,16 @@ final class IslandController {
         if keyboard { panel.makeKey() }
     }
 
+    func revealAgentRequest(_ id: String) {
+        guard let request = store.activity(id), request.isAgentRequest else { return }
+        if chat.open || model.aiShowing {
+            if let url = request.defaultURL { perform(url) }
+        } else if !keyboardOpen {
+            if isHidden { setHidden(false) }
+            openActivities(keyboard: true)
+        }
+    }
+
     func showDemo(firstLaunch: Bool = false) {
         if isHidden { setHidden(false) }
         var input = ActivityInput(title: L("Demo · review a change"))
@@ -381,6 +400,19 @@ final class IslandController {
             perform(url)
         default: return false
         }
+        return true
+    }
+
+    private func handleChatKey(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        if event.keyCode == UInt16(kVK_Escape), modifiers.isEmpty {
+            chat.close()
+            return true
+        }
+        guard modifiers == .command || modifiers == [.command, .shift] else { return false }
+        let keys = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3]
+        guard let index = keys.firstIndex(of: Int(event.keyCode)) else { return false }
+        chat.selectDepth(AnswerDepth.allCases[index])
         return true
     }
 

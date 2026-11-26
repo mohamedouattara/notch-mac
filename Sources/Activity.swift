@@ -161,13 +161,20 @@ final class ActivityStore: ObservableObject {
         sort()
         refreshVisibility()
         let changed = previous == nil || previous?.status != status
-        if changed { LockScreen.shared.relay(activity) }      // locked Mac: important events go to the lock screen
-        if input.peek == true, changed || newNotification, !LockScreen.shared.locked { onPeek?(activity) }
+        let attention = activity.isAgentRequest && activity.source != "demo"
+        let newRequest = attention && (previous?.isAgentRequest != true || previous?.kind != activity.kind
+                                        || (input.peek == true && previous?.subtitle != activity.subtitle))
+        if changed || newRequest { LockScreen.shared.relay(activity) }
+        if previous?.isAgentRequest == true, !attention { LockScreen.shared.dismissAgentRequest(id) }
+        if (input.peek == true && (changed || newNotification)) || newRequest, !LockScreen.shared.locked {
+            onPeek?(activity)
+        }
     }
 
     func activity(_ id: String) -> Activity? { activities.first { $0.id == id } }
 
     func remove(_ id: String) {
+        if activity(id)?.isAgentRequest == true { LockScreen.shared.dismissAgentRequest(id) }
         activities.removeAll { $0.id == id }
         refreshVisibility()
     }

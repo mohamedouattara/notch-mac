@@ -15,6 +15,9 @@ enum AIAgent: String, CaseIterable, Identifiable {
         }
     }
 
+    static let chatAgents: [AIAgent] = [.claudeCode, .codex]
+    var cliName: String { self == .codex ? "codex" : "claude" }
+
     var detail: String {
         switch self {
         case .codex: L("ChatGPT subscription")
@@ -69,6 +72,16 @@ enum AIAgent: String, CaseIterable, Identifiable {
         let id = model
         if id.isEmpty { return self == .codex ? (CodexConfig.defaultModel ?? L("default")) : L("default") }
         return models.first { $0.id == id }?.title ?? id
+    }
+}
+
+enum AgentUsageLimit {
+    static func matches(_ error: String) -> Bool {
+        let message = error.lowercased()
+        return ["rate_limit", "rate limit", "ratelimit", "usage_limit", "usage limit", "insufficient_quota",
+                "quota_exceeded", "quota exceeded", "monthly spend limit", "5-hour limit",
+                "you've hit your limit", "you’ve hit your limit", "reached your limit", "too many requests"]
+            .contains { message.contains($0) }
     }
 }
 
@@ -149,19 +162,19 @@ final class CLIRunner {
     }
 
     /// Conversation avec Codex : un appel par message, en reprenant la session (`codex exec resume`).
-    func runCodexChat(text: String, model: String, resume: String?, web: Bool = false, onThread: @escaping (String) -> Void,
+    func runCodexChat(text: String, model: String, resume: String?, web: Bool = false, effort: String? = nil, onThread: @escaping (String) -> Void,
                       onText: @escaping (String) -> Void, onFinish: @escaping (String?) -> Void) {
-        run(agent: .codex, model: model, instructions: "", input: text, web: web, codexResume: resume, onThread: onThread,
+        run(agent: .codex, model: model, instructions: "", input: text, web: web, effort: effort, codexResume: resume, onThread: onThread,
             onText: onText, onFinish: onFinish)
     }
 
-    /// `web` : recherche web autorisée (Codex `--search`, Claude Code WebSearch/WebFetch).
+    /// `web` enables the provider's web tools for this request.
     /// `effort` : niveau de raisonnement (Claude Code `--effort`, Codex `model_reasoning_effort`) ; nil = réglage rapide.
     func run(agent: AIAgent, model: String, instructions: String, input: String, web: Bool = false, effort: String? = nil,
              codexResume: String? = nil,
              onThread: ((String) -> Void)? = nil,
              onText: @escaping (String) -> Void, onFinish: @escaping (String?) -> Void) {
-        let name = agent == .codex ? "codex" : "claude"
+        let name = agent.cliName
         guard let path = Self.executable(name) else {
             onFinish(String(format: L("%@ is not installed (command “%@” not found)."), agent.title, name))
             return
@@ -181,7 +194,7 @@ final class CLIRunner {
             if let codexResume { args += ["resume", codexResume] }
             args += ["--json", "--skip-git-repo-check", "-c", "notify=[]", "-c", "model_reasoning_effort=\"\(effort ?? "low")\""]
             if !chat { args += ["--ephemeral"] }
-            if web { args += ["--search"] }
+            args += ["-c", web ? "web_search=\"live\"" : "web_search=\"disabled\""]
             if codexResume == nil { args += ["-s", "read-only", "-C", Self.workspace.path] }
             args += CodexConfig.lightweightOverrides()
             if !model.isEmpty { args += ["-m", model] }
@@ -218,8 +231,11 @@ final class CLIRunner {
                     if let item = event["item"] as? [String: Any], item["type"] as? String == "agent_message",
                        let text = item["text"] as? String { onText(text) }
                 case "turn.failed", "error":
-                    let message = ((event["error"] as? [String: Any])?["message"] ?? event["message"]) as? String
-                    failure = message ?? L("Codex reported an error.")
+                    let detail = event["error"] as? [String: Any]
+                    let message = (detail?["message"] ?? event["message"]) as? String
+                    let code = (detail?["code"] ?? event["code"]) as? String
+                    failure = [code, message].compactMap { $0 }.joined(separator: ": ")
+                    if failure?.isEmpty == true { failure = L("Codex reported an error.") }
                 default: break
                 }
             } else {

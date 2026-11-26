@@ -29,7 +29,7 @@ struct NowPlayingInfo: Equatable {
 ///
 /// Since macOS 15.4, MediaRemote only answers Apple-signed processes. A small JavaScript for Automation script,
 /// run by `/usr/bin/osascript` (an Apple binary), reads it and writes one JSON line on stdout **only when something
-/// changes** (track, play/pause, seek). It checks once per second while something is loaded, every 3 s otherwise;
+/// changes** (track, play/pause, seek). It checks once per second during playback, every 3 s otherwise;
 /// one check costs well under a millisecond. Notch extrapolates the elapsed time itself, without polling.
 /// Commands (play/pause, next, previous) go through the same framework, in a one-shot `osascript`.
 @MainActor
@@ -42,19 +42,21 @@ final class NowPlayingService: ObservableObject {
     }
 
     private var watcherPID: pid_t = 0
+    private var suspended = false
+    private var retry: DispatchWorkItem?
     private var exitSource: DispatchSourceProcess?
     private var pipe: Pipe?   // kept alive: its read end delivers the watcher's lines
     private var buffer = Data()
-    private var lastArtTitle = ""
 
     private static let watcher = #"""
     ObjC.import('Foundation');
     $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/MediaRemote.framework/').load;
     const R = $.NSClassFromString('MRNowPlayingRequest');
     const out = $.NSFileHandle.fileHandleWithStandardOutput;
+    ObjC.bindFunction('getppid', ['int', []]);
     const K = k => 'kMRMediaRemoteNowPlayingInfo' + k;
     let last = '', lastTitle = null, lastPredicted = 0, lastAt = 0;
-    while (true) {
+    while ($.getppid() === \#(getpid())) {
       let s = {loaded: false};
       try {
         const item = R.localNowPlayingItem;
@@ -82,7 +84,7 @@ final class NowPlayingService: ObservableObject {
         last = key; lastTitle = s.title;
       }
       lastPredicted = s.elapsed || 0; lastAt = now;
-      $.NSThread.sleepForTimeInterval(s.loaded ? 1 : 3);
+      $.NSThread.sleepForTimeInterval(s.playing ? 1 : 3);
     }
     """#
 
@@ -90,8 +92,16 @@ final class NowPlayingService: ObservableObject {
 
     private init() {}
 
+    func setSuspended(_ value: Bool) {
+        guard suspended != value else { return }
+        suspended = value
+        if value { stop() } else { start() }
+    }
+
     func start() {
-        guard enabled, watcherPID == 0 else { return }
+        guard enabled, !suspended, watcherPID == 0 else { return }
+        retry?.cancel()
+        retry = nil
         let pipe = Pipe()
         guard let pid = DisclaimedSpawn.run("/usr/bin/osascript", ["-l", "JavaScript", "-e", Self.watcher],
                                             stdout: pipe.fileHandleForWriting.fileDescriptor) else { return }
@@ -101,7 +111,10 @@ final class NowPlayingService: ObservableObject {
         pipe.fileHandleForReading.readabilityHandler = { [weak self] h in
             let data = h.availableData
             guard !data.isEmpty else { h.readabilityHandler = nil; return }
-            DispatchQueue.main.async { self?.consume(data) }
+            DispatchQueue.main.async {
+                guard let self, self.watcherPID == pid else { return }
+                self.consume(data)
+            }
         }
         let exit = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
         exit.setEventHandler { [weak self] in
@@ -111,17 +124,25 @@ final class NowPlayingService: ObservableObject {
             guard let self, self.watcherPID == pid else { return }
             // Unexpected exit: restart after a pause (never in a tight loop).
             self.watcherPID = 0
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.start() }
+            self.stop()
+            let work = DispatchWorkItem { [weak self] in self?.start() }
+            self.retry = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: work)
         }
         exit.resume()
         exitSource = exit
     }
 
     func stop() {
+        retry?.cancel()
+        retry = nil
         let pid = watcherPID
         watcherPID = 0
         if pid > 0 { kill(pid, SIGTERM) }
-        info = nil
+        pipe?.fileHandleForReading.readabilityHandler = nil
+        pipe = nil
+        buffer.removeAll(keepingCapacity: true)
+        if info != nil { info = nil }
     }
 
     /// Media command. osascript is spawned as its own "responsible process": macOS then sees an Apple binary

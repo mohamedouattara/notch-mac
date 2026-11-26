@@ -52,6 +52,9 @@ final class DebateEngine {
     var onPhase: ((String) -> Void)?
     private var runners: [CLIRunner] = []
     private var cancelled = false
+    private(set) var limitedAgents: Set<AIAgent> = []
+    private(set) var partialAnswer: (agent: AIAgent, text: String, model: String)?
+    private var usageLimitError: String?
 
     /// Les agents répondent dans la langue de la question et terminent par une ligne normalisée.
     static let answerRule = "Answer in the same language as the question. End your reply with a final line « ANSWER: <the value alone, no unit, no sentence> »."
@@ -99,6 +102,7 @@ final class DebateEngine {
             onPhase?(L("Claude answers…"))
             ask(.claudeCode, s.claude, s.claudeEffort, prompt: question + "\n\n" + rule, web: web) { [weak self] a, e in
                 guard let self, let a else { return completion(nil, e) }
+                self.partialAnswer = (.claudeCode, a, s.claude)
                 self.onPhase?(L("Codex reviews and checks…"))
                 self.ask(.codex, s.codex, s.codexEffort, prompt: Self.reviewPrompt(question: question, answer: a), web: web) { b, e in
                     guard let b else { return completion(nil, e) }
@@ -135,7 +139,9 @@ final class DebateEngine {
         both(.init(agent: .claudeCode, model: s.claude, effort: s.claudeEffort, prompt: question + "\n\n" + rule),
              .init(agent: .codex, model: s.codex, effort: s.codexEffort, prompt: question + "\n\n" + rule), web: web) { [weak self] a, b in
             guard let self else { return }
-            guard let a, let b else { return completion(nil, L("One of the agents did not answer.")) }
+            if let a { self.partialAnswer = (.claudeCode, a, s.claude) }
+            else if let b { self.partialAnswer = (.codex, b, s.codex) }
+            guard let a, let b else { return completion(nil, self.usageLimitError ?? L("One of the agents did not answer.")) }
             var steps = [DebateStep(agent: "Claude", phase: "Answer", text: a, model: s.claudeLabel),
                          DebateStep(agent: "Codex", phase: "Answer", text: b, model: s.codexLabel)]
             if Self.same(Self.final(a), Self.final(b)) {
@@ -159,7 +165,7 @@ final class DebateEngine {
             }
             self.both(.init(agent: .claudeCode, model: s.claude, effort: s.claudeEffort, prompt: critique(a, b)),
                       .init(agent: .codex, model: s.codex, effort: s.codexEffort, prompt: critique(b, a)), web: web) { a2, b2 in
-                guard let a2, let b2 else { return completion(nil, L("One of the agents did not answer the critique.")) }
+                guard let a2, let b2 else { return completion(nil, self.usageLimitError ?? L("One of the agents did not answer the critique.")) }
                 steps += [DebateStep(agent: "Claude", phase: "Critique", text: a2, model: s.claudeLabel),
                           DebateStep(agent: "Codex", phase: "Critique", text: b2, model: s.codexLabel)]
                 if Self.same(Self.final(a2), Self.final(b2)) {
@@ -233,8 +239,15 @@ final class DebateEngine {
                    instructions: Self.base + (web ? " You may search the web; cite your sources (URLs)." : ""),
                    input: prompt, web: web, effort: effort,
                    onText: { chunk in DispatchQueue.main.async { text += chunk } },
-                   onFinish: { error in
-                       DispatchQueue.main.async { completion(error == nil && !text.isEmpty ? text : nil, error ?? (text.isEmpty ? L("Empty answer.") : nil)) }
+                   onFinish: { [weak self] error in
+                       DispatchQueue.main.async {
+                           guard let self, !self.cancelled else { return }
+                           if let error, AgentUsageLimit.matches(error) {
+                               self.limitedAgents.insert(agent)
+                               self.usageLimitError = error
+                           }
+                           completion(error == nil && !text.isEmpty ? text : nil, error ?? (text.isEmpty ? L("Empty answer.") : nil))
+                       }
                    })
     }
 

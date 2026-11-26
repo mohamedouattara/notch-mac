@@ -1,8 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// Audio bars. Real spectrum when the tap delivers sound; otherwise (no permission yet) a calm animation,
-/// paused when the media is paused. Bars are tinted with the artwork's average color.
+/// Audio bars. A steady playback glyph takes over when the spectrum is unavailable.
 struct Visualizer: View {
     @ObservedObject var spectrum = AudioSpectrum.shared
     let count: Int
@@ -11,13 +10,11 @@ struct Visualizer: View {
     var spacing: CGFloat = 2
 
     var body: some View {
-        if spectrum.live || !playing {
+        if spectrum.live && playing {
             bars(levels(from: spectrum.bands))
         } else {
-            TimelineView(.animation(minimumInterval: 1.0 / 20, paused: Motion.reduced)) { context in
-                let t = context.date.timeIntervalSinceReferenceDate
-                bars((0..<count).map { i in Float(0.35 + 0.3 * sin(t * (3.1 + Double(i) * 0.9) + Double(i) * 1.7)) })
-            }
+            Image(systemName: playing ? "waveform" : "pause.fill").foregroundStyle(tint)
+                .accessibilityHidden(true)
         }
     }
 
@@ -75,8 +72,8 @@ struct MediaWings: View {
         HStack(spacing: 0) {
             Artwork(info: info, size: 20).frame(width: IslandModel.wing)
             Spacer(minLength: 0)
-            Visualizer(count: 4, playing: info.playing, tint: MediaTint.color(for: info), spacing: 2)
-                .frame(width: 16, height: 13)
+            Image(systemName: "waveform").font(.system(size: 11, weight: .medium))
+                .foregroundStyle(MediaTint.color(for: info))
                 .frame(width: IslandModel.wing)
         }
         .frame(height: height)
@@ -142,8 +139,16 @@ struct NowPlayingCard: View {
 struct ProgressLine: View {
     let info: NowPlayingInfo
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let elapsed = info.elapsed(at: info.playing ? context.date : info.receivedAt)
+        if info.playing {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                line(elapsed: info.elapsed(at: context.date))
+            }
+        } else {
+            line(elapsed: info.elapsed(at: info.receivedAt))
+        }
+    }
+
+    private func line(elapsed: Double) -> some View {
             HStack(spacing: 6) {
                 Text(Self.clock(elapsed)).frame(width: 34, alignment: .trailing)
                 GeometryReader { geo in
@@ -158,7 +163,6 @@ struct ProgressLine: View {
             }
             .font(.system(size: 9.5, weight: .medium).monospacedDigit())
             .foregroundStyle(.white.opacity(0.55))
-        }
     }
 
     static func clock(_ s: Double) -> String {

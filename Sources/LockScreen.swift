@@ -11,6 +11,7 @@ final class LockScreen {
     static let shared = LockScreen()
     static let enabledKey = "lockScreenNotifications"
     private(set) var locked = false
+    var onChange: (() -> Void)?
     private var observers: [NSObjectProtocol] = []
 
     var notificationsEnabled: Bool {
@@ -40,11 +41,9 @@ final class LockScreen {
     private func setLocked(_ value: Bool) {
         guard value != locked else { return }
         locked = value
-        if value {
-            AudioSpectrum.shared.stop()
-            NowPlayingService.shared.stop()
-        } else {
-            NowPlayingService.shared.start()   // the tap restarts when the watcher reports playback
+        if value { SystemNotifications.shared.stop() } else { SystemNotifications.shared.start() }
+        onChange?()
+        if !value {
             UNUserNotificationCenter.current().removeAllDeliveredNotifications()   // seen on the lock screen: done
         }
     }

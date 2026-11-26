@@ -46,6 +46,13 @@ final class AppMenu: NSObject, NSMenuDelegate {
         }
         menu.addItem(.separator())
 
+        let activities = item(L("Open activities"), #selector(openActivities), symbol: "bell.badge")
+        activities.keyEquivalent = "a"
+        activities.keyEquivalentModifierMask = [.control, .option]
+        menu.addItem(activities)
+        menu.addItem(item(L("Try a demo activity"), #selector(tryDemo), symbol: "play.rectangle"))
+        menu.addItem(item(L("Check integrations…"), #selector(checkIntegrations), symbol: "link"))
+
         // Conversation
         let chatItem = item(L("New conversation"), #selector(newChat), symbol: "bubble.left.and.text.bubble.right")
         chatItem.keyEquivalent = " "
@@ -159,6 +166,10 @@ final class AppMenu: NSObject, NSMenuDelegate {
             grant.toolTip = L("macOS has no API to read other apps' notifications. Notch reads the Notification Center database, read-only, which needs Full Disk Access. Nothing leaves your Mac.")
             notifMenu.addItem(grant)
         }
+        notifMenu.addItem(item(L("Notification settings by app"), #selector(configureNotificationApps), symbol: "slider.horizontal.3"))
+        let redact = item(L("Hide notification previews"), #selector(toggleNotificationPreviews), symbol: "eye.slash")
+        redact.state = SystemNotifications.shared.hidePreviews ? .on : .off
+        notifMenu.addItem(redact)
         let lock = item(L("Important events on the lock screen"), #selector(toggleLockNotifications), symbol: nil)
         lock.state = LockScreen.shared.notificationsEnabled ? .on : .off
         lock.toolTip = L("While the Mac is locked, Notch sleeps and sends agent requests, finished answers and power events as macOS notifications.")
@@ -173,7 +184,7 @@ final class AppMenu: NSObject, NSMenuDelegate {
         mediaMenu.addItem(showMedia)
         let spectrum = item(L("Live audio spectrum"), #selector(toggleSpectrum), symbol: nil)
         spectrum.state = AudioSpectrum.shared.enabled ? .on : .off
-        spectrum.toolTip = L("Reads the system audio output to draw the bars (macOS asks once for System Audio Recording). Nothing is recorded; runs only while media plays.")
+        spectrum.toolTip = L("Reads audio for the waveform only while the open player is playing. Nothing is recorded.")
         mediaMenu.addItem(spectrum)
         mediaItem.submenu = mediaMenu
         menu.addItem(mediaItem)
@@ -225,6 +236,12 @@ final class AppMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func newChat() { island.openChat() }
+
+    @objc private func openActivities() { island.openActivities(keyboard: true) }
+
+    @objc private func tryDemo() { island.showDemo() }
+
+    @objc private func checkIntegrations() { IntegrationGuide.show(store: store) }
 
     @objc private func resumeChat(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String,
@@ -287,6 +304,54 @@ final class AppMenu: NSObject, NSMenuDelegate {
         SystemNotifications.shared.enabled.toggle()
     }
 
+    @objc private func toggleNotificationPreviews() { SystemNotifications.shared.hidePreviews.toggle() }
+
+    @objc private func configureNotificationApps() {
+        let service = SystemNotifications.shared
+        guard service.accessible else { return openFullDiskAccess() }
+        let alert = NSAlert()
+        alert.messageText = L("Notification settings by app")
+        let bundles = service.applications()
+        alert.addButton(withTitle: L("Done"))
+        if bundles.isEmpty {
+            alert.informativeText = L("Apps appear here after macOS receives a notification from them.")
+        } else {
+            let rows = NSStackView()
+            rows.orientation = .vertical
+            rows.alignment = .leading
+            rows.spacing = 8
+            for bundle in bundles {
+                let popup = NSPopUpButton()
+                for mode in SystemNotifications.Mode.allCases { popup.addItem(withTitle: mode.title) }
+                popup.selectItem(withTitle: service.mode(for: bundle).title)
+                popup.target = self
+                popup.action = #selector(setNotificationMode(_:))
+                popup.identifier = NSUserInterfaceItemIdentifier(bundle)
+                let label = NSTextField(labelWithString: SystemNotifications.appName(bundle))
+                label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+                popup.setAccessibilityLabel(label.stringValue)
+                rows.addArrangedSubview(NSStackView(views: [label, popup]))
+                rows.arrangedSubviews.last?.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
+            }
+            let height = CGFloat(min(bundles.count, 8) * 32 + 8)
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 340, height: height))
+            scroll.hasVerticalScroller = true
+            scroll.drawsBackground = false
+            scroll.documentView = rows
+            rows.frame = NSRect(x: 0, y: 0, width: 322, height: rows.fittingSize.height)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, rows.frame.height - height)))
+            alert.accessoryView = scroll
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    @objc private func setNotificationMode(_ sender: NSPopUpButton) {
+        guard let bundle = sender.identifier?.rawValue,
+              SystemNotifications.Mode.allCases.indices.contains(sender.indexOfSelectedItem) else { return }
+        SystemNotifications.shared.setMode(SystemNotifications.Mode.allCases[sender.indexOfSelectedItem], for: bundle)
+    }
+
     @objc private func openFullDiskAccess() {
         NSWorkspace.shared.open(SystemNotifications.settingsURL)
     }
@@ -295,10 +360,7 @@ final class AppMenu: NSObject, NSMenuDelegate {
 
     @objc private func toggleMedia() { NowPlayingService.shared.enabled.toggle() }
 
-    @objc private func toggleSpectrum() {
-        AudioSpectrum.shared.enabled.toggle()
-        if AudioSpectrum.shared.enabled, NowPlayingService.shared.info?.playing == true { AudioSpectrum.shared.start() }
-    }
+    @objc private func toggleSpectrum() { AudioSpectrum.shared.enabled.toggle() }
 
     @objc func quit() { NSApp.terminate(nil) }
 }

@@ -4,6 +4,14 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 
 ## [Unreleased]
 
+### Attention and chat
+
+- Prioritize pending agent requests around the notch and open their activity list with Control–Option–A.
+- Configure app notification previews individually and hide their text when sharing your screen.
+- Replay a sample activity and check the state of Claude Code, Codex and SysMon integrations locally.
+- Choose the chat model and reasoning effort without starting a new conversation. On quota errors Quick chat can continue with the other CLI, and two-agent modes show why they are paused.
+- Use pointer events for hover closure. Stop the audio tap when the player is out of view, and stop the media helper when the island is hidden, locked or quit.
+
 ### Added
 - Dynamic Island behaviour: click an activity to open its app or terminal; progress ring in the folded island; progress bar in rows.
 - App notifications mirrored from Notification Center (Full Disk Access, read-only, event-driven), one entry per app.

@@ -13,6 +13,13 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var model: String? = nil
     /// Answer duration, in seconds.
     var seconds: Double? = nil
+    var clipboard: String? = nil
+    var provider: String? = nil
+
+    var promptText: String {
+        guard let clipboard else { return text }
+        return text + "\n\n<clipboard>\n" + clipboard + "\n</clipboard>"
+    }
 }
 
 /// Conversation gardée (historique) : messages affichés et identifiant de session de l'agent pour la reprendre.
@@ -24,6 +31,23 @@ struct SavedConversation: Identifiable, Codable {
     var model: String
     var sessionID: String?
     var messages: [ChatMessage]
+    var effort: ChatEffort? = nil
+}
+
+enum ChatEffort: String, CaseIterable, Identifiable, Codable {
+    case automatic, low, medium, high, xhigh
+    var id: String { rawValue }
+    var argument: String? { self == .automatic ? nil : rawValue }
+
+    var title: String {
+        switch self {
+        case .automatic: L("Default effort")
+        case .low: L("Low effort")
+        case .medium: L("Medium effort")
+        case .high: L("High effort")
+        case .xhigh: L("Extra high effort")
+        }
+    }
 }
 
 /// Conversation rapide dans l'encoche.
@@ -45,6 +69,10 @@ final class ChatSession: ObservableObject {
     /// Mode automatique : niveau évalué à chaque message (il ne fait que monter), modèle le plus rapide parmi les adaptés.
     @Published private(set) var auto = false
     @Published private(set) var tier: TaskTier?
+    @Published var effort: ChatEffort = .automatic
+    @Published private(set) var limitedAgents: Set<AIAgent> = []
+    @Published private(set) var missingAgents: Set<AIAgent> = []
+    private(set) var modelChoices: [AIAgent: [(id: String, title: String)]] = [:]
     /// Niveau imposé depuis l'en-tête (nil = évaluation automatique).
     @Published var forcedTier: TaskTier?
     /// Accès au web (recherche, lecture de pages) : désactivé par défaut pour garder des réponses rapides.
@@ -57,27 +85,46 @@ final class ChatSession: ObservableObject {
     @Published private(set) var notice: String?
     private var runningModel: String?
     private var runningWeb: Bool?
+    private var runningEffort: ChatEffort?
     /// Profondeur des prochaines réponses : Rapide (un agent), Vérifié (relu par l'autre), Débat.
     @Published var depth: AnswerDepth = .quick
     /// Pour signaler un débat en cours ou terminé dans l'encoche (île fermée).
     weak var store: ActivityStore?
     private var engine: DebateEngine?
-    /// Réponse d'un débat à transmettre à l'agent au prochain message rapide (il n'y a pas assisté).
-    private var pendingContext: String?
+    private var needsHistory = false
+    private struct Turn {
+        let prompt: String
+        var tried: Set<AIAgent> = []
+    }
+    private var turn: Turn?
+    private var attemptID: UUID?
 
     private var conversationID = UUID()
-    private var agent: AIAgent = .claudeCode
-    private var model = ""
+    private(set) var agent: AIAgent = .claudeCode
+    private(set) var model = ""
     private var sessionID: String?
     private var process: Process?
     private var input: FileHandle?
     private var buffer = Data()
+    private var claudeErrors = Data()
     private var idleTimer: Timer?
     private var turnStart = Date()
     private var firstTextAt: Double?
     private var pending = ""
     private var flush: DispatchWorkItem?
     private var codexRunner: CLIRunner?
+
+    var multiAgentUnavailable: String? {
+        if !limitedAgents.isEmpty {
+            let agents = AIAgent.chatAgents.filter(limitedAgents.contains).map(\.title).joined(separator: " + ")
+            return String(format: L("Two-agent modes paused · %@ usage limit reached"), agents)
+        }
+        if !missingAgents.isEmpty {
+            let agents = AIAgent.chatAgents.filter(missingAgents.contains).map(\.title).joined(separator: " + ")
+            return String(format: L("Two-agent modes paused · %@ CLI unavailable"), agents)
+        }
+        return nil
+    }
 
     private var storeURL: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Notch/conversations.json")
@@ -97,11 +144,15 @@ final class ChatSession: ObservableObject {
         self.auto = auto
         tier = nil
         forcedTier = nil
+        effort = .automatic
+        limitedAgents = []
+        checkLocalAgents()
         depth = .quick            // chaque nouvelle conversation repart en mode Rapide
         self.agent = agent == .api ? .claudeCode : agent   // la conversation passe par les abonnements
         self.model = model
         conversationID = UUID()
         sessionID = nil
+        needsHistory = false
         kept = false
         messages = []
         state = .idle
@@ -119,6 +170,12 @@ final class ChatSession: ObservableObject {
         sessionID = c.sessionID
         auto = false
         tier = nil
+        forcedTier = nil
+        effort = c.effort ?? .automatic
+        limitedAgents = []
+        checkLocalAgents()
+        depth = .quick
+        needsHistory = c.sessionID == nil && !c.messages.isEmpty
         messages = c.messages
         kept = true
         state = .idle
@@ -129,14 +186,64 @@ final class ChatSession: ObservableObject {
     /// Ferme la conversation. Non gardée : rien n'est conservé (trace de l'agent comprise).
     func close() {
         cancelDebate()
-        pendingContext = nil
+        discardPendingText()
+        attemptID = nil
+        turn = nil
+        needsHistory = false
         stopProcess()
         codexRunner?.cancel()
+        codexRunner = nil
         if kept { persist() } else if let id = sessionID { Self.deleteAgentTrace(sessionID: id, agent: agent) }
         messages = []
         sessionID = nil
         state = .idle
         open = false
+    }
+
+    func selectModel(agent: AIAgent, model: String) {
+        guard state != .waiting, !missingAgents.contains(agent) else { return }
+        auto = false
+        setRoute(agent: agent, model: model)
+        if kept { persist() }
+    }
+
+    func selectEffort(_ value: ChatEffort) {
+        guard state != .waiting else { return }
+        effort = value
+        if kept { persist() }
+    }
+
+    func selectAutomatic() {
+        guard state != .waiting else { return }
+        auto = true
+        label = L("Auto · the model adapts to each message")
+    }
+
+    func retryMultiAgentModes() {
+        limitedAgents = []
+        checkLocalAgents()
+    }
+
+    private func checkLocalAgents() {
+        modelChoices = Dictionary(uniqueKeysWithValues: AIAgent.chatAgents.map { ($0, $0.models) })
+        missingAgents = Set(AIAgent.chatAgents.filter { CLIRunner.executable($0.cliName) == nil })
+    }
+
+    private func setRoute(agent: AIAgent, model: String) {
+        if self.agent != agent { retireSession() }
+        self.agent = agent
+        self.model = model
+        label = agent.title + " · " + (model.isEmpty ? L("default") : (agent.models.first { $0.id == model }?.title ?? model))
+    }
+
+    private func retireSession() {
+        attemptID = nil
+        stopProcess(immediately: true)
+        codexRunner?.cancel()
+        codexRunner = nil
+        if let sessionID { Self.deleteAgentTrace(sessionID: sessionID, agent: agent) }
+        sessionID = nil
+        needsHistory = !messages.isEmpty
     }
 
     func toggleKeep() {
@@ -184,36 +291,77 @@ final class ChatSession: ObservableObject {
     // MARK: Envoi
 
     func send(_ raw: String, attachClipboard: Bool) {
-        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clip = attachClipboard ? NSPasteboard.general.string(forType: .string) : nil
+        send(raw, clipboard: clip.flatMap { $0.isEmpty ? nil : $0 })
+    }
+
+    private func send(_ raw: String, clipboard: String?) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, state != .waiting else { return }
-        if attachClipboard, let clip = NSPasteboard.general.string(forType: .string), !clip.isEmpty {
-            text += "\n\n<clipboard>\n" + clip + "\n</clipboard>"
-        }
-        messages.append(ChatMessage(role: .user, text: raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    + (attachClipboard ? "\n📋 " + L("clipboard attached") : "")))
+        let user = ChatMessage(role: .user, text: text, clipboard: clipboard)
+        messages.append(user)
         messages.append(ChatMessage(role: .assistant, text: ""))
+        turn = Turn(prompt: user.promptText)
         state = .waiting
         turnStart = Date()
         firstTextAt = nil
-        if depth != .quick { return runDebate(question: text) }
-        if let context = pendingContext {
-            text = "Context: the previous answer, obtained by confronting two agents, was:\n" + context + "\n\n" + text
-            pendingContext = nil
+        if depth != .quick {
+            if multiAgentUnavailable == nil { return runDebate(question: user.promptText) }
+            depth = .quick
         }
-        if auto, depth == .quick, forcedTier == nil, TaskRouter.classify(action: nil, text: text).0 == .demanding {
+        if auto, multiAgentUnavailable == nil, forcedTier == nil, TaskRouter.classify(action: nil, text: user.promptText).0 == .demanding {
             show(L("Demanding question: Debate mode (⌘3) has Claude and Codex challenge each other for a safer answer."))
         }
-        if auto {
+        if auto, !limitedAgents.contains(.claudeCode), !missingAgents.contains(.claudeCode) {
             // Niveau de la tâche (jamais redescendu dans la conversation), puis le plus rapide des modèles adaptés.
             // Avec le web, chercher et synthétiser des sources demande au moins le niveau standard.
             let minimum = webAccess ? max(tier ?? .standard, .standard) : tier
-            let d = TaskRouter.decide(action: nil, text: text, minimum: minimum, forced: forcedTier)
+            let d = TaskRouter.decide(action: nil, text: user.promptText, minimum: minimum, forced: forcedTier)
             tier = d.tier
-            model = d.model
-            agent = .claudeCode
+            setRoute(agent: .claudeCode, model: d.model)
             label = "Auto · \(d.tier.title) → \(TaskRouter.modelTitle(d.model)) · \(d.reason)"
         }
+        if missingAgents.contains(agent), let alternative = availableAlternative(excluding: [agent]) {
+            setRoute(agent: alternative, model: alternative.model)
+        }
+        dispatchQuickTurn()
+    }
+
+    private func contextualPrompt(_ question: String) -> String {
+        let history = messages.dropLast(2).map { ($0.role == .user ? "User: " : "Assistant: ") + $0.promptText }
+        guard !history.isEmpty else { return question }
+        return "Previous conversation (for context only):\n" + history.joined(separator: "\n\n")
+            + "\n\nCurrent user message:\n" + question
+    }
+
+    private func dispatchQuickTurn() {
+        guard let request = turn else { return }
+        turn?.tried.insert(agent)
+        attemptID = UUID()
+        let text = needsHistory ? contextualPrompt(request.prompt) : request.prompt
         if agent == .codex { sendCodex(text) } else { sendClaude(text) }
+    }
+
+    private func availableAlternative(excluding excluded: Set<AIAgent>) -> AIAgent? {
+        AIAgent.chatAgents.first { !excluded.contains($0) && !missingAgents.contains($0) && !limitedAgents.contains($0) }
+    }
+
+    private func handleQuickFailure(_ error: String) {
+        guard AgentUsageLimit.matches(error) else { return fail(error) }
+        limitedAgents.insert(agent)
+        guard let turn, let alternative = availableAlternative(excluding: turn.tried) else { return fail(error) }
+        activateFallback(alternative, model: alternative.model)
+        dispatchQuickTurn()
+    }
+
+    private func activateFallback(_ alternative: AIAgent, model: String) {
+        discardPendingText()
+        if messages.last?.role == .assistant { messages[messages.count - 1].text = "" }
+        depth = .quick
+        setRoute(agent: alternative, model: model)
+        show(String(format: L("Continuing with %@ · conversation kept"), alternative.title))
+        firstTextAt = nil
+        activity = nil
     }
 
     private static let basePrompt = "You are a chat assistant built into the Mac's notch. Always answer in the language of the user's last message (French or English). Be brief and directly useful. Use Markdown when it helps: headings, lists, tables, code blocks with a language tag."
@@ -226,11 +374,14 @@ final class ChatSession: ObservableObject {
 
     private func sendClaude(_ text: String) {
         // Modèle changé (niveau relevé) : la session repart avec le nouveau modèle, contexte conservé (--resume).
-        if process?.isRunning == true, runningModel != model || runningWeb != webAccess { stopProcess(immediately: true) }
+        if process?.isRunning == true, runningModel != model || runningWeb != webAccess || runningEffort != effort {
+            stopProcess(immediately: true)
+        }
         if process == nil || process?.isRunning != true { startClaude() }
         let line: [String: Any] = ["type": "user", "message": ["role": "user", "content": [["type": "text", "text": text]]]]
-        guard let data = try? JSONSerialization.data(withJSONObject: line) else { return }
-        input?.write(data + Data("\n".utf8))
+        guard let input, let data = try? JSONSerialization.data(withJSONObject: line) else { return }
+        do { try input.write(contentsOf: data + Data("\n".utf8)) }
+        catch { return handleQuickFailure(L("Claude Code stopped.")) }
         resetIdleTimer()
     }
 
@@ -250,31 +401,51 @@ final class ChatSession: ObservableObject {
             args += ["--disallowedTools", "Bash Edit Write Read Glob Grep WebFetch WebSearch NotebookEdit Task Agent"]
         }
         if !model.isEmpty { args += ["--model", model] }
+        if let value = effort.argument { args += ["--effort", value] }
         if let sessionID { args += ["--resume", sessionID] }   // reprise d'une conversation gardée
         p.arguments = args
-        let out = Pipe(), inp = Pipe()
+        let out = Pipe(), inp = Pipe(), err = Pipe()
         p.standardOutput = out
         p.standardInput = inp
-        p.standardError = FileHandle.nullDevice
+        p.standardError = err
         buffer = Data()
-        out.fileHandleForReading.readabilityHandler = { [weak self] handle in
+        claudeErrors = Data()
+        out.fileHandleForReading.readabilityHandler = { [weak self, weak p] handle in
             let chunk = handle.availableData
             guard !chunk.isEmpty else { return }
-            DispatchQueue.main.async { self?.consume(chunk) }
-        }
-        p.terminationHandler = { [weak self] _ in
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, let p, self.process === p else { return }
+                self.consume(chunk)
+            }
+        }
+        err.fileHandleForReading.readabilityHandler = { [weak self, weak p] handle in
+            let chunk = handle.availableData
+            DispatchQueue.main.async {
+                guard let self, let p, self.process === p else { return }
+                self.claudeErrors = Data((self.claudeErrors + chunk).suffix(4096))
+            }
+        }
+        p.terminationHandler = { [weak self] ended in
+            DispatchQueue.main.async {
                 out.fileHandleForReading.readabilityHandler = nil
+                err.fileHandleForReading.readabilityHandler = nil
+                guard let self, self.process === ended else { return }
+                self.consume(out.fileHandleForReading.readDataToEndOfFile())
+                guard self.process === ended else { return }
+                let details = self.claudeErrors + err.fileHandleForReading.readDataToEndOfFile()
                 self.process = nil
                 self.input = nil
-                if self.state == .waiting { self.fail(L("Claude Code stopped.")) }
+                if self.state == .waiting, self.turn?.tried.contains(.claudeCode) == true {
+                    let error = String(decoding: details, as: UTF8.self)
+                    self.handleQuickFailure(AgentUsageLimit.matches(error) ? error : L("Claude Code stopped."))
+                }
             }
         }
         do { try p.run() } catch { return fail(String(format: L("Could not launch Claude Code: %@"), error.localizedDescription)) }
         process = p
         runningModel = model
         runningWeb = webAccess
+        runningEffort = effort
         input = inp.fileHandleForWriting
     }
 
@@ -301,7 +472,14 @@ final class ChatSession: ObservableObject {
                     appendText(t)
                 }
             case "result":
-                if event["is_error"] as? Bool == true { fail(event["result"] as? String ?? L("Claude Code error.")) }
+                if let id = event["session_id"] as? String { sessionID = id }
+                guard state == .waiting, turn?.tried.contains(.claudeCode) == true else { continue }
+                if event["is_error"] as? Bool == true || (event["subtype"] as? String)?.hasPrefix("error") == true {
+                    let result = event["result"] as? String
+                    let errors = (event["errors"] as? [String])?.joined(separator: "\n")
+                    handleQuickFailure(result ?? errors ?? L("Claude Code error."))
+                    return
+                }
                 else { finishTurn() }
             default: break
             }
@@ -309,14 +487,22 @@ final class ChatSession: ObservableObject {
     }
 
     private func sendCodex(_ text: String) {
+        let id = attemptID
         let runner = CLIRunner()
         codexRunner = runner
-        runner.runCodexChat(text: systemPrompt + "\n\n" + text, model: model, resume: sessionID, web: webAccess,
-                            onThread: { [weak self] id in DispatchQueue.main.async { self?.sessionID = id } },
-                            onText: { [weak self] t in DispatchQueue.main.async { self?.appendText(t) } },
+        runner.runCodexChat(text: systemPrompt + "\n\n" + text, model: model, resume: sessionID, web: webAccess, effort: effort.argument,
+                            onThread: { [weak self] thread in DispatchQueue.main.async {
+                                guard let self, self.attemptID == id else { return }
+                                self.sessionID = thread
+                            } },
+                            onText: { [weak self] text in DispatchQueue.main.async {
+                                guard let self, self.attemptID == id, self.state == .waiting else { return }
+                                self.appendText(text)
+                            } },
                             onFinish: { [weak self] error in DispatchQueue.main.async {
-                                guard let self, self.state == .waiting else { return }
-                                if let error { self.fail(error) } else { self.finishTurn() }
+                                guard let self, self.attemptID == id, self.state == .waiting else { return }
+                                self.codexRunner = nil
+                                if let error { self.handleQuickFailure(error) } else { self.finishTurn() }
                             } })
     }
 
@@ -324,20 +510,19 @@ final class ChatSession: ObservableObject {
 
     /// Question posée en mode Vérifié ou Débat (appels ponctuels ; les derniers échanges servent de contexte).
     private func runDebate(question: String) {
-        let history = messages.dropLast(2).suffix(4).map { ($0.role == .user ? "User: " : "Assistant: ") + $0.text }
-        let full = history.isEmpty ? question : "Previous exchanges:\n" + history.joined(separator: "\n") + "\n\nQuestion: " + question
         label = depth == .debate ? L("Debate · Claude and Codex") : L("Verified · Claude, reviewed by Codex")
-        startEngine(depth, question: full)
+        startEngine(depth, question: contextualPrompt(question))
     }
 
     /// Second avis sur la dernière réponse : l'autre agent la relit et la corrige si besoin.
     func secondOpinion() {
-        guard state != .waiting, let last = messages.lastIndex(where: { $0.role == .assistant }),
-              let question = messages[..<last].last(where: { $0.role == .user })?.text else { return }
+        guard state != .waiting, multiAgentUnavailable == nil, let last = messages.lastIndex(where: { $0.role == .assistant }),
+              let question = messages[..<last].last(where: { $0.role == .user })?.promptText else { return }
         let answer = messages[last].text
         messages.append(ChatMessage(role: .assistant, text: ""))
         state = .waiting
-        let reviewer: AIAgent = agent == .codex ? .claudeCode : .codex
+        let author = messages[last].provider.flatMap(AIAgent.init(rawValue:)) ?? agent
+        let reviewer: AIAgent = author == .codex ? .claudeCode : .codex
         activity = String(format: L("%@ is reviewing the answer…"), reviewer.title)
         let engine = DebateEngine()
         self.engine = engine
@@ -360,15 +545,31 @@ final class ChatSession: ObservableObject {
     }
 
     private func debateFinished(_ result: DebateResult?, _ error: String?) {
+        let limited = engine?.limitedAgents ?? []
+        let partial = engine?.partialAnswer
         engine = nil
         activity = nil
+        limitedAgents.formUnion(limited)
         guard let result else {
             store?.remove("notch-debate")
+            if !limited.isEmpty, turn != nil {
+                depth = .quick
+                if let alternative = availableAlternative(excluding: []) {
+                    activateFallback(alternative, model: partial?.agent == alternative ? partial?.model ?? alternative.model : alternative.model)
+                    if let partial, partial.agent == alternative {
+                        if !needsHistory { retireSession() }
+                        appendText(partial.text)
+                        return finishTurn(usedNativeSession: false)
+                    }
+                    return dispatchQuickTurn()
+                }
+            }
             return fail(error ?? L("The debate did not complete."))
         }
         if messages.last?.role == .assistant, messages.last?.text.isEmpty == true { messages.removeLast() }
         messages.append(ChatMessage(role: .assistant, text: result.answer, debate: result))
-        pendingContext = result.finalAnswer.map { "ANSWER: " + $0 } ?? String(result.answer.prefix(1500))
+        retireSession()
+        turn = nil
         state = .idle
         if kept { persist() }
         var input = ActivityInput(title: result.agreement ? L("Claude and Codex agree") : L("Claude and Codex disagree"))
@@ -397,18 +598,22 @@ final class ChatSession: ObservableObject {
     func stop() {
         guard state == .waiting else { return }
         if engine != nil { cancelDebate(); store?.remove("notch-debate") }
+        attemptID = nil
         codexRunner?.cancel()
-        if agent == .claudeCode, depth == .quick { stopProcess(immediately: true) }
-        finishTurn()
+        codexRunner = nil
+        if agent == .claudeCode { stopProcess(immediately: true) }
+        retireSession()
+        finishTurn(usedNativeSession: false)
         if messages.last?.role == .assistant, messages.last?.text.isEmpty == true { messages.removeLast() }
     }
 
     /// Asks the last question again (same depth, current model).
     func regenerate() {
         guard state != .waiting, let u = messages.lastIndex(where: { $0.role == .user }) else { return }
-        let question = messages[u].text
+        let question = messages[u]
         messages.removeSubrange(u...)
-        send(question, attachClipboard: false)
+        retireSession()
+        send(question.text, clipboard: question.clipboard)
     }
 
     func copy(_ message: ChatMessage) {
@@ -445,6 +650,12 @@ final class ChatSession: ObservableObject {
         pending = ""
     }
 
+    private func discardPendingText() {
+        flush?.cancel()
+        flush = nil
+        pending = ""
+    }
+
     /// Label of the model behind the current quick answer, shown under the message.
     var modelLabel: String {
         if agent == .codex {
@@ -455,15 +666,22 @@ final class ChatSession: ObservableObject {
         return "Claude " + (model.isEmpty ? L("default") : TaskRouter.modelTitle(model)) + " · Claude Code CLI"
     }
 
-    private func finishTurn() {
+    private func finishTurn(usedNativeSession: Bool = true) {
         activity = nil
         flush?.cancel()
         flushPending()
         if let i = messages.indices.last, messages[i].role == .assistant {
-            messages[i].model = modelLabel
+            messages[i].model = modelLabel + (effort == .automatic ? "" : " · " + effort.title)
+            messages[i].provider = agent.rawValue
             messages[i].seconds = Date().timeIntervalSince(turnStart)
         }
         state = .idle
+        turn = nil
+        attemptID = nil
+        if usedNativeSession {
+            if sessionID != nil { needsHistory = false }
+            limitedAgents.remove(agent)
+        }
         if kept { persist() }
         resetIdleTimer()
     }
@@ -472,7 +690,11 @@ final class ChatSession: ObservableObject {
         flush?.cancel()
         flushPending()
         if messages.last?.role == .assistant, messages.last?.text.isEmpty == true { messages.removeLast() }
+        turn = nil
+        attemptID = nil
+        activity = nil
         state = .failed(message)
+        if kept { persist() }
     }
 
     /// Session Claude Code fermée après 5 min sans message (rien ne reste en mémoire inutilement).
@@ -494,6 +716,7 @@ final class ChatSession: ObservableObject {
         process = nil
         runningModel = nil
         runningWeb = nil
+        runningEffort = nil
     }
 
     // MARK: Historique
@@ -501,7 +724,7 @@ final class ChatSession: ObservableObject {
     private func persist() {
         let title = messages.first { $0.role == .user }.map { String($0.text.prefix(60)) } ?? "Conversation"
         let c = SavedConversation(id: conversationID, title: title, date: Date(), agent: agent.rawValue, model: model,
-                                  sessionID: sessionID, messages: messages)
+                                  sessionID: sessionID, messages: messages, effort: effort)
         saved.removeAll { $0.id == conversationID }
         saved.insert(c, at: 0)
         writeSaved()

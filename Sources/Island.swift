@@ -74,6 +74,8 @@ final class IslandModel: ObservableObject {
     @Published var mediaCard = false
     static let mediaCardHeight: CGFloat = 92
 
+    static func rowLimit(media: Bool) -> Int { maxRows - (media ? 1 : 0) }
+
     /// Taille de l'île (hors raccords concaves). Repliée : ailes seulement s'il reste des notifications visibles ;
     /// ouverte : toutes les activités récentes (6 lignes au plus).
     func islandSize(visibleCount: Int, totalCount: Int) -> CGSize {
@@ -86,7 +88,7 @@ final class IslandModel: ObservableObject {
                 return CGSize(width: IslandModel.expandedWidth, height: g.height + IslandModel.aiResultHeight + 14)
             }
             let media = peeking == nil && mediaCard
-            let rows = peeking != nil ? 1 : (media && totalCount == 0 ? 0 : max(min(totalCount, IslandModel.maxRows - (media ? 1 : 0)), 1))
+            let rows = peeking != nil ? 1 : (media && totalCount == 0 ? 0 : max(min(totalCount, Self.rowLimit(media: media)), 1))
             let bar = peeking != nil ? 0 : IslandModel.aiBarHeight
             return CGSize(width: IslandModel.expandedWidth,
                           height: g.height + CGFloat(rows) * IslandModel.rowHeight + (media ? IslandModel.mediaCardHeight : 0) + bar + 18)
@@ -116,8 +118,8 @@ final class IslandController {
     private var interactive = false
     private var pending: DispatchWorkItem?
     private var peekEnd: DispatchWorkItem?
-    private var watch: Timer?
-    private var outsideSince: Date?
+    private var pendingClose: DispatchWorkItem?
+    private var keyboardOpen = false
     /// Île masquée depuis le menu (le bus continue de recevoir les activités).
     private(set) var isHidden = false
     /// Menu du clic droit sur l'île (fourni par l'app).
@@ -161,11 +163,17 @@ final class IslandController {
                               onAction: { [weak self] url in self?.perform(url) },
                               onDismiss: { store.remove($0) },
                               onChat: { [weak self] in self?.openChat() })
-        panel.contentView = FirstMouseHostingView(rootView: view)
+        let hosting = FirstMouseHostingView(rootView: view)
+        hosting.onEnter = { [weak self] in self?.cancelClose() }
+        hosting.onExit = { [weak self] in self?.scheduleClose() }
+        panel.contentView = hosting
+        (panel as? KeyablePanel)?.activityKey = { [weak self] in self?.handleActivityKey($0) ?? false }
+        trackIsland = { [weak hosting] in hosting?.trackingRect = $0 }
 
         let sensorView = SensorView()
         sensorView.onEnter = { [weak self] in self?.mouseEnteredIsland() }
         sensorView.onExit = { [weak self] in self?.pending?.cancel() }   // simple passage : on n'ouvre pas
+        sensorView.onClick = { [weak self] in self?.openActivities() }
         sensorView.onRightClick = { [weak self] event, view in
             guard let menu = self?.contextMenu?() else { return }
             NSMenu.popUpContextMenu(menu, with: event, for: view)
@@ -194,6 +202,13 @@ final class IslandController {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.place() }
         }
+        NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
         // Media: start the watcher; show the card and wings; run the audio tap only while playing.
         let media = NowPlayingService.shared
         media.$info.removeDuplicates { ($0?.playing, $0 == nil) == ($1?.playing, $1 == nil) }.sink { [weak self] info in
@@ -203,7 +218,6 @@ final class IslandController {
                     self.model.mediaCard = info != nil
                     self.model.mediaWings = info?.playing == true
                 }
-                if info?.playing == true { AudioSpectrum.shared.start() } else { AudioSpectrum.shared.stop() }
                 self.refresh()
             }
         }.store(in: &cancellables)
@@ -217,11 +231,7 @@ final class IslandController {
         pending?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            self.peekEnd?.cancel()
-            self.setInteractive(true)
-            withAnimation(Self.openAnimation) { self.model.peeking = nil }
-            self.setExpanded(true)
-            self.startWatching()
+            self.openActivities()
         }
         pending = work
         // Petit délai : traverser l'encoche avec la souris ne doit pas ouvrir l'île.
@@ -231,17 +241,28 @@ final class IslandController {
     func setHidden(_ value: Bool) {
         isHidden = value
         if value {
-            watch?.invalidate()
-            watch = nil
-            setInteractive(false)
-            model.expanded = false
-            model.peeking = nil
+            pending?.cancel()
+            peekEnd?.cancel()
+            closeActivities()
         }
+        visibilityChanged()
+    }
+
+    func visibilityChanged() {
+        if LockScreen.shared.locked {
+            pending?.cancel()
+            peekEnd?.cancel()
+            closeActivities()
+        }
+        NowPlayingService.shared.setSuspended(isHidden || LockScreen.shared.locked)
         refresh()
     }
 
     private func peek(_ activity: Activity) {
         guard !interactive, !isHidden, !LockScreen.shared.locked else { return }
+        if !store.agentRequests.isEmpty && !activity.isAgentRequest { return }
+        if model.expanded, let current = model.peeking, activity.id != current.id,
+           activity.priority < current.priority { return }
         withAnimation(Self.openAnimation) { model.peeking = activity }
         setExpanded(true)
         peekEnd?.cancel()
@@ -272,29 +293,69 @@ final class IslandController {
         sensor.ignoresMouseEvents = value
     }
 
-    /// Île ouverte par la souris : fermée quand la souris en est sortie depuis 0,3 s.
-    private func startWatching() {
-        watch?.invalidate()
-        outsideSince = nil
-        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.checkMouse() }
-        }
-        t.tolerance = 0.05
-        RunLoop.main.add(t, forMode: .common)
-        watch = t
+    private func cancelClose() {
+        pendingClose?.cancel()
+        pendingClose = nil
     }
 
-    private func checkMouse() {
-        // Réponse IA ou conversation affichée : l'île reste ouverte jusqu'à « Fermer ».
-        if model.aiShowing || model.chatShowing { outsideSince = nil; return }
-        let inside = islandRect().insetBy(dx: -6, dy: -6).contains(NSEvent.mouseLocation)
-        if inside { outsideSince = nil; return }
-        if outsideSince == nil { outsideSince = Date(); return }
-        guard Date().timeIntervalSince(outsideSince!) >= 0.3 else { return }
-        watch?.invalidate()
-        watch = nil
+    private func scheduleClose() {
+        guard interactive, !keyboardOpen, !model.chatShowing, !model.aiShowing, pendingClose == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingClose = nil
+            guard !self.islandRect().contains(NSEvent.mouseLocation) else { return }
+            self.closeActivities()
+        }
+        pendingClose = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+    }
+
+    func openActivities(keyboard: Bool = false) {
+        guard !isHidden, !LockScreen.shared.locked, !chat.open, !model.aiShowing else { return }
+        if keyboard && keyboardOpen { closeActivities(); return }
+        pending?.cancel()
+        peekEnd?.cancel()
+        cancelClose()
+        keyboardOpen = keyboard
+        setInteractive(true)
+        withAnimation(Self.openAnimation) { model.peeking = nil }
+        setExpanded(true)
+        if keyboard { panel.makeKey() }
+    }
+
+    func showDemo(firstLaunch: Bool = false) {
+        if isHidden { setHidden(false) }
+        var input = ActivityInput(title: L("Demo · review a change"))
+        input.source = "demo"
+        input.kind = "agent.question"
+        input.status = .waiting
+        input.priority = .low
+        input.ttl = 90
+        input.peek = firstLaunch
+        input.subtitle = L("This sample shows how an agent asks for your attention.")
+        input.actions = [ActivityAction(label: L("Mark reviewed"), url: "notch://dismiss?id=welcome-demo", style: "primary")]
+        store.upsert(id: "welcome-demo", input)
+        if !firstLaunch && !keyboardOpen { openActivities(keyboard: true) }
+    }
+
+    private func closeActivities() {
+        cancelClose()
+        if keyboardOpen { panel.resignKey() }
+        keyboardOpen = false
         setInteractive(false)
         setExpanded(false)
+    }
+
+    private func handleActivityKey(_ event: NSEvent) -> Bool {
+        guard keyboardOpen, !chat.open, !model.aiShowing else { return false }
+        switch event.keyCode {
+        case 53: closeActivities()
+        case 36, 76:
+            guard let url = store.agentRequests.first?.defaultURL ?? store.visible.first?.defaultURL else { return false }
+            perform(url)
+        default: return false
+        }
+        return true
     }
 
     // MARK: Conversation
@@ -326,7 +387,8 @@ final class IslandController {
         model.peeking = nil
         setInteractive(true)
         setExpanded(true)
-        startWatching()
+        keyboardOpen = false
+        cancelClose()
         panel.makeKey()                                 // saisie au clavier, sans activer l'application
     }
 
@@ -338,19 +400,14 @@ final class IslandController {
             panel.resignKey()
             // Fermeture : l'île se replie si la souris n'est plus dessus.
             if !islandRect().insetBy(dx: -6, dy: -6).contains(NSEvent.mouseLocation) {
-                watch?.invalidate(); watch = nil
-                setInteractive(false)
-                setExpanded(false)
+                closeActivities()
             }
         }
     }
 
     private func perform(_ url: URL) {
         Actions.open(url, store: store)
-        watch?.invalidate()
-        watch = nil
-        setInteractive(false)
-        setExpanded(false)
+        closeActivities()
     }
 
     // MARK: Position
@@ -376,15 +433,23 @@ final class IslandController {
     }
 
     /// Capteur ajusté à l'île visible ; fenêtres masquées sur un écran sans encoche quand il n'y a rien à dire.
-    private func refresh() {
-        sensor.setFrame(islandRect(), display: false)
-        let visible = !isHidden && (model.expanded || model.geometry.hasNotch || !store.visible.isEmpty || model.mediaWings)
+    private var trackIsland: ((CGRect) -> Void)?
+
+    func refresh() {
+        let rect = islandRect()
+        if sensor.frame != rect { sensor.setFrame(rect, display: false) }
+        let visible = !isHidden && !LockScreen.shared.locked && (model.expanded || model.geometry.hasNotch || !store.visible.isEmpty || model.mediaWings)
+        let spectrum = visible && model.expanded && model.peeking == nil && !model.chatShowing && !model.aiShowing && model.mediaWings
+        AudioSpectrum.shared.setVisible(spectrum && !Motion.reduced && !ProcessInfo.processInfo.isLowPowerModeEnabled)
+        let tracking = rect.offsetBy(dx: -panel.frame.minX, dy: -panel.frame.minY)
+        trackIsland?(interactive ? tracking : .zero)
         if visible {
-            panel.orderFrontRegardless()
-            sensor.orderFrontRegardless()
+            if !panel.isVisible { panel.orderFrontRegardless() }
+            if !sensor.isVisible { sensor.orderFrontRegardless() }
+            if interactive && !rect.contains(NSEvent.mouseLocation) { scheduleClose() }
         } else {
-            panel.orderOut(nil)
-            sensor.orderOut(nil)
+            if panel.isVisible { panel.orderOut(nil) }
+            if sensor.isVisible { sensor.orderOut(nil) }
         }
     }
 }
@@ -393,6 +458,7 @@ final class IslandController {
 final class SensorView: NSView {
     var onEnter: (() -> Void)?
     var onExit: (() -> Void)?
+    var onClick: (() -> Void)?
     var onRightClick: ((NSEvent, NSView) -> Void)?
     private var area: NSTrackingArea?
 
@@ -406,10 +472,29 @@ final class SensorView: NSView {
 
     override func mouseEntered(with event: NSEvent) { onEnter?() }
     override func mouseExited(with event: NSEvent) { onExit?() }
+    override func mouseDown(with event: NSEvent) { onClick?() }
     override func rightMouseDown(with event: NSEvent) { onRightClick?(event, self) }
 }
 
 /// Accepte le premier clic : la fenêtre n'est jamais active.
 final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    var onEnter: (() -> Void)?
+    var onExit: (() -> Void)?
+    private var islandTrackingArea: NSTrackingArea?
+    var trackingRect: CGRect = .zero {
+        didSet {
+            guard oldValue != trackingRect else { return }
+            if let islandTrackingArea { removeTrackingArea(islandTrackingArea) }
+            islandTrackingArea = nil
+            guard !trackingRect.isEmpty else { return }
+            let rect = convert(trackingRect, from: nil)
+            let area = NSTrackingArea(rect: rect, options: [.mouseEnteredAndExited, .activeAlways], owner: self)
+            addTrackingArea(area)
+            islandTrackingArea = area
+        }
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseEntered(with event: NSEvent) { super.mouseEntered(with: event); onEnter?() }
+    override func mouseExited(with event: NSEvent) { super.mouseExited(with: event); onExit?() }
 }

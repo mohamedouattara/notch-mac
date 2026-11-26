@@ -38,11 +38,13 @@ The host name (`notch`) is ignored.
 | `POST` | `/ai/{action}` | — | Quick action on the clipboard (`summarize`, `rephrase`, `translate`, `explain`) |
 | `GET` | `/ai` | — | State, label and text of the last quick action |
 | `POST` | `/chat` | Plain text | Sends a message in the chat (opened if needed) |
-| `GET` | `/chat` | — | Chat state, label and messages |
+| `GET` | `/chat` | — | Chat state, model, effort, messages and any availability reason |
 | `DELETE` | `/chat` | — | Closes the chat |
 | `POST` | `/hide`, `/show`, `/quit` | — | Hides or shows the island, quits Notch |
 
 Requests must be complete within 3 seconds, except deferred replies, which wait for the decision.
+
+`POST /chat` accepts `depth=quick|verified|debate`, `agent=claudeCode|codex`, an optional `model` for that agent, `effort=automatic|low|medium|high|xhigh`, and `web=0|1`. These settings apply to the current chat. A busy chat or an unavailable two-agent mode returns HTTP 409 with a reason.
 
 ## 2. Activity fields
 

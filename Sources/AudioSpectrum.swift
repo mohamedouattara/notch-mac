@@ -9,9 +9,8 @@ import Accelerate
 /// what you hear. macOS asks once for the "System Audio Recording" permission. The audio never leaves the process:
 /// only band levels (0…1) are kept.
 ///
-/// Energy: the tap runs only while media is playing and the feature is on. Each audio buffer is mixed to mono into
-/// a 1 024-sample window; an FFT (Accelerate) runs at most 30 times per second, and the UI receives at most 30
-/// updates per second. Without permission (silence), the visualizer falls back to a gentle animation.
+/// Energy: the tap runs only while the expanded player is visible and playing. Each audio buffer is mixed to mono
+/// into a 1 024-sample window, and an FFT (Accelerate) runs at most 20 times per second.
 final class AudioSpectrum: ObservableObject {
     static let shared = AudioSpectrum()
     static let bandCount = 24
@@ -21,8 +20,10 @@ final class AudioSpectrum: ObservableObject {
     /// True when real audio has been received recently (false: no permission, or silence).
     @Published private(set) var live = false
     @Published var enabled = UserDefaults.standard.object(forKey: "audioSpectrum") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(enabled, forKey: "audioSpectrum"); if !enabled { stop() } }
+        didSet { UserDefaults.standard.set(enabled, forKey: "audioSpectrum"); updateCapture() }
     }
+    private var visible = false
+    private var capturing = false
 
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
@@ -42,13 +43,22 @@ final class AudioSpectrum: ObservableObject {
 
     var running: Bool { procID != nil }
 
-    func start() {
-        guard enabled, !running else { return }
-        guard #available(macOS 14.2, *) else { return }
-        queue.async { [weak self] in self?.startTap() }
+    func setVisible(_ value: Bool) {
+        guard visible != value else { return }
+        visible = value
+        updateCapture()
     }
 
-    func stop() {
+    private func updateCapture() {
+        guard #available(macOS 14.2, *) else { return }
+        let requested = visible && enabled
+        guard requested != capturing else { return }
+        capturing = requested
+        if requested { queue.async { [weak self] in self?.startTap() } }
+        else { stop() }
+    }
+
+    private func stop() {
         queue.async { [weak self] in
             self?.stopTap()
             DispatchQueue.main.async {
@@ -171,8 +181,9 @@ final class AudioSpectrum: ObservableObject {
         if loudest > 1e-3 { lastSound = now }
         let out = smoothed, isLive = now - lastSound < 2
         DispatchQueue.main.async { [weak self] in
-            self?.bands = out
-            if self?.live != isLive { self?.live = isLive }
+            guard let self, self.capturing else { return }
+            self.bands = out
+            if self.live != isLive { self.live = isLive }
         }
     }
 

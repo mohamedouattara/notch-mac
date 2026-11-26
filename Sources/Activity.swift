@@ -50,6 +50,10 @@ struct Activity: Identifiable, Equatable {
 
     @MainActor var style: ActivityStyle { ActivityStyle.of(self) }
 
+    var isAgentRequest: Bool {
+        status == .waiting && ((kind ?? "").hasPrefix("agent.") || source == "claude-code" || source == "codex")
+    }
+
     /// What a tap on the activity opens, as on the Dynamic Island: the terminal or link of the source if the
     /// producer gave one, otherwise the app that sent it.
     var defaultURL: URL? {
@@ -107,6 +111,9 @@ final class ActivityStore: ObservableObject {
     /// Appelé quand une activité demande à être montrée (nouvelle, ou changement d'état avec `peek`).
     var onPeek: ((Activity) -> Void)?
     private var expiryTimer: Timer?
+    private(set) var latestIntegrationEvent: [String: Date] = [:]
+
+    var agentRequests: [Activity] { activities.filter(\.isAgentRequest) }
 
     static let durationKey = "notificationDuration"        // secondes ; 0 = jamais
     static let keepActionsKey = "keepActionRequests"
@@ -128,7 +135,7 @@ final class ActivityStore: ObservableObject {
         return now.timeIntervalSince(a.updated) >= duration
     }
 
-    func upsert(id: String, _ input: ActivityInput) {
+    func upsert(id: String, _ input: ActivityInput, newNotification: Bool = false) {
         let now = Date()
         let previous = activities.first { $0.id == id }
         let status = input.status ?? previous?.status ?? .info
@@ -148,19 +155,25 @@ final class ActivityStore: ObservableObject {
             since: previous?.status == status ? previous!.since : now,
             updated: now,
             expires: input.ttl.map { now.addingTimeInterval($0) })
+        if ["claude-code", "codex", "sysmon"].contains(activity.source) { latestIntegrationEvent[activity.source] = now }
         activities.removeAll { $0.id == id }
         activities.append(activity)
         sort()
         refreshVisibility()
         let changed = previous == nil || previous?.status != status
         if changed { LockScreen.shared.relay(activity) }      // locked Mac: important events go to the lock screen
-        if input.peek == true, changed, !LockScreen.shared.locked { onPeek?(activity) }
+        if input.peek == true, changed || newNotification, !LockScreen.shared.locked { onPeek?(activity) }
     }
 
     func activity(_ id: String) -> Activity? { activities.first { $0.id == id } }
 
     func remove(_ id: String) {
         activities.removeAll { $0.id == id }
+        refreshVisibility()
+    }
+
+    func removeNotifications() {
+        activities.removeAll { $0.source == "notification" }
         refreshVisibility()
     }
 
@@ -177,6 +190,7 @@ final class ActivityStore: ObservableObject {
     /// Attend votre action d'abord, puis par priorité, puis la plus récente.
     private func sort() {
         activities.sort { a, b in
+            if a.isAgentRequest != b.isAgentRequest { return a.isAgentRequest }
             let wa = a.status == .waiting, wb = b.status == .waiting
             if wa != wb { return wa }
             if a.priority != b.priority { return a.priority > b.priority }

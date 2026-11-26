@@ -14,11 +14,53 @@ import SQLite3
 final class SystemNotifications {
     static let shared = SystemNotifications()
     static let enabledKey = "mirrorNotifications"
+    private static let modesKey = "notificationAppModes"
+    private static let previewsKey = "hideNotificationPreviews"
     static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
 
     var enabled: Bool {
         get { UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: Self.enabledKey); newValue ? start() : stop() }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Self.enabledKey)
+            if newValue { start() } else { stop(); clearActivities() }
+        }
+    }
+
+    enum Mode: String, CaseIterable {
+        case ignore, quiet, peek
+
+        var title: String {
+            switch self {
+            case .ignore: L("Ignore")
+            case .quiet: L("Show quietly")
+            case .peek: L("Open a preview")
+            }
+        }
+    }
+
+    private var modes = UserDefaults.standard.dictionary(forKey: modesKey) as? [String: String] ?? [:]
+
+    var hidePreviews: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.previewsKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.previewsKey); clearActivities() }
+    }
+
+    func mode(for bundle: String) -> Mode { modes[bundle].flatMap(Mode.init(rawValue:)) ?? .quiet }
+
+    func setMode(_ mode: Mode, for bundle: String) {
+        modes[bundle] = mode == .quiet ? nil : mode.rawValue
+        UserDefaults.standard.set(modes, forKey: Self.modesKey)
+        if mode == .ignore { store?.remove("notif-" + bundle) }
+    }
+
+    func applications() -> [String] {
+        var apps = Set(modes.keys)
+        query("select distinct identifier from app") { row in
+            if let id = sqlite3_column_text(row, 0) { apps.insert(String(cString: id)) }
+        }
+        return apps.subtracting(ignored).sorted { a, b in
+            Self.appName(a).localizedStandardCompare(Self.appName(b)) == .orderedAscending
+        }
     }
 
     /// Apps never mirrored (Notch itself, and system noise).
@@ -48,7 +90,7 @@ final class SystemNotifications {
     }
 
     func start() {
-        guard enabled, sources.isEmpty, accessible else { return }
+        guard enabled, !LockScreen.shared.locked, sources.isEmpty, accessible else { return }
         lastID = maxID()
         for name in ["db", "db-wal"] {
             let fd = open(Self.folder.appendingPathComponent(name).path, O_EVTONLY)
@@ -62,14 +104,24 @@ final class SystemNotifications {
     }
 
     func stop() {
+        pending?.cancel()
+        pending = nil
         sources.forEach { $0.cancel() }
         sources.removeAll()
     }
 
-    /// Several writes arrive together: one read 0.3 s after the last one.
+    private func clearActivities() {
+        guard let store else { return }
+        store.removeNotifications()
+    }
+
+    /// Several writes arrive together: coalesce them into one bounded read.
     private func scheduleRead() {
-        pending?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.readNew() }
+        guard pending == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            self?.pending = nil
+            self?.readNew()
+        }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
@@ -92,31 +144,45 @@ final class SystemNotifications {
     }
 
     private func readNew() {
-        guard let store else { return }
-        var found: [(Int64, String, Data)] = []
-        query("select r.rec_id, a.identifier, r.data from record r join app a on a.app_id = r.app_id where r.rec_id > ? order by r.rec_id limit 20", lastID) { s in
-            guard let idText = sqlite3_column_text(s, 1), let blob = sqlite3_column_blob(s, 2) else { return }
-            found.append((sqlite3_column_int64(s, 0), String(cString: idText),
-                          Data(bytes: blob, count: Int(sqlite3_column_bytes(s, 2)))))
-        }
-        for (id, bundle, data) in found {
+        guard let store, enabled, !LockScreen.shared.locked else { return }
+        let limit = 200
+        let redact = hidePreviews
+        var count = 0
+        var newest: [String: (Int64, ActivityInput)] = [:]
+        query("select r.rec_id, a.identifier, r.data from record r join app a on a.app_id = r.app_id where r.rec_id > ? order by r.rec_id limit \(limit)", lastID) { row in
+            count += 1
+            let id = sqlite3_column_int64(row, 0)
             lastID = max(lastID, id)
-            guard !ignored.contains(bundle),
-                  let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-                  let req = plist["req"] as? [String: Any] else { continue }
-            let title = (req["titl"] as? String) ?? Self.appName(bundle)
-            let detail = [req["subt"] as? String, req["body"] as? String].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-            var input = ActivityInput(title: title)
+            guard let idText = sqlite3_column_text(row, 1) else { return }
+            let bundle = String(cString: idText)
+            guard !ignored.contains(bundle), mode(for: bundle) != .ignore else { return }
+            let name = Self.appName(bundle)
+            var input = ActivityInput(title: name)
+            if !redact {
+                guard let blob = sqlite3_column_blob(row, 2) else { return }
+                let data = Data(bytes: blob, count: Int(sqlite3_column_bytes(row, 2)))
+                guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+                      let req = plist["req"] as? [String: Any] else { return }
+                input.title = (req["titl"] as? String) ?? name
+                let detail = [req["subt"] as? String, req["body"] as? String].compactMap { $0 }.filter { !$0.isEmpty }
+                input.subtitle = detail.isEmpty ? name : detail.joined(separator: " · ")
+            }
             input.source = "notification"
-            input.subtitle = detail.isEmpty ? Self.appName(bundle) : detail
             input.kind = "app.notification"
             input.app = bundle
             input.status = .info
-            input.peek = true
+            input.priority = .low
             input.actions = [ActivityAction(label: L("Open"), url: "notch://open-app?bundle=" + bundle, style: "primary")]
-            // One entry per app, the latest replacing the previous, as notifications stack on iPhone.
-            store.upsert(id: "notif-" + bundle, input)
+            newest[bundle] = (id, input)
         }
+        let updates = newest.values.sorted { $0.0 < $1.0 }
+        let previewID = updates.last { update in update.1.app.map { mode(for: $0) == .peek } ?? false }?.0
+        for (id, var input) in updates {
+            guard let bundle = input.app else { continue }
+            input.peek = id == previewID
+            store.upsert(id: "notif-" + bundle, input, newNotification: true)
+        }
+        if count == limit { scheduleRead() }
     }
 
     static func appName(_ bundle: String) -> String {

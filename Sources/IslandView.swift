@@ -33,11 +33,11 @@ struct IslandView: View {
     let onDismiss: (String) -> Void
     let onChat: () -> Void
 
-    private var shown: [Activity] {
-        if let p = model.peeking { return [store.activity(p.id) ?? p] }
-        // Notifications visibles d'abord, puis les plus anciennes (atténuées).
-        let quiet = store.activities.filter { a in !store.visible.contains { $0.id == a.id } }
-        return Array((store.visible + quiet).prefix(IslandModel.maxRows))
+    private var visibleIDs: Set<String> { Set(store.visible.map(\.id)) }
+    private var ordered: [Activity] {
+        let visible = visibleIDs
+        let others = store.activities.filter { !$0.isAgentRequest }
+        return store.agentRequests + others.filter { visible.contains($0.id) } + others.filter { !visible.contains($0.id) }
     }
 
     private var size: CGSize { model.islandSize(visibleCount: store.visible.count, totalCount: store.activities.count) }
@@ -69,6 +69,7 @@ struct IslandView: View {
     // MARK: Replié : deux ailes autour de l'encoche
 
     private var wings: some View {
+        let requests = store.visible.prefix(while: \.isAgentRequest)
         let top = store.visible.first
         let others = Array(store.visible.dropFirst().prefix(3))
         return HStack(spacing: 0) {
@@ -79,7 +80,13 @@ struct IslandView: View {
             Spacer(minLength: 0)
             // Une pastille par autre activité, dans sa couleur ; sinon, celle de l'activité prioritaire.
             HStack(spacing: 3) {
-                if let top, let progress = top.progress {
+                if requests.count > 1 {
+                    Text(requests.count > 9 ? "9+" : "\(requests.count)")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.orange)
+                } else if model.mediaWings, let info = media.info {
+                    Artwork(info: info, size: 16)
+                } else if let top, let progress = top.progress {
                     ZStack {
                         Circle().stroke(.white.opacity(0.2), lineWidth: 2.2)
                         Circle().trim(from: 0, to: min(max(progress, 0), 1))
@@ -98,7 +105,8 @@ struct IslandView: View {
         }
         .frame(height: model.geometry.notch.height)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(top.map { "\($0.title), \($0.subtitle ?? "")" } ?? "")
+        .accessibilityLabel(requests.isEmpty ? (top.map { "\($0.title), \($0.subtitle ?? "")" } ?? "")
+                            : String(format: L("Agent requests waiting: %d"), requests.count))
     }
 
     // MARK: Ouvert : liste des activités
@@ -106,29 +114,14 @@ struct IslandView: View {
     private var expandedContent: some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: model.geometry.notch.height)   // zone de la caméra
-            if model.mediaCard, model.peeking == nil, !chat.open, !ai.isShowing, let info = media.info {
-                NowPlayingCard(info: info, service: media)
-                    .frame(height: IslandModel.mediaCardHeight)
-                    .transition(.blurReplace)
-            }
             if chat.open && model.peeking == nil {
                 ChatView(chat: chat).frame(height: IslandModel.chatHeight - 8)
             } else if ai.isShowing && model.peeking == nil {
                 AIResultView(ai: ai).frame(height: IslandModel.aiResultHeight)
-            } else if shown.isEmpty && !(model.mediaCard && model.peeking == nil) {
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.circle").foregroundStyle(.white.opacity(0.6))
-                    Text(L("All quiet")).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.7))
-                }
-                .frame(height: IslandModel.rowHeight)
+            } else if let peek = model.peeking {
+                if let activity = store.activity(peek.id) { row(activity, quiet: false) }
             } else {
-                ForEach(shown) { activity in
-                    let quiet = !store.visible.contains { $0.id == activity.id }
-                    ActivityRow(activity: activity, onAction: onAction, onDismiss: onDismiss)
-                        .opacity(quiet ? 0.55 : 1)
-                        .frame(height: IslandModel.rowHeight)
-                        .transition(.blurReplace.combined(with: MoveTransition(edge: .top)))
-                }
+                activities
             }
             if model.peeking == nil && !ai.isShowing && !chat.open {
                 AIBar(ai: ai, onChat: onChat).frame(height: IslandModel.aiBarHeight)
@@ -136,7 +129,48 @@ struct IslandView: View {
         }
         .padding(.horizontal, 16)
         .frame(width: IslandModel.expandedWidth)
-        .animation(IslandController.openAnimation, value: shown.map(\.id))
+    }
+
+    private var activities: some View {
+        let list = ordered
+        let visible = visibleIDs
+        let mediaInfo = model.mediaCard ? media.info : nil
+        let count = min(list.count, IslandModel.rowLimit(media: mediaInfo != nil))
+        let pinned = list.first.flatMap { $0.isAgentRequest ? $0 : nil }
+        let remaining = list.dropFirst(pinned == nil ? 0 : 1)
+        let rows = count - (pinned == nil ? 0 : 1)
+        return Group {
+            if list.isEmpty && mediaInfo == nil {
+                Label(L("All quiet"), systemImage: "checkmark.circle")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(height: IslandModel.rowHeight)
+            } else {
+                VStack(spacing: 0) {
+                    if let pinned { row(pinned, quiet: false) }
+                    if let mediaInfo {
+                        NowPlayingCard(info: mediaInfo, service: media).frame(height: IslandModel.mediaCardHeight)
+                    }
+                    if rows > 0 {
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                ForEach(remaining) { activity in
+                                    row(activity, quiet: !visible.contains(activity.id) && !activity.isAgentRequest)
+                                }
+                            }
+                        }
+                        .scrollDisabled(rows == remaining.count)
+                        .frame(height: CGFloat(rows) * IslandModel.rowHeight)
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ activity: Activity, quiet: Bool) -> some View {
+        ActivityRow(activity: activity, onAction: onAction, onDismiss: onDismiss)
+            .opacity(quiet ? 0.55 : 1)
+            .frame(height: IslandModel.rowHeight)
     }
 }
 

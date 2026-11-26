@@ -43,7 +43,7 @@ enum ClaudeCodeAdapter {
             let message = payload["message"] as? String ?? ""
             let kind = message.lowercased().contains("permission") ? "agent.permission" : "agent.question"
             publish(.waiting, kind, translate(message), priority: .high, peek: true)
-        case "PostToolUse", "PostToolUseFailure" where pending[session] != nil:
+        case "PostToolUse" where pending[session] != nil, "PostToolUseFailure" where pending[session] != nil:
             // L'outil a tourné : l'autorisation a été accordée dans le terminal.
             release(session, decision: nil)
             publish(.working, "agent.working", L("Claude is working"))

@@ -33,6 +33,7 @@ A "Dynamic Island" for the Mac notch, built to tell you **what needs your attent
 8. [How do I publish my own activities?](#8-how-do-i-publish-my-own-activities)
 9. [How does Notch stay energy efficient?](#9-how-does-notch-stay-energy-efficient)
 10. [What are the known limitations?](#10-what-are-the-known-limitations)
+11. [How are the chat modes evaluated?](#11-how-are-the-chat-modes-evaluated)
 
 ---
 
@@ -77,13 +78,15 @@ The script builds Notch, installs it in `/Applications`, installs the `notch` an
 
 **In summary:** run `./install.sh`, then connect your agents (chapter 4).
 
+On first launch Notch shows a sample request. You can replay it from **Try a demo activity** and use **Check integrations…** to see whether the local hooks and relay are configured and when Notch last received an event from Claude Code, Codex or SysMon.
+
 ---
 
 ## 3. How do I read the island at a glance?
 
-- **Collapsed**, the island blends into the notch. On the left: the icon of the most important activity. On the right: one colored dot per other activity.
-- **Hover** the notch to open it: the recent activities appear, older ones dimmed, with their buttons.
-- **New events** briefly open the island on their own (peek) for 4.5 s.
+- **Collapsed**, the island shows the most important activity and a count when several agent requests are waiting. A playing track can still show its artwork beside an activity.
+- **Hover or click** to open the island. The highest-priority agent request stays above the media card, with other activities below.
+- **Previews** briefly open the island for 4.5 s. Agent requests take precedence. In **Notifications**, choose **Ignore**, **Show quietly** (the default) or **Open a preview** for each app. **Hide notification previews** shows just the app name for screen sharing.
 
 Every event type has its own icon and system color:
 
@@ -108,6 +111,7 @@ Notifications fade from the collapsed island after a configurable delay (30 s by
 | Open the menu | Menu bar icon, or right-click the island |
 | Hide the island for 1 hour, or until shown again | Menu |
 | Open or close the chat | ⌃⌥Space, from any app |
+| Open or close activities | ⌃⌥A, from any app. Return opens the first activity’s source, and Esc closes the island. |
 | Close the chat | Esc |
 | Quit | Menu > Quit Notch (⌘Q), or `notch quit` |
 
@@ -189,8 +193,11 @@ From a script or a keyboard shortcut tool: `notch ai summarize | rephrase | tran
 
 Press **⌃⌥Space** (or the purple button in the AI bar) and type: Notch keeps the focus without activating itself, like Spotlight. A clipboard button attaches the copied text to your question.
 
+- **Model** lets you pick a Claude Code or Codex model and its reasoning effort for Quick chat. Changes apply to the next message in the same conversation. Notch reuses the current agent session when possible and sends the conversation transcript when switching between CLIs.
+- **Usage limits** switch Quick chat to the other installed CLI on demand. Verified, Debate and Second Opinion pause with a reason while either agent is unavailable. The **Model** menu lets you retry two-agent modes after access returns. There are no background quota checks.
+
 - **Ephemeral by default:** when you close the chat, nothing is kept, including the agent's own session file.
-- **Keep** (bookmark button, *Garder*) saves the conversation. Reopen it from the **History** button (*Historique*) in the chat header or from **Menu > Saved conversations**: the agent resumes with its full context.
+- **Keep** (bookmark button, *Garder*) saves the conversation, including attached clipboard text, locally. Reopen it from the **History** button or from **Menu > Saved conversations** to continue with its context.
 - **Web** (globe button) lets the agent search the web and read pages, and asks it to cite its sources. It is off by default because answers take longer (about 10 to 15 s instead of 3 to 5 s); while the agent searches, the island shows *Recherche sur le web…*. Turning it on or off during a conversation restarts the agent session with the same context. With the web on, the task level is at least *Standard*.
 
 Where saved conversations are stored:
@@ -262,18 +269,18 @@ The full reference (endpoints, fields, kinds, colors) is in [docs/API.md](docs/A
 
 ## 9. How does Notch stay energy efficient?
 
-- **No polling.** Everything is triggered by an event (socket message, hook, click). A single timer is armed for the next notification to fade or expire.
-- **Nothing is drawn while collapsed**, and animations only run while the island is open. With **Reduce Motion**, springs and symbol effects become short fades.
-- **The window never resizes:** a fixed transparent panel ignores the mouse; a tiny sensor window detects the pointer, and a 4 Hz position check runs only while the island is open.
+- **Activities and pointer tracking are event-driven.** A single timer handles activity expiry. Hover closure uses a one-shot delay after the pointer exits.
+- **The folded island uses static indicators.** With **Reduce Motion**, springs and symbol effects become short fades.
+- **The window has a fixed size:** a transparent AppKit panel and a lightweight pointer sensor keep transitions smooth.
 - **AI runs only on demand.** Streamed text is redrawn at most 10 times per second.
 - **Pending permission requests use no processor** while waiting.
 
-- **Media without polling cost.** A small JavaScript-for-Automation watcher (run by Apple's `osascript`, the only way to read Now Playing since macOS 15.4) writes a line only when the track, play state or position changes; Notch extrapolates the elapsed time itself.
-- **Audio spectrum only while playing**, analysed 20 times per second (1 024-point FFT with Accelerate), and stopped on pause, on lock, or from the menu.
+- **Media is the polling exception.** An `osascript` helper checks the system player once per second during playback and every three seconds otherwise. It only reports changes and stops when Notch is hidden, locked or quit.
+- **Audio spectrum only while the expanded player is visible and playing.** A 1,024-point FFT runs at most 20 times per second. Collapsing the island, pausing, enabling Reduce Motion or switching on Low Power Mode stops audio capture.
 - **App notifications are event-driven:** a file-system watch on the Notification Center database wakes Notch only when macOS writes a notification.
 - **Asleep while the Mac is locked:** no tap, no media watcher, no animation.
 
-Measured on a MacBook Pro M4 Pro (November 2026): **0 % CPU** at rest, **about 0.3 %** for the media watcher, and **about 1.8 % CPU** in total while music plays with the live spectrum (8 to 10 % before optimisation).
+Previous baseline on a MacBook Pro M4 Pro (November 2026): **0% CPU** for Notch at rest, **about 0.3%** for the media watcher and **about 1.8% CPU** in total during playback with the live spectrum.
 
 **In summary:** Notch waits for events and draws only when you look.
 
@@ -287,6 +294,17 @@ Measured on a MacBook Pro M4 Pro (November 2026): **0 % CPU** at rest, **about 0
 - App notifications need Full Disk Access, and Notch cannot reply to them (macOS has no API for that); clicking opens the app.
 - Third-party apps cannot draw on the macOS lock screen: Notch relays important events as standard notifications instead.
 - Activities live in memory: they are lost when Notch restarts (SysMon republishes its persistent activities every 5 minutes).
+
+## 11. How are the chat modes evaluated?
+
+The benchmark uses the running app and both local CLIs. Python and SQLite compute the answer keys. The initial standard suite (seed 42) scored **25/25** in each mode, including both standalone agents. The harder suite adds rounding at multiple stages, business dates across a leap day, Python iterator aliasing and SQL with `NULL` and window functions.
+
+The [first hard run](eval/results/run-20261126-2029.md) completed three of 20 questions before a provider reached its usage limit. All four modes answered those three correctly. The sample is too small to estimate the benefit of debate.
+
+```bash
+python3 eval/run_eval.py --suite hard --seed 42 --per-family 5
+python3 eval/run_eval.py --resume eval/results/run-20261126-2029.json
+```
 
 ---
 

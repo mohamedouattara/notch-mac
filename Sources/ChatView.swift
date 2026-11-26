@@ -78,7 +78,7 @@ struct ChatView: View {
                 iconButton("xmark", L("Close (Esc)")) { chat.close() }
             }
             HStack(spacing: 6) {
-                if chat.auto { tierMenu }
+                routeMenu
                 labelButton(chat.webAccess ? "globe.americas.fill" : "globe", "Web",
                             help: chat.webAccess ? L("Web on: the agent can search and read pages") : L("Give web access (slower answers)"),
                             tint: chat.webAccess ? Color(nsColor: .systemBlue) : nil) { chat.toggleWeb() }
@@ -92,24 +92,49 @@ struct ChatView: View {
         }
     }
 
-    /// Niveau d'exigence : évalué à chaque message, ou imposé ici.
-    private var tierMenu: some View {
+    private var routeMenu: some View {
         Menu {
-            Button { chat.forcedTier = nil } label: { Label(L("Automatic"), systemImage: chat.forcedTier == nil ? "checkmark" : "") }
+            Button { chat.selectAutomatic() } label: {
+                Label(L("Automatic"), systemImage: chat.auto ? "checkmark" : "")
+            }
+            ForEach(AIAgent.chatAgents) { agent in
+                Menu(agent.title) {
+                    ForEach(chat.modelChoices[agent] ?? [], id: \.id) { option in
+                        Button { chat.selectModel(agent: agent, model: option.id) } label: {
+                            Label(option.title, systemImage: !chat.auto && chat.agent == agent && chat.model == option.id ? "checkmark" : "")
+                        }
+                    }
+                }
+                .disabled(chat.missingAgents.contains(agent) || chat.limitedAgents.contains(agent))
+            }
             Divider()
-            ForEach(TaskTier.allCases) { t in
-                Button { chat.forcedTier = t } label: {
-                    Label("\(t.title) (\(t.allowedModels.map(TaskRouter.modelTitle).joined(separator: " ou ")))",
-                          systemImage: chat.forcedTier == t ? "checkmark" : "")
+            Menu(L("Reasoning effort")) {
+                ForEach(ChatEffort.allCases) { effort in
+                    Button { chat.selectEffort(effort) } label: {
+                        Label(effort.title, systemImage: chat.effort == effort ? "checkmark" : "")
+                    }
                 }
             }
+            if chat.auto {
+                Menu(L("Demand level")) {
+                    Button { chat.forcedTier = nil } label: { Label(L("Automatic"), systemImage: chat.forcedTier == nil ? "checkmark" : "") }
+                    ForEach(TaskTier.allCases) { tier in
+                        Button { chat.forcedTier = tier } label: { Label(tier.title, systemImage: chat.forcedTier == tier ? "checkmark" : "") }
+                    }
+                }
+            }
+            if chat.multiAgentUnavailable != nil {
+                Divider()
+                Button(L("Retry two-agent modes")) { chat.retryMultiAgentModes() }
+            }
         } label: {
-            Label(chat.forcedTier?.title ?? chat.tier?.title ?? L("Level"), systemImage: "dial.medium")
+            Label(L("Model"), systemImage: "dial.medium")
                 .font(.system(size: 11, weight: .semibold))
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help(L("Demand level: sets which models are allowed"))
+        .disabled(chat.state == .waiting || chat.depth != .quick)
+        .help(L("Choose the model and effort for Quick chat"))
     }
 
     /// Profondeur : Rapide, Vérifié, Débat (⌘1, ⌘2, ⌘3), comme un sélecteur segmenté iOS.
@@ -121,10 +146,12 @@ struct ChatView: View {
                         .padding(.horizontal, 10).padding(.vertical, 4)
                         .foregroundStyle(chat.depth == d ? .black : .white.opacity(0.75))
                         .background(Capsule().fill(chat.depth == d ? Color.white.opacity(0.9) : .clear))
+                        .opacity(d != .quick && chat.multiAgentUnavailable != nil ? 0.5 : 1)
                 }
                 .buttonStyle(.plain)
+                .disabled(chat.state == .waiting || (d != .quick && chat.multiAgentUnavailable != nil))
                 .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
-                .help("\(d.detail) (⌘\(index + 1))")
+                .help((d != .quick ? chat.multiAgentUnavailable : nil) ?? "\(d.detail) (⌘\(index + 1))")
             }
         }
         .padding(2)
@@ -137,7 +164,12 @@ struct ChatView: View {
         HStack {
             depthPicker
             Spacer(minLength: 6)
-            LocalBadge()
+        }
+        if let reason = chat.multiAgentUnavailable {
+            Label(reason, systemImage: "pause.circle")
+                .font(.system(size: 11)).foregroundStyle(Color(nsColor: .systemOrange))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(reason)
         }
         HStack(spacing: 8) {
             iconButton("doc.on.clipboard", attach ? L("The clipboard will be attached") : L("Attach the clipboard"),
@@ -233,7 +265,7 @@ struct Bubble: View {
         if message.role == .user {
             HStack {
                 Spacer(minLength: 60)
-                Text(message.text)
+                Text(message.text + (message.clipboard != nil ? "\n📋 " + L("clipboard attached") : ""))
                     .font(.system(size: 12.5)).foregroundStyle(.white).textSelection(.enabled)
                     .padding(.horizontal, 11).padding(.vertical, 7)
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .controlAccentColor)))
@@ -275,7 +307,12 @@ struct MessageFooter: View {
             if isLast {
                 action("arrow.clockwise", L("Regenerate")) { chat.regenerate() }
                 if message.debate == nil {
-                    action("person.2.badge.gearshape", L("Second opinion")) { chat.secondOpinion() }
+                    let reason = chat.multiAgentUnavailable
+                    action("person.2.badge.gearshape", reason.map { L("Second opinion") + " · " + $0 } ?? L("Second opinion")) {
+                        chat.secondOpinion()
+                    }
+                    .disabled(reason != nil || chat.state == .waiting)
+                    .opacity(reason == nil ? 1 : 0.5)
                 }
             }
         }
@@ -315,18 +352,6 @@ struct ModelChip: View {
     }
 }
 
-/// Reminder that everything runs through the agent CLIs installed on this Mac, with your subscriptions.
-struct LocalBadge: View {
-    var body: some View {
-        Label(L("Local CLIs · no API key"), systemImage: "lock.laptopcomputer")
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(Color(nsColor: .systemGreen).opacity(0.9))
-            .padding(.horizontal, 7).padding(.vertical, 3)
-            .background(Capsule().fill(Color(nsColor: .systemGreen).opacity(0.14)))
-            .help(L("Answers come from Claude Code and Codex CLIs running on this Mac, with your Claude and ChatGPT subscriptions. No API key, no credits."))
-    }
-}
-
 /// Empty conversation: what Notch can do, and how.
 struct EmptyChat: View {
     var body: some View {
@@ -346,19 +371,25 @@ struct EmptyChat: View {
 final class GlobalHotKey {
     private var ref: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
+    private let identifier: UInt32
     private let action: () -> Void
 
     init(keyCode: UInt32 = UInt32(kVK_Space), modifiers: UInt32 = UInt32(controlKey | optionKey), action: @escaping () -> Void) {
         self.action = action
+        identifier = keyCode
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let context = Unmanaged.passUnretained(self).toOpaque()
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, context in
-            guard let context else { return noErr }
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+            guard let event, let context else { return OSStatus(eventNotHandledErr) }
             let hotKey = Unmanaged<GlobalHotKey>.fromOpaque(context).takeUnretainedValue()
+            var pressed = EventHotKeyID()
+            guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                                    MemoryLayout<EventHotKeyID>.size, nil, &pressed) == noErr,
+                  pressed.signature == 0x4E544348, pressed.id == hotKey.identifier else { return OSStatus(eventNotHandledErr) }
             DispatchQueue.main.async { hotKey.action() }
             return noErr
         }, 1, &spec, context, &handlerRef)
-        let id = EventHotKeyID(signature: OSType(0x4E544348), id: 1)   // « NTCH »
+        let id = EventHotKeyID(signature: OSType(0x4E544348), id: identifier)   // « NTCH »
         RegisterEventHotKey(keyCode, modifiers, id, GetApplicationEventTarget(), 0, &ref)
     }
 
@@ -370,7 +401,13 @@ final class GlobalHotKey {
 
 /// Panneau qui peut recevoir le clavier sans activer l'application (comme Spotlight).
 final class KeyablePanel: NSPanel {
+    var activityKey: ((NSEvent) -> Bool)?
     override var canBecomeKey: Bool { true }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown && activityKey?(event) == true { return }
+        super.sendEvent(event)
+    }
 }
 
 /// Les deux agents côte à côte, animés pendant qu'ils travaillent.

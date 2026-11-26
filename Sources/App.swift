@@ -1,5 +1,6 @@
 import AppKit
 import ServiceManagement
+import Carbon
 
 @main
 @MainActor
@@ -17,9 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var island: IslandController?
     private var menu: AppMenu?
     private var hotKey: GlobalHotKey?
+    private var activitiesHotKey: GlobalHotKey?
     /// Débats en cours lancés par le bus (gardés en vie jusqu'à leur réponse).
     private var retained: [DebateEngine] = []
-    private var engines: Set<ObjectIdentifier> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let island = IslandController(store: store)
@@ -28,11 +29,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.island = island
         self.menu = menu
         SystemNotifications.shared.attach(store)
+        LockScreen.shared.onChange = { [weak island] in island?.visibilityChanged() }
         LockScreen.shared.start()
         // ⌃⌥Espace : ouvrir (ou refermer) la conversation, depuis n'importe quelle application.
         hotKey = GlobalHotKey { [weak island] in
             guard let island else { return }
             if island.chat.open { island.chat.close() } else { island.openChat() }
+        }
+        activitiesHotKey = GlobalHotKey(keyCode: UInt32(kVK_ANSI_A)) { [weak island] in
+            island?.openActivities(keyboard: true)
         }
         let bus = ActivityBus { [weak self] request, respond in
             guard let self else { return respond(.init(status: 500, json: ["error": "unavailable"])) }
@@ -44,7 +49,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let web = query.first { $0.name == "web" }?.value == "1"
                 let question = String(data: request.body, encoding: .utf8) ?? ""
                 let engine = DebateEngine()
-                self.engines.insert(ObjectIdentifier(engine))
                 self.retained.append(engine)
                 engine.run(depth, question: question, web: web) { result, error in
                     self.retained.removeAll { $0 === engine }
@@ -70,12 +74,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !UserDefaults.standard.bool(forKey: "loginItemConfigured") {
             try? SMAppService.mainApp.register()
             UserDefaults.standard.set(true, forKey: "loginItemConfigured")
+            island.showDemo(firstLaunch: true)
         }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         island?.setHidden(false)
         return false
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        NowPlayingService.shared.stop()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -89,7 +98,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let parts = path.split(separator: "/").map(String.init)
         switch (r.method, parts.first, parts.count) {
         case ("GET", "health", _):
-            return .init(status: 200, json: ["ok": true, "version": "0.2.0", "activities": store.activities.count, "visible": store.visible.count])
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+            return .init(status: 200, json: ["ok": true, "version": version, "activities": store.activities.count, "visible": store.visible.count])
         case ("GET", "activities", 1):
             return .init(status: 200, json: store.activities.map { ["id": $0.id, "source": $0.source, "title": $0.title,
                                                                     "subtitle": $0.subtitle ?? "", "status": $0.status.rawValue] })
@@ -107,19 +117,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case ("POST", "chat", 1):
             // Message dans la conversation (ouverte si besoin) : `notch ask "question"`.
             guard let island, let text = String(data: r.body, encoding: .utf8), !text.isEmpty else { return .init(status: 400, json: [:]) }
+            guard island.chat.state != .waiting else { return .init(status: 409, json: ["error": "Chat is busy"]) }
             island.openChat()
-            // Profondeur facultative : `/chat?depth=quick|verified|debate`.
-            if let raw = URLComponents(string: "http://notch" + r.path)?.queryItems?.first(where: { $0.name == "depth" })?.value,
-               let depth = AnswerDepth(rawValue: raw) { island.chat.depth = depth }
-            island.chat.send(text, attachClipboard: false)
+            let query = URLComponents(string: "http://notch" + r.path)?.queryItems ?? []
+            let chat = island.chat
+            func value(_ key: String) -> String? { query.first { $0.name == key }?.value }
+            let requestedDepth = value("depth").flatMap(AnswerDepth.init(rawValue:))
+            if let requestedDepth, requestedDepth != .quick, let reason = chat.multiAgentUnavailable {
+                return .init(status: 409, json: ["error": reason])
+            }
+            if let raw = value("agent") {
+                guard let agent = AIAgent(rawValue: raw), AIAgent.chatAgents.contains(agent), !chat.missingAgents.contains(agent),
+                      let model = value("model") ?? chat.modelChoices[agent]?.first?.id,
+                      chat.modelChoices[agent]?.contains(where: { $0.id == model }) == true else {
+                    return .init(status: 400, json: ["error": "Unknown or unavailable agent or model"])
+                }
+                chat.selectModel(agent: agent, model: model)
+            }
+            if let raw = value("effort"), let effort = ChatEffort(rawValue: raw) { chat.selectEffort(effort) }
+            if let requestedDepth { chat.depth = requestedDepth }
+            if let web = value("web") { chat.webAccess = web == "1" }
+            chat.send(text, attachClipboard: false)
             return .init(status: 200, json: ["ok": true])
         case ("DELETE", "chat", 1):
             island?.chat.close()
             return .init(status: 200, json: ["ok": true])
         case ("GET", "chat", 1):
             guard let chat = island?.chat else { return .init(status: 404, json: [:]) }
-            return .init(status: 200, json: ["label": chat.label, "state": chat.state == .waiting ? "waiting" : "idle",
-                                             "messages": chat.messages.map { ["role": $0.role.rawValue, "text": $0.text] }])
+            var data: [String: Any] = ["label": chat.label, "state": chat.state == .waiting ? "waiting" : "idle",
+                                       "agent": chat.agent.rawValue, "model": chat.model, "effort": chat.effort.rawValue,
+                                       "depth": chat.depth.rawValue,
+                                       "messages": chat.messages.map { ["role": $0.role.rawValue, "text": $0.text] }]
+            if let reason = chat.multiAgentUnavailable { data["multiAgentUnavailable"] = reason }
+            if case let .failed(error) = chat.state { data["error"] = error }
+            return .init(status: 200, json: data)
         case ("GET", "ai", 1):
             guard let ai = island?.ai else { return .init(status: 404, json: [:]) }
             let state: String

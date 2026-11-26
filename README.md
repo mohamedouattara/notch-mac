@@ -1,0 +1,287 @@
+# Notch
+
+A "Dynamic Island" for the Mac notch, built to tell you **what needs your attention right now** (your AI coding agents, your battery, quick AI answers) without costing measurable energy.
+
+> [!NOTE]
+> Notch is a personal project. It is built and signed locally with a free Apple developer team and is not distributed on the Mac App Store.
+
+## Contents
+
+1. [What does Notch do?](#1-what-does-notch-do)
+2. [How do I install it?](#2-how-do-i-install-it)
+3. [How do I read the island at a glance?](#3-how-do-i-read-the-island-at-a-glance)
+4. [How do I follow Claude Code and Codex?](#4-how-do-i-follow-claude-code-and-codex)
+5. [How do I approve Claude Code permissions from the notch?](#5-how-do-i-approve-claude-code-permissions-from-the-notch)
+6. [How do quick AI actions and the chat work?](#6-how-do-quick-ai-actions-and-the-chat-work)
+7. [How is the model chosen?](#7-how-is-the-model-chosen)
+8. [How do I publish my own activities?](#8-how-do-i-publish-my-own-activities)
+9. [How does Notch stay energy efficient?](#9-how-does-notch-stay-energy-efficient)
+10. [What are the known limitations?](#10-what-are-the-known-limitations)
+
+---
+
+## 1. What does Notch do?
+
+Notch turns the area around the notch into a live status display. Any program can publish an **activity** (a title, a status, an icon, buttons) to a local **activity bus**; Notch decides what to show.
+
+| Source | What you see |
+|---|---|
+| Claude Code (hooks) | Agent working, waiting for your permission or answer, reply ready |
+| Codex (notify relay) | Turn completed, with the start of the last message |
+| [SysMon](https://github.com/mohamedouattara/sysmon-mac) | On battery, plugged in with a session report, USB device drawing power, agent keeping the Mac awake |
+| Your scripts | Anything: builds, data pipelines, deployments |
+
+It also offers **quick AI actions** on the clipboard and a **quick chat**, both running through your Claude and ChatGPT subscriptions (no API credits needed).
+
+> [!NOTE]
+> The interface is in French. This documentation uses English names; the main labels are: Allow = *Autoriser*, Deny = *Refuser*, Summarize = *Résumer*, Rephrase = *Reformuler*, Translate = *Traduire*, Explain = *Expliquer*, Keep = *Garder*.
+
+**In summary:** one glance at the notch tells you what is happening and what is waiting for you.
+
+---
+
+## 2. How do I install it?
+
+### Requirements
+
+- A Mac with macOS 14 (Sonoma) or later. Macs without a notch get a pill drawn at the top of the screen.
+- Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) and an Apple developer team (a free team works; set `DEVELOPMENT_TEAM` in `project.yml`).
+- Optional: [Claude Code](https://docs.claude.com/en/docs/claude-code) and/or [Codex CLI](https://github.com/openai/codex), signed in with your subscription, for agent tracking, quick actions and chat.
+
+### Build and install
+
+```bash
+./install.sh
+```
+
+The script builds Notch, installs it in `/Applications`, installs the `notch` and `codex-relay` tools in `~/Library/Application Support/Notch/bin/` and launches the app. Notch registers itself to open at login (you can turn this off in its menu).
+
+> [!WARNING]
+> With a free developer team, the signing profile expires after **7 days**. Run `./install.sh` again when Notch stops launching.
+
+**In summary:** run `./install.sh`, then connect your agents (chapter 4).
+
+---
+
+## 3. How do I read the island at a glance?
+
+- **Collapsed**, the island blends into the notch. On the left: the icon of the most important activity. On the right: one colored dot per other activity.
+- **Hover** the notch to open it: the recent activities appear, older ones dimmed, with their buttons.
+- **New events** briefly open the island on their own (peek) for 4.5 s.
+
+Every event type has its own icon and system color:
+
+| Event | Icon | Color |
+|---|---|---|
+| Agent working | sparkles | purple |
+| Permission requested | raised hand | orange |
+| Waiting for your answer | question bubble | yellow |
+| Reply ready | check mark | green |
+| On battery | battery (by level) | green, yellow or red |
+| USB device on battery | iPhone, Watch, iPad or cable | pink |
+| Agent keeping the Mac awake | moon | indigo |
+
+Claude Code and Codex activities show the **native app icon** with a status badge, like iOS notifications.
+
+Notifications fade from the collapsed island after a configurable delay (30 s by default) but stay available on hover. **Action requests stay visible** until you answer them (both settings are in the menu).
+
+### Menu and shortcuts
+
+| Action | How |
+|---|---|
+| Open the menu | Menu bar icon, or right-click the island |
+| Hide the island for 1 hour, or until shown again | Menu |
+| Open or close the chat | ⌃⌥Space, from any app |
+| Close the chat | Esc |
+| Quit | Menu > Quit Notch (⌘Q), or `notch quit` |
+
+**In summary:** icon and color tell you the event, hovering tells you the details.
+
+---
+
+## 4. How do I follow Claude Code and Codex?
+
+### Claude Code
+
+Add these hooks to `~/.claude/settings.json` (merge them with your existing hooks):
+
+```json
+{
+  "hooks": {
+    "SessionStart":       [{ "hooks": [{ "type": "command", "timeout": 5, "command": "curl -s -m 1 --unix-socket \"$HOME/Library/Application Support/Notch/bus.sock\" -H \"X-Term: $TERM_PROGRAM\" -H \"X-TTY: $(ps -o tty= -p $PPID)\" --data-binary @- http://notch/hooks/claude-code >/dev/null 2>&1 || true" }] }],
+    "UserPromptSubmit":   [{ "hooks": [{ "type": "command", "timeout": 5, "command": "<same command as SessionStart>" }] }],
+    "Notification":       [{ "hooks": [{ "type": "command", "timeout": 5, "command": "<same command as SessionStart>" }] }],
+    "Stop":               [{ "hooks": [{ "type": "command", "timeout": 5, "command": "<same command as SessionStart>" }] }],
+    "SessionEnd":         [{ "hooks": [{ "type": "command", "timeout": 5, "command": "<same command as SessionStart>" }] }],
+    "PostToolUse":        [{ "hooks": [{ "type": "command", "timeout": 3, "command": "curl -s -m 1 --unix-socket \"$HOME/Library/Application Support/Notch/bus.sock\" --data-binary @- http://notch/hooks/claude-code >/dev/null 2>&1 || true" }] }],
+    "PostToolUseFailure": [{ "hooks": [{ "type": "command", "timeout": 3, "command": "<same command as PostToolUse>" }] }],
+    "PermissionRequest":  [{ "hooks": [{ "type": "command", "timeout": 75, "command": "curl -s -m 70 --unix-socket \"$HOME/Library/Application Support/Notch/bus.sock\" -H \"X-Term: $TERM_PROGRAM\" -H \"X-TTY: $(ps -o tty= -p $PPID)\" --data-binary @- http://notch/hooks/claude-code/permission 2>/dev/null || true" }] }]
+  }
+}
+```
+
+- The `X-Term` and `X-TTY` headers let the **Terminal** button bring back the exact tab (Terminal and iTerm2; other terminals are activated).
+- The tool-use hooks are lighter (no `ps` call) because they run after every tool.
+- If Notch is not running, `curl` fails silently and Claude Code behaves as usual.
+
+### Codex
+
+Codex accepts a single `notify` program. If one is already set (for example by Codex Computer Use), put the relay **in front of it**: the relay calls the original program with exactly the same arguments, then informs Notch.
+
+```toml
+# ~/.codex/config.toml
+notify = ["/Users/<you>/Library/Application Support/Notch/bin/codex-relay", "<original program>", "<original arguments>"]
+```
+
+Without an existing `notify`, use the relay alone: `notify = [".../codex-relay"]`.
+
+> [!NOTE]
+> Codex only notifies the end of a turn, so Notch cannot show "Codex working" or Codex permission requests.
+
+**In summary:** hooks for Claude Code, a transparent relay for Codex.
+
+---
+
+## 5. How do I approve Claude Code permissions from the notch?
+
+With the `PermissionRequest` hook installed, a permission request appears in the island with three buttons: **Allow**, **Deny** and a terminal icon.
+
+| Case | Result |
+|---|---|
+| You click Allow or Deny | The decision is returned to Claude Code |
+| No answer within the delay (30 s by default) | Notch returns no decision; the terminal dialog takes over |
+| You answer in the terminal | The tool runs, Notch removes its request |
+
+While waiting, the hook connection stays open without using the processor. Change the delay or turn the feature off in **Menu > Intelligence**.
+
+> [!WARNING]
+> Claude Code's documentation does not state whether the terminal dialog waits for this hook. If the terminal dialog appears late, shorten the delay to 15 s or turn the feature off.
+
+**In summary:** answer from the notch if you want, from the terminal otherwise.
+
+---
+
+## 6. How do quick AI actions and the chat work?
+
+### Quick actions
+
+At the bottom of the open island, the AI bar acts on the **clipboard text**: **Summarize**, **Rephrase**, **Translate** (French ↔ English) and **Explain** (errors, stack traces, SQL, dbt…). The answer streams into the island; **Copy** puts it on the clipboard.
+
+From a script or a keyboard shortcut tool: `notch ai summarize | rephrase | translate | explain`.
+
+### Chat
+
+Press **⌃⌥Space** (or the purple button in the AI bar) and type: Notch keeps the focus without activating itself, like Spotlight. A clipboard button attaches the copied text to your question.
+
+- **Ephemeral by default:** when you close the chat, nothing is kept, including the agent's own session file.
+- **Keep** (bookmark button) saves the conversation; reopen it from **Menu > Saved conversations** and the agent resumes with its full context.
+- With Claude Code, one session stays open during the conversation, so follow-up messages do not pay the start-up time again. It is closed after 5 minutes without a message.
+
+From a script: `notch ask "your question"`.
+
+### Which agent runs them?
+
+| Agent | Account | Notes |
+|---|---|---|
+| **Automatic** (default) | Claude subscription | The right model for the task, then the fastest (chapter 7) |
+| Claude Code | Claude subscription | `claude -p`, no hooks, no tools, empty working directory |
+| Codex | ChatGPT subscription | `codex exec`, read-only, no MCP servers or plugins, about twice as slow |
+| Anthropic API | Pay-as-you-go API key | Optional; key stored in the macOS keychain, created at [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys) |
+
+The agent button in the AI bar cycles Automatic → Claude Code → Codex. Defaults and per-agent models are in **Menu > Intelligence**.
+
+**In summary:** your subscriptions answer, in a sandboxed context, only when you ask.
+
+---
+
+## 7. How is the model chosen?
+
+In automatic mode, capability comes first and latency second.
+
+1. **The task is rated** with local rules (instant, no AI call): action type, length, code or error detected, analysis or design requests.
+2. **Only suitable models are kept** for that level.
+3. **The fastest of them is used**, based on your recent measurements.
+
+| Level | Examples | Allowed models |
+|---|---|---|
+| Light | Rephrase, translate, short summary, short question | Haiku or Sonnet |
+| Standard | Error, code, SQL, long summary, technical question | Sonnet or Opus |
+| Demanding | Strategy, architecture, plan, comparison, deep analysis, very long text | Opus only |
+
+- In a conversation the level **never goes down**; when it goes up, the session switches to the stronger model and keeps its context.
+- You can force the level from the chat header.
+- Latency is measured on every real answer (time to first text). A minimal probe ("Reply only: OK") runs at most every 6 hours, when a chat opens, **only on power and outside Low Power Mode**.
+- Codex is excluded from automatic mode because it is about twice as slow (about 7 s to the first text vs 3 s), but stays available manually.
+
+**In summary:** never a model too weak for the task, always the fastest suitable one.
+
+---
+
+## 8. How do I publish my own activities?
+
+Use the `notch` tool or any HTTP client able to use a Unix socket:
+
+```bash
+notch put dbt-run '{"title":"dbt run","subtitle":"42 models","status":"working","kind":"build.running"}'
+notch put dbt-run '{"title":"dbt run","subtitle":"Done in 3 min","status":"done","kind":"build.succeeded","ttl":600,"peek":true}'
+notch done dbt-run
+```
+
+The full reference (endpoints, fields, kinds, colors) is in [docs/API.md](docs/API.md).
+
+**In summary:** one command per state change, Notch does the rest.
+
+---
+
+## 9. How does Notch stay energy efficient?
+
+- **No polling.** Everything is triggered by an event (socket message, hook, click). A single timer is armed for the next notification to fade or expire.
+- **Nothing is drawn while collapsed**, and animations only run while the island is open. With **Reduce Motion**, springs and symbol effects become short fades.
+- **The window never resizes:** a fixed transparent panel ignores the mouse; a tiny sensor window detects the pointer, and a 4 Hz position check runs only while the island is open.
+- **AI runs only on demand.** Streamed text is redrawn at most 10 times per second.
+- **Pending permission requests use no processor** while waiting.
+
+Measured on a MacBook Pro M4 Pro (November 2026): **0 to 1 % CPU and 16 MB** at rest; a 12-second sample shows the process idle.
+
+**In summary:** Notch waits for events and draws only when you look.
+
+---
+
+## 10. What are the known limitations?
+
+- Hover cannot be tested with synthetic mouse events (macOS does not deliver tracking events for them).
+- The timing between Claude Code's `PermissionRequest` hook and its terminal dialog is not documented (see chapter 5).
+- Codex only reports turn completion; a Codex update may rewrite `notify` and remove the relay.
+- Activities live in memory: they are lost when Notch restarts (SysMon republishes its persistent activities every 5 minutes).
+
+---
+
+## Project layout
+
+```
+Sources/
+  App.swift               Entry point, bus routing
+  ActivityBus.swift       HTTP/1.1 server on a Unix socket (event-driven, deferred replies)
+  Activity.swift          Activity model and store (visibility, expiry)
+  ActivityStyle.swift     Event kinds, icons, colors, native app icons
+  Island.swift            Notch shape, fixed panel, hover sensor, animations
+  IslandView.swift        Island, rows, AI bar, AI result
+  ChatView.swift          Chat, global shortcut, keyable panel
+  ChatSession.swift       Persistent Claude Code session, Codex resume, saved conversations
+  ClaudeCodeAdapter.swift Claude Code hooks and permission requests
+  CodexAdapter.swift      Codex notify events
+  AIActions.swift         Quick actions, Anthropic API client (optional), keychain
+  AIAgents.swift          Agents, models, Codex and Claude Code runners
+  TaskRouter.swift        Task level rating
+  LatencyBench.swift      Latency measurements and fastest model
+  AppMenu.swift           Menu bar menu
+tools/notch               Command-line tool for the bus
+tools/codex-relay         Codex notify relay
+tools/make_icon.swift     Icon generator
+```
+
+See [docs/API.md](docs/API.md) for the bus reference and [CHANGELOG.md](CHANGELOG.md) for the version history.
+
+## License
+
+[MIT](LICENSE) © 2026 Mohamed Ouattara

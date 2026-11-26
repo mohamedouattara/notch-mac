@@ -1,0 +1,122 @@
+# Notch activity bus reference
+
+Notch listens on a Unix domain socket and speaks HTTP/1.1 with JSON bodies. The socket is only accessible to your user account (permissions `0600`); no network port is opened.
+
+```
+~/Library/Application Support/Notch/bus.sock
+```
+
+Any HTTP client that supports Unix sockets works, for example:
+
+```bash
+curl --unix-socket "$HOME/Library/Application Support/Notch/bus.sock" http://notch/health
+```
+
+The host name (`notch`) is ignored.
+
+## Contents
+
+1. [Endpoints](#1-endpoints)
+2. [Activity fields](#2-activity-fields)
+3. [Kinds, icons and colors](#3-kinds-icons-and-colors)
+4. [Links in buttons](#4-links-in-buttons)
+5. [The `notch` command](#5-the-notch-command)
+
+---
+
+## 1. Endpoints
+
+| Method | Path | Body | Effect |
+|---|---|---|---|
+| `GET` | `/health` | — | `{"ok":true,"version":"0.2.0","activities":N,"visible":N}` |
+| `GET` | `/activities` | — | Current activities |
+| `PUT` or `POST` | `/activities/{id}` | Activity JSON | Creates or updates the activity |
+| `DELETE` | `/activities/{id}` | — | Removes the activity |
+| `POST` | `/hooks/claude-code` | Claude Code hook JSON | Translated into an activity |
+| `POST` | `/hooks/claude-code/permission` | `PermissionRequest` hook JSON | **Deferred reply**: the decision when you click, or `{}` after the delay |
+| `POST` | `/hooks/codex` | Codex notify JSON | Translated into an activity |
+| `POST` | `/ai/{action}` | — | Quick action on the clipboard (`summarize`, `rephrase`, `translate`, `explain`) |
+| `GET` | `/ai` | — | State, label and text of the last quick action |
+| `POST` | `/chat` | Plain text | Sends a message in the chat (opened if needed) |
+| `GET` | `/chat` | — | Chat state, label and messages |
+| `DELETE` | `/chat` | — | Closes the chat |
+| `POST` | `/hide`, `/show`, `/quit` | — | Hides or shows the island, quits Notch |
+
+Requests must be complete within 3 seconds, except deferred replies, which wait for the decision.
+
+## 2. Activity fields
+
+Only `title` is required.
+
+| Field | Type | Description |
+|---|---|---|
+| `title` | string | Main line |
+| `subtitle` | string | Second line |
+| `status` | `working`, `waiting`, `done`, `info`, `warning`, `error` | Drives sorting and default colors. `waiting` activities come first and can stay visible until handled |
+| `kind` | string | Event type, sets the icon and color (see below) |
+| `icon` | string | SF Symbol name, overrides the kind icon |
+| `color` | string | `red`, `orange`, `yellow`, `green`, `mint`, `teal`, `cyan`, `blue`, `indigo`, `purple`, `pink`, `brown`, `gray` |
+| `app` | string | Bundle identifier whose native icon is shown with a status badge (e.g. `com.openai.codex`) |
+| `source` | string | Producer name (`claude-code`, `codex`, `sysmon`, …). `claude-code` and `codex` imply the app icon |
+| `priority` | `low`, `normal`, `high`, `urgent` or 0–3 | Sorting |
+| `progress` | number 0–1 | Reserved for progress display |
+| `ttl` | seconds | Removes the activity after this delay |
+| `peek` | boolean | Opens the island briefly when the activity is new or its status changes |
+| `actions` | array of `{label, url, style}` | Up to 3 buttons; `style` is `primary`, `destructive` or omitted |
+
+Example:
+
+```json
+{
+  "title": "dbt run",
+  "subtitle": "42 models · 3 min",
+  "status": "done",
+  "kind": "build.succeeded",
+  "peek": true,
+  "ttl": 600,
+  "actions": [{ "label": "Logs", "url": "file:///tmp/dbt.log" }]
+}
+```
+
+## 3. Kinds, icons and colors
+
+| Kind | Icon (SF Symbol) | Color |
+|---|---|---|
+| `agent.working` | `sparkles` | purple |
+| `agent.permission` | `hand.raised.fill` | orange |
+| `agent.question` | `questionmark.bubble.fill` | yellow |
+| `agent.done` | `checkmark.circle.fill` | green |
+| `agent.error` | `exclamationmark.triangle.fill` | red |
+| `power.battery` | `battery.75percent` | blue |
+| `power.plugged` | `powerplug.fill` | green |
+| `power.below` | `gauge.with.needle.fill` | yellow |
+| `power.usb` | `cable.connector` | pink |
+| `power.awake` | `moon.zzz.fill` | indigo |
+| `build.running` | `hammer.fill` | teal |
+| `build.failed` | `xmark.octagon.fill` | red |
+| `build.succeeded` | `checkmark.seal.fill` | green |
+
+## 4. Links in buttons
+
+| Link | Effect |
+|---|---|
+| `notch://focus?term=…&tty=…&cwd=…` | Brings back the terminal tab (Terminal, iTerm2) or the app (VS Code, Ghostty, Warp) |
+| `notch://open-app?bundle=…` | Opens an application |
+| `notch://dismiss?id=…` | Removes an activity |
+| `notch://permission?session=…&decision=allow\|deny` | Answers a pending Claude Code permission request |
+| Any other URL | Opened by macOS (`sysmon://`, `https://`, `file://`…) |
+
+## 5. The `notch` command
+
+Installed in `~/Library/Application Support/Notch/bin/notch`:
+
+```
+notch put <id> '<json>'   create or update an activity
+notch done <id>           remove an activity
+notch list                current activities
+notch health              bus state
+notch hide | show         hide or show the island
+notch quit                quit Notch
+notch ai <action>         summarize | rephrase | translate | explain the clipboard
+notch ask "<question>"    send a message in the chat
+```

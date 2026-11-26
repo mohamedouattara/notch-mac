@@ -1,0 +1,33 @@
+name: Notch
+options:
+  bundleIdPrefix: com.mohamedouattara
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: HJX9QF7TR5
+targets:
+  Notch:
+    type: application
+    platform: macOS
+    sources: [Sources]
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: Notch
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.productivity
+        NSAppleEventsUsageDescription: "Notch ramène au premier plan l'onglet du terminal d'une session Claude Code."
+        CFBundleURLTypes:
+          - CFBundleURLName: com.mohamedouattara.Notch
+            CFBundleURLSchemes: [notch]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mohamedouattara.Notch
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_HARDENED_RUNTIME: NO

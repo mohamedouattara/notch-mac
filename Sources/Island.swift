@@ -1,0 +1,376 @@
+import AppKit
+import SwiftUI
+import Combine
+
+/// Forme de l'encoche : bord supérieur droit, raccords concaves en haut (comme l'encoche matérielle qui « coule »
+/// dans le bord de l'écran) et arrondis continus en bas. Les deux rayons s'animent pendant l'ouverture.
+struct NotchShape: Shape {
+    var topRadius: CGFloat
+    var bottomRadius: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(topRadius, bottomRadius) }
+        set { topRadius = newValue.first; bottomRadius = newValue.second }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let t = min(topRadius, rect.width / 4), b = min(bottomRadius, rect.height / 2)
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addQuadCurve(to: CGPoint(x: rect.minX + t, y: rect.minY + t), control: CGPoint(x: rect.minX + t, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.minX + t, y: rect.maxY - b))
+        p.addQuadCurve(to: CGPoint(x: rect.minX + t + b, y: rect.maxY), control: CGPoint(x: rect.minX + t, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.maxX - t - b, y: rect.maxY))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX - t, y: rect.maxY - b), control: CGPoint(x: rect.maxX - t, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.maxX - t, y: rect.minY + t))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY), control: CGPoint(x: rect.maxX - t, y: rect.minY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Dimensions de l'encoche (ou de la pastille dessinée sur un écran sans encoche).
+struct NotchGeometry: Equatable {
+    var screenFrame: CGRect
+    var notch: CGSize
+    var hasNotch: Bool
+
+    static func current() -> NotchGeometry {
+        let screen = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
+        let frame = screen.frame
+        if screen.safeAreaInsets.top > 0,
+           let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+            return NotchGeometry(screenFrame: frame, notch: CGSize(width: frame.width - left.width - right.width,
+                                                                  height: screen.safeAreaInsets.top), hasNotch: true)
+        }
+        let menuBar = max(frame.maxY - screen.visibleFrame.maxY, 24)
+        return NotchGeometry(screenFrame: frame, notch: CGSize(width: 190, height: menuBar), hasNotch: false)
+    }
+}
+
+/// État d'affichage partagé entre la fenêtre (AppKit) et la vue (SwiftUI).
+@MainActor
+final class IslandModel: ObservableObject {
+    @Published var geometry = NotchGeometry.current()
+    @Published var expanded = false
+    /// Activité montrée seule pendant un aperçu automatique (nouvelle demande, tâche terminée…).
+    @Published var peeking: Activity?
+
+    static let expandedWidth: CGFloat = 470
+    static let wing: CGFloat = 34
+    static let rowHeight: CGFloat = 52
+
+    static let maxRows = 6
+    static let aiBarHeight: CGFloat = 40
+    static let aiResultHeight: CGFloat = 280
+    static let chatHeight: CGFloat = 380
+    /// Conversation ouverte : l'île prend la hauteur de la conversation et reste ouverte.
+    @Published var chatShowing = false
+    /// Réponse IA affichée : l'île reste ouverte et prend la hauteur du panneau de réponse.
+    @Published var aiShowing = false
+
+    /// Taille de l'île (hors raccords concaves). Repliée : ailes seulement s'il reste des notifications visibles ;
+    /// ouverte : toutes les activités récentes (6 lignes au plus).
+    func islandSize(visibleCount: Int, totalCount: Int) -> CGSize {
+        let g = geometry.notch
+        if expanded {
+            if chatShowing && peeking == nil {
+                return CGSize(width: IslandModel.expandedWidth, height: g.height + IslandModel.chatHeight)
+            }
+            if aiShowing && peeking == nil {
+                return CGSize(width: IslandModel.expandedWidth, height: g.height + IslandModel.aiResultHeight + 14)
+            }
+            let rows = peeking != nil ? 1 : max(min(totalCount, IslandModel.maxRows), 1)
+            let bar = peeking != nil ? 0 : IslandModel.aiBarHeight
+            return CGSize(width: IslandModel.expandedWidth, height: g.height + CGFloat(rows) * IslandModel.rowHeight + bar + 18)
+        }
+        let wings = visibleCount == 0 ? 0 : IslandModel.wing * 2
+        return CGSize(width: g.width + wings, height: g.height)
+    }
+    var topRadius: CGFloat { expanded ? 16 : 7 }
+}
+
+/// Fenêtre de l'île, à la façon de BoringNotch : une fenêtre transparente de taille fixe qui ne bouge jamais ;
+/// seule la forme s'anime à l'intérieur (aucun redimensionnement de fenêtre, donc aucune saccade).
+///
+/// Souris : la grande fenêtre ignore la souris par défaut (sinon elle bloquerait la barre des menus, même transparente).
+/// Un capteur invisible, aux dimensions de l'île visible, détecte l'arrivée de la souris ; la grande fenêtre
+/// devient alors cliquable, et une vérification légère (4 fois par seconde, seulement île ouverte) la referme
+/// quand la souris s'éloigne.
+@MainActor
+final class IslandController {
+    private let store: ActivityStore
+    private let model = IslandModel()
+    let ai = AISession()
+    let chat = ChatSession()
+    private let panel: NSPanel
+    private let sensor: NSPanel
+    private var cancellables: Set<AnyCancellable> = []
+    private var interactive = false
+    private var pending: DispatchWorkItem?
+    private var peekEnd: DispatchWorkItem?
+    private var watch: Timer?
+    private var outsideSince: Date?
+    /// Île masquée depuis le menu (le bus continue de recevoir les activités).
+    private(set) var isHidden = false
+    /// Menu du clic droit sur l'île (fourni par l'app).
+    var contextMenu: (() -> NSMenu)?
+
+    /// Ressorts de BoringNotch : ouverture vive avec un léger rebond, fermeture sans rebond.
+    /// Avec « Réduire les animations », un fondu court, comme macOS.
+    static var openAnimation: Animation {
+        Motion.reduced ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
+    }
+    static var closeAnimation: Animation {
+        Motion.reduced ? .easeInOut(duration: 0.2) : .spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0)
+    }
+
+    private static func makePanel(keyable: Bool = false) -> NSPanel {
+        let style: NSWindow.StyleMask = [.borderless, .nonactivatingPanel]
+        let p = keyable ? KeyablePanel(contentRect: .zero, styleMask: style, backing: .buffered, defer: false)
+                        : NSPanel(contentRect: .zero, styleMask: style, backing: .buffered, defer: false)
+        p.becomesKeyOnlyIfNeeded = true
+        p.isFloatingPanel = true
+        p.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
+        p.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        p.backgroundColor = .clear
+        p.isOpaque = false
+        p.hasShadow = false
+        p.isMovable = false
+        p.hidesOnDeactivate = false
+        return p
+    }
+
+    init(store: ActivityStore) {
+        self.store = store
+        panel = Self.makePanel(keyable: true)
+        sensor = Self.makePanel()
+        // Une fenêtre totalement transparente est ignorée par macOS pour la souris (survol compris) :
+        // 1 % d'opacité, invisible à l'œil, suffit pour recevoir les entrées et sorties de la souris.
+        sensor.backgroundColor = NSColor(white: 0, alpha: 0.01)
+        panel.ignoresMouseEvents = true
+
+        let view = IslandView(model: model, store: store, ai: ai, chat: chat,
+                              onAction: { [weak self] url in self?.perform(url) },
+                              onDismiss: { store.remove($0) },
+                              onChat: { [weak self] in self?.openChat() })
+        panel.contentView = FirstMouseHostingView(rootView: view)
+
+        let sensorView = SensorView()
+        sensorView.onEnter = { [weak self] in self?.mouseEnteredIsland() }
+        sensorView.onExit = { [weak self] in self?.pending?.cancel() }   // simple passage : on n'ouvre pas
+        sensorView.onRightClick = { [weak self] event, view in
+            guard let menu = self?.contextMenu?() else { return }
+            NSMenu.popUpContextMenu(menu, with: event, for: view)
+        }
+        sensor.contentView = sensorView
+
+        store.onPeek = { [weak self] activity in self?.peek(activity) }
+        store.$activities.sink { [weak self] _ in DispatchQueue.main.async { self?.refresh() } }.store(in: &cancellables)
+        ai.$state.sink { [weak self] state in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let showing = state != .idle
+                guard showing != self.model.aiShowing else { return }
+                withAnimation(Self.openAnimation) { self.model.aiShowing = showing }
+                self.refresh()
+            }
+        }.store(in: &cancellables)
+        chat.$open.sink { [weak self] open in
+            DispatchQueue.main.async { self?.chatChanged(open) }
+        }.store(in: &cancellables)
+        store.$visible.sink { [weak self] _ in DispatchQueue.main.async { self?.refresh() } }.store(in: &cancellables)
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.place() }
+        }
+        place()
+    }
+
+    // MARK: Ouverture et fermeture
+
+    private func mouseEnteredIsland() {
+        pending?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.peekEnd?.cancel()
+            self.setInteractive(true)
+            withAnimation(Self.openAnimation) { self.model.peeking = nil }
+            self.setExpanded(true)
+            self.startWatching()
+        }
+        pending = work
+        // Petit délai : traverser l'encoche avec la souris ne doit pas ouvrir l'île.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: work)
+    }
+
+    func setHidden(_ value: Bool) {
+        isHidden = value
+        if value {
+            watch?.invalidate()
+            watch = nil
+            setInteractive(false)
+            model.expanded = false
+            model.peeking = nil
+        }
+        refresh()
+    }
+
+    private func peek(_ activity: Activity) {
+        guard !interactive, !isHidden else { return }
+        withAnimation(Self.openAnimation) { model.peeking = activity }
+        setExpanded(true)
+        peekEnd?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.interactive else { return }
+            self.setExpanded(false)
+        }
+        peekEnd = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5, execute: work)
+    }
+
+    private func setExpanded(_ value: Bool) {
+        guard model.expanded != value else { refresh(); return }
+        withAnimation(value ? Self.openAnimation : Self.closeAnimation) { model.expanded = value }
+        refresh()
+        if !value {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let self, !self.model.expanded else { return }
+                self.model.peeking = nil
+                self.refresh()
+            }
+        }
+    }
+
+    private func setInteractive(_ value: Bool) {
+        interactive = value
+        panel.ignoresMouseEvents = !value
+        sensor.ignoresMouseEvents = value
+    }
+
+    /// Île ouverte par la souris : fermée quand la souris en est sortie depuis 0,3 s.
+    private func startWatching() {
+        watch?.invalidate()
+        outsideSince = nil
+        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkMouse() }
+        }
+        t.tolerance = 0.05
+        RunLoop.main.add(t, forMode: .common)
+        watch = t
+    }
+
+    private func checkMouse() {
+        // Réponse IA ou conversation affichée : l'île reste ouverte jusqu'à « Fermer ».
+        if model.aiShowing || model.chatShowing { outsideSince = nil; return }
+        let inside = islandRect().insetBy(dx: -6, dy: -6).contains(NSEvent.mouseLocation)
+        if inside { outsideSince = nil; return }
+        if outsideSince == nil { outsideSince = Date(); return }
+        guard Date().timeIntervalSince(outsideSince!) >= 0.3 else { return }
+        watch?.invalidate()
+        watch = nil
+        setInteractive(false)
+        setExpanded(false)
+    }
+
+    // MARK: Conversation
+
+    /// Ouvre la conversation (raccourci ⌃⌥Espace, bouton « Demander » ou menu) avec l'agent choisi ou le plus rapide.
+    func openChat(resume conversation: SavedConversation? = nil) {
+        if isHidden { setHidden(false) }
+        LatencyBench.shared.refreshIfNeeded()          // au plus toutes les 6 h, sur secteur seulement
+        if let conversation { chat.resume(conversation) }
+        else if !chat.open {
+            let r = ai.resolved
+            chat.start(agent: r.agent, model: r.model, auto: ai.auto)
+        }
+        peekEnd?.cancel()
+        model.peeking = nil
+        setInteractive(true)
+        setExpanded(true)
+        startWatching()
+        panel.makeKey()                                 // saisie au clavier, sans activer l'application
+    }
+
+    private func chatChanged(_ open: Bool) {
+        guard open != model.chatShowing else { return }
+        withAnimation(open ? Self.openAnimation : Self.closeAnimation) { model.chatShowing = open }
+        refresh()
+        if !open {
+            panel.resignKey()
+            // Fermeture : l'île se replie si la souris n'est plus dessus.
+            if !islandRect().insetBy(dx: -6, dy: -6).contains(NSEvent.mouseLocation) {
+                watch?.invalidate(); watch = nil
+                setInteractive(false)
+                setExpanded(false)
+            }
+        }
+    }
+
+    private func perform(_ url: URL) {
+        Actions.open(url, store: store)
+        watch?.invalidate()
+        watch = nil
+        setInteractive(false)
+        setExpanded(false)
+    }
+
+    // MARK: Position
+
+    /// Rectangle de l'île visible, en coordonnées écran (raccords concaves compris).
+    private func islandRect() -> CGRect {
+        let g = model.geometry
+        let size = model.islandSize(visibleCount: store.visible.count, totalCount: store.activities.count)
+        let width = size.width + model.topRadius * 2
+        return CGRect(x: g.screenFrame.midX - width / 2, y: g.screenFrame.maxY - size.height, width: width, height: size.height)
+    }
+
+    /// Fenêtre fixe centrée sur l'encoche, assez grande pour l'île ouverte (5 lignes) et son ombre.
+    private func place() {
+        model.geometry = .current()
+        let g = model.geometry
+        let size = CGSize(width: IslandModel.expandedWidth + 80,
+                          height: g.notch.height + CGFloat(IslandModel.maxRows) * IslandModel.rowHeight
+                              + IslandModel.aiBarHeight + 70)
+        panel.setFrame(CGRect(x: g.screenFrame.midX - size.width / 2, y: g.screenFrame.maxY - size.height,
+                              width: size.width, height: size.height), display: true)
+        refresh()
+    }
+
+    /// Capteur ajusté à l'île visible ; fenêtres masquées sur un écran sans encoche quand il n'y a rien à dire.
+    private func refresh() {
+        sensor.setFrame(islandRect(), display: false)
+        let visible = !isHidden && (model.expanded || model.geometry.hasNotch || !store.visible.isEmpty)
+        if visible {
+            panel.orderFrontRegardless()
+            sensor.orderFrontRegardless()
+        } else {
+            panel.orderOut(nil)
+            sensor.orderOut(nil)
+        }
+    }
+}
+
+/// Capteur invisible : signale l'entrée et la sortie de la souris (zone de suivi, aucun calcul sinon).
+final class SensorView: NSView {
+    var onEnter: (() -> Void)?
+    var onExit: (() -> Void)?
+    var onRightClick: ((NSEvent, NSView) -> Void)?
+    private var area: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area { removeTrackingArea(area) }
+        let a = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(a)
+        area = a
+    }
+
+    override func mouseEntered(with event: NSEvent) { onEnter?() }
+    override func mouseExited(with event: NSEvent) { onExit?() }
+    override func rightMouseDown(with event: NSEvent) { onRightClick?(event, self) }
+}
+
+/// Accepte le premier clic : la fenêtre n'est jamais active.
+final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}

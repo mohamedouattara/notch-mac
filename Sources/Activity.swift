@@ -1,0 +1,189 @@
+import Foundation
+import Combine
+
+/// Bouton d'une activité : un libellé et un lien (`notch://…`, `sysmon://…`, `https://…`).
+struct ActivityAction: Codable, Hashable {
+    var label: String
+    var url: String
+    var style: String? = nil      // « primary » (bouton plein), « destructive », ou bouton neutre
+}
+
+enum ActivityStatus: String, Codable {
+    case working, waiting, done, info, warning, error
+}
+
+enum ActivityPriority: Int, Codable, Comparable {
+    case low = 0, normal = 1, high = 2, urgent = 3
+
+    static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+
+    /// Accepte « low/normal/high/urgent » ou 0…3.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let n = try? c.decode(Int.self) { self = ActivityPriority(rawValue: min(max(n, 0), 3)) ?? .normal; return }
+        switch (try? c.decode(String.self))?.lowercased() {
+        case "low": self = .low
+        case "high": self = .high
+        case "urgent": self = .urgent
+        default: self = .normal
+        }
+    }
+}
+
+/// Une « activité » à la façon des Live Activities : n'importe quel programme en publie une sur le bus.
+struct Activity: Identifiable, Equatable {
+    var id: String
+    var source: String
+    var title: String
+    var subtitle: String?
+    var status: ActivityStatus
+    var icon: String?             // nom de SF Symbol imposé par le producteur
+    var kind: String?             // type d'évènement (voir ActivityStyle.kinds)
+    var color: String?            // couleur imposée (« teal », « pink »…)
+    var app: String?              // identifiant de l'application dont on affiche l'icône native
+    var priority: ActivityPriority
+    var progress: Double?         // 0…1
+    var actions: [ActivityAction]
+    var since: Date               // début de l'état actuel
+    var updated: Date
+    var expires: Date?
+
+    @MainActor var style: ActivityStyle { ActivityStyle.of(self) }
+
+    /// Symbole de repli (ni icône imposée ni type connu), selon la source et l'état.
+    var fallbackSymbol: String {
+        switch source {
+        case "claude-code": return "sparkles"
+        case "codex": return "chevron.left.forwardslash.chevron.right"
+        case "sysmon": return "bolt.fill"
+        default:
+            switch status {
+            case .waiting: return "hand.raised.fill"
+            case .done: return "checkmark"
+            case .warning: return "exclamationmark.triangle.fill"
+            case .error: return "xmark.octagon.fill"
+            case .working: return "circle.dotted"
+            case .info: return "info"
+            }
+        }
+    }
+}
+
+/// Ce que reçoit le bus (`PUT /activities/{id}`). Tous les champs sauf le titre sont facultatifs.
+struct ActivityInput: Decodable {
+    var source: String?
+    var title: String
+    var subtitle: String?
+    var status: ActivityStatus?
+    var icon: String?
+    var kind: String?
+    var color: String?
+    var app: String?              // identifiant d'application (com.anthropic.claudefordesktop…)
+    var priority: ActivityPriority?
+    var progress: Double?
+    var ttl: Double?              // secondes avant disparition automatique
+    var peek: Bool?               // déplier brièvement l'île à l'arrivée
+    var actions: [ActivityAction]?
+}
+
+/// Liste des activités, triée par importance. Aucune scrutation : une seule minuterie, armée pour la prochaine expiration.
+@MainActor
+final class ActivityStore: ObservableObject {
+    /// Toutes les activités récentes (consultables au survol de l'encoche).
+    @Published private(set) var activities: [Activity] = []
+    /// Activités encore affichées autour de l'encoche : les autres se sont « effacées » après la durée choisie.
+    @Published private(set) var visible: [Activity] = []
+    /// Appelé quand une activité demande à être montrée (nouvelle, ou changement d'état avec `peek`).
+    var onPeek: ((Activity) -> Void)?
+    private var expiryTimer: Timer?
+
+    static let durationKey = "notificationDuration"        // secondes ; 0 = jamais
+    static let keepActionsKey = "keepActionRequests"
+
+    /// Durée d'affichage d'une notification autour de l'encoche (30 s par défaut ; 0 = toujours visible).
+    var duration: TimeInterval {
+        get { UserDefaults.standard.object(forKey: Self.durationKey) as? Double ?? 30 }
+        set { UserDefaults.standard.set(newValue, forKey: Self.durationKey); refreshVisibility() }
+    }
+    /// Les demandes d'action (autorisation, question) restent affichées tant qu'elles ne sont pas traitées.
+    var keepActionRequests: Bool {
+        get { UserDefaults.standard.object(forKey: Self.keepActionsKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: Self.keepActionsKey); refreshVisibility() }
+    }
+
+    func isQuiet(_ a: Activity, now: Date = Date()) -> Bool {
+        if keepActionRequests && a.status == .waiting { return false }
+        guard duration > 0 else { return false }
+        return now.timeIntervalSince(a.updated) >= duration
+    }
+
+    func upsert(id: String, _ input: ActivityInput) {
+        let now = Date()
+        let previous = activities.first { $0.id == id }
+        let status = input.status ?? previous?.status ?? .info
+        let activity = Activity(
+            id: id,
+            source: input.source ?? previous?.source ?? "custom",
+            title: input.title,
+            subtitle: input.subtitle,
+            status: status,
+            icon: input.icon,
+            kind: input.kind,
+            color: input.color,
+            app: input.app ?? previous?.app,
+            priority: input.priority ?? previous?.priority ?? .normal,
+            progress: input.progress,
+            actions: input.actions ?? previous?.actions ?? [],
+            since: previous?.status == status ? previous!.since : now,
+            updated: now,
+            expires: input.ttl.map { now.addingTimeInterval($0) })
+        activities.removeAll { $0.id == id }
+        activities.append(activity)
+        sort()
+        refreshVisibility()
+        let changed = previous == nil || previous?.status != status
+        if input.peek == true, changed { onPeek?(activity) }
+    }
+
+    func activity(_ id: String) -> Activity? { activities.first { $0.id == id } }
+
+    func remove(_ id: String) {
+        activities.removeAll { $0.id == id }
+        refreshVisibility()
+    }
+
+    /// Recalcule les activités visibles et arme une seule minuterie pour le prochain changement
+    /// (une activité qui s'efface ou qui expire). Aucune scrutation.
+    func refreshVisibility() {
+        let now = Date()
+        activities.removeAll { ($0.expires ?? .distantFuture) <= now }
+        let fresh = activities.filter { !isQuiet($0, now: now) }
+        if fresh.map(\.id) != visible.map(\.id) || fresh != visible { visible = fresh }
+        scheduleNext(now: now)
+    }
+
+    /// Attend votre action d'abord, puis par priorité, puis la plus récente.
+    private func sort() {
+        activities.sort { a, b in
+            let wa = a.status == .waiting, wb = b.status == .waiting
+            if wa != wb { return wa }
+            if a.priority != b.priority { return a.priority > b.priority }
+            return a.updated > b.updated
+        }
+    }
+
+    private func scheduleNext(now: Date) {
+        expiryTimer?.invalidate()
+        var dates = activities.compactMap(\.expires)
+        if duration > 0 {
+            dates += visible.filter { !(keepActionRequests && $0.status == .waiting) }.map { $0.updated.addingTimeInterval(duration) }
+        }
+        guard let next = dates.min() else { return }
+        let t = Timer(fire: max(next, now).addingTimeInterval(0.1), interval: 0, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.refreshVisibility() }
+        }
+        t.tolerance = 0.5
+        RunLoop.main.add(t, forMode: .common)
+        expiryTimer = t
+    }
+}

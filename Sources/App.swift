@@ -1,0 +1,132 @@
+import AppKit
+import ServiceManagement
+
+@main
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)   // pas d'icône dans le Dock
+        app.run()
+    }
+
+    let store = ActivityStore()
+    private var bus: ActivityBus?
+    private var island: IslandController?
+    private var menu: AppMenu?
+    private var hotKey: GlobalHotKey?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let island = IslandController(store: store)
+        let menu = AppMenu(island: island, store: store)
+        island.contextMenu = { [weak menu] in menu?.makeMenu() ?? NSMenu() }
+        self.island = island
+        self.menu = menu
+        // ⌃⌥Espace : ouvrir (ou refermer) la conversation, depuis n'importe quelle application.
+        hotKey = GlobalHotKey { [weak island] in
+            guard let island else { return }
+            if island.chat.open { island.chat.close() } else { island.openChat() }
+        }
+        let bus = ActivityBus { [weak self] request, respond in
+            guard let self else { return respond(.init(status: 500, json: ["error": "unavailable"])) }
+            // Demande d'autorisation de Claude Code : réponse différée (votre clic, ou le délai écoulé).
+            if request.method == "POST", request.path.hasPrefix("/hooks/claude-code/permission") {
+                let json = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any] ?? [:]
+                ClaudeCodeAdapter.handlePermission(json, headers: request.headers, store: self.store, respond: respond)
+                return
+            }
+            respond(self.route(request))
+        }
+        do { try bus.start() } catch { NSLog("Notch : bus indisponible (\(error))") }
+        self.bus = bus
+
+        // Ouverture à la connexion, une seule fois (désactivable dans Réglages Système > Ouverture).
+        if !UserDefaults.standard.bool(forKey: "loginItemConfigured") {
+            try? SMAppService.mainApp.register()
+            UserDefaults.standard.set(true, forKey: "loginItemConfigured")
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        island?.setHidden(false)
+        return false
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls { Actions.open(url, store: store) }
+    }
+
+    // MARK: Routage du bus
+
+    private func route(_ r: ActivityBus.Request) -> ActivityBus.Response {
+        let path = r.path.split(separator: "?").first.map(String.init) ?? r.path
+        let parts = path.split(separator: "/").map(String.init)
+        switch (r.method, parts.first, parts.count) {
+        case ("GET", "health", _):
+            return .init(status: 200, json: ["ok": true, "version": "0.2.0", "activities": store.activities.count, "visible": store.visible.count])
+        case ("GET", "activities", 1):
+            return .init(status: 200, json: store.activities.map { ["id": $0.id, "source": $0.source, "title": $0.title,
+                                                                    "subtitle": $0.subtitle ?? "", "status": $0.status.rawValue] })
+        case ("PUT", "activities", 2), ("POST", "activities", 2):
+            guard let input = try? JSONDecoder().decode(ActivityInput.self, from: r.body) else {
+                return .init(status: 400, json: ["error": "JSON invalide : « title » est obligatoire"])
+            }
+            store.upsert(id: parts[1], input)
+            return .init(status: 200, json: ["ok": true])
+        case ("POST", "ai", 2):
+            // Action IA sur le presse-papiers (scripts, raccourcis clavier) : résultat affiché dans l'île.
+            guard let action = AIAction(rawValue: parts[1]), let island else { return .init(status: 404, json: ["error": "action inconnue"]) }
+            island.ai.run(action)
+            return .init(status: 200, json: ["ok": true, "agent": island.ai.agent.title, "model": island.ai.agent.modelLabel])
+        case ("POST", "chat", 1):
+            // Message dans la conversation (ouverte si besoin) : `notch ask "question"`.
+            guard let island, let text = String(data: r.body, encoding: .utf8), !text.isEmpty else { return .init(status: 400, json: [:]) }
+            island.openChat()
+            island.chat.send(text, attachClipboard: false)
+            return .init(status: 200, json: ["ok": true])
+        case ("DELETE", "chat", 1):
+            island?.chat.close()
+            return .init(status: 200, json: ["ok": true])
+        case ("GET", "chat", 1):
+            guard let chat = island?.chat else { return .init(status: 404, json: [:]) }
+            return .init(status: 200, json: ["label": chat.label, "state": chat.state == .waiting ? "waiting" : "idle",
+                                             "messages": chat.messages.map { ["role": $0.role.rawValue, "text": $0.text] }])
+        case ("GET", "ai", 1):
+            guard let ai = island?.ai else { return .init(status: 404, json: [:]) }
+            let state: String
+            switch ai.state {
+            case .idle: state = "idle"
+            case .running: state = "running"
+            case .done: state = "done"
+            case .failed(let message): state = "failed: " + message
+            }
+            return .init(status: 200, json: ["state": state, "label": ai.runLabel, "text": ai.text])
+        case ("POST", "quit", _):
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
+            return .init(status: 200, json: ["ok": true])
+        case ("POST", "hide", _):
+            island?.setHidden(true)
+            return .init(status: 200, json: ["ok": true])
+        case ("POST", "show", _):
+            island?.setHidden(false)
+            return .init(status: 200, json: ["ok": true])
+        case ("DELETE", "activities", 2):
+            store.remove(parts[1])
+            return .init(status: 200, json: ["ok": true])
+        case ("POST", "hooks", 2) where parts[1] == "codex":
+            if let json = try? JSONSerialization.jsonObject(with: r.body) as? [String: Any] {
+                CodexAdapter.handle(json, headers: r.headers, store: store)
+            }
+            return .init(status: 200, json: [:])
+        case ("POST", "hooks", 2) where parts[1] == "claude-code":
+            if let json = try? JSONSerialization.jsonObject(with: r.body) as? [String: Any] {
+                ClaudeCodeAdapter.handle(json, headers: r.headers, store: store)
+            }
+            return .init(status: 200, json: [:])   // réponse vide : n'influence jamais Claude Code
+        default:
+            return .init(status: 404, json: ["error": "route inconnue"])
+        }
+    }
+}

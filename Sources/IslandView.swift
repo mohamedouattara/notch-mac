@@ -1,0 +1,338 @@
+import AppKit
+import SwiftUI
+
+extension ActivityStatus {
+    /// Couleurs système d'Apple : mêmes teintes que macOS, adaptées automatiquement (contraste augmenté…).
+    var color: Color {
+        switch self {
+        case .working: Color(nsColor: .systemBlue)
+        case .waiting: Color(nsColor: .systemOrange)
+        case .done: Color(nsColor: .systemGreen)
+        case .warning: Color(nsColor: .systemYellow)
+        case .error: Color(nsColor: .systemRed)
+        case .info: .white.opacity(0.75)
+        }
+    }
+}
+
+/// Réglage Accessibilité « Réduire les animations » : fondus simples au lieu des ressorts et effets de symboles.
+enum Motion {
+    static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+}
+
+/// L'île : repliée, elle épouse l'encoche et n'affiche que deux « ailes » discrètes ;
+/// ouverte, elle déroule les activités. Une seule forme s'anime (taille et rayons) et découpe son contenu,
+/// qui se révèle avec un léger flou, comme les îles d'Apple. Fond noir pur pour se fondre dans l'encoche.
+struct IslandView: View {
+    @ObservedObject var model: IslandModel
+    @ObservedObject var store: ActivityStore
+    @ObservedObject var ai: AISession
+    @ObservedObject var chat: ChatSession
+    let onAction: (URL) -> Void
+    let onDismiss: (String) -> Void
+    let onChat: () -> Void
+
+    private var shown: [Activity] {
+        if let p = model.peeking { return [store.activity(p.id) ?? p] }
+        // Notifications visibles d'abord, puis les plus anciennes (atténuées).
+        let quiet = store.activities.filter { a in !store.visible.contains { $0.id == a.id } }
+        return Array((store.visible + quiet).prefix(IslandModel.maxRows))
+    }
+
+    private var size: CGSize { model.islandSize(visibleCount: store.visible.count, totalCount: store.activities.count) }
+
+    var body: some View {
+        let top = model.topRadius
+        let bottom: CGFloat = model.expanded ? 28 : 10
+        let shape = NotchShape(topRadius: top, bottomRadius: bottom)
+
+        ZStack(alignment: .top) {
+            if model.expanded {
+                expandedContent
+                    .transition(.blurReplace.combined(with: ScaleTransition(0.9, anchor: .top)))
+            } else if !store.visible.isEmpty {
+                wings.transition(.blurReplace)
+            }
+        }
+        .padding(.horizontal, top)                 // le contenu reste entre les raccords concaves
+        .frame(width: size.width + top * 2, height: size.height, alignment: .top)
+        .background(shape.fill(.black))
+        .clipShape(shape)                          // le contenu est révélé par la forme qui grandit
+        .shadow(color: .black.opacity(model.expanded ? 0.45 : 0), radius: 22, y: 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .environment(\.colorScheme, .dark)
+    }
+
+    // MARK: Replié : deux ailes autour de l'encoche
+
+    private var wings: some View {
+        let top = store.visible.first
+        let others = Array(store.visible.dropFirst().prefix(3))
+        return HStack(spacing: 0) {
+            if let top {
+                ActivityGlyph(activity: top, size: 18, animated: false)
+                    .frame(width: IslandModel.wing)
+            }
+            Spacer(minLength: 0)
+            // Une pastille par autre activité, dans sa couleur ; sinon, celle de l'activité prioritaire.
+            HStack(spacing: 3) {
+                if others.isEmpty, let top {
+                    Circle().fill(top.style.color).frame(width: 7, height: 7)
+                } else {
+                    ForEach(others) { a in Circle().fill(a.style.color).frame(width: 6, height: 6) }
+                }
+            }
+            .frame(width: IslandModel.wing)
+        }
+        .frame(height: model.geometry.notch.height)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(top.map { "\($0.title), \($0.subtitle ?? "")" } ?? "")
+    }
+
+    // MARK: Ouvert : liste des activités
+
+    private var expandedContent: some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: model.geometry.notch.height)   // zone de la caméra
+            if chat.open && model.peeking == nil {
+                ChatView(chat: chat).frame(height: IslandModel.chatHeight - 8)
+            } else if ai.isShowing && model.peeking == nil {
+                AIResultView(ai: ai).frame(height: IslandModel.aiResultHeight)
+            } else if shown.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle").foregroundStyle(.white.opacity(0.6))
+                    Text("Rien à signaler").font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.7))
+                }
+                .frame(height: IslandModel.rowHeight)
+            } else {
+                ForEach(shown) { activity in
+                    let quiet = !store.visible.contains { $0.id == activity.id }
+                    ActivityRow(activity: activity, onAction: onAction, onDismiss: onDismiss)
+                        .opacity(quiet ? 0.55 : 1)
+                        .frame(height: IslandModel.rowHeight)
+                        .transition(.blurReplace.combined(with: MoveTransition(edge: .top)))
+                }
+            }
+            if model.peeking == nil && !ai.isShowing && !chat.open {
+                AIBar(ai: ai, onChat: onChat).frame(height: IslandModel.aiBarHeight)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(width: IslandModel.expandedWidth)
+        .animation(IslandController.openAnimation, value: shown.map(\.id))
+    }
+}
+
+/// Une activité : symbole animé selon l'état, titre, détail, durée, bouton principal.
+struct ActivityRow: View {
+    let activity: Activity
+    let onAction: (URL) -> Void
+    let onDismiss: (String) -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 11) {
+            ActivityGlyph(activity: activity, size: 30, animated: true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(activity.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                    if activity.actions.count < 3 { TimelineView(.everyMinute) { _ in
+                        Text(elapsed(activity.since)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45)).monospacedDigit()
+                    } }
+                }
+                if let subtitle = activity.subtitle {
+                    Text(subtitle).font(.system(size: 11.5)).foregroundStyle(activity.status == .waiting ? activity.style.color : .white.opacity(0.62))
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 6)
+
+            ForEach(activity.actions.prefix(3), id: \.self) { action in
+                if let url = URL(string: action.url) { ActionButton(action: action, highlighted: hovering) { onAction(url) } }
+            }
+            Button { onDismiss(activity.id) } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white.opacity(0.5))
+                    .frame(width: 18, height: 18).background(Circle().fill(.white.opacity(hovering ? 0.12 : 0)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Masquer")
+        }
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+    }
+
+    private func elapsed(_ since: Date) -> String {
+        let minutes = Int(Date().timeIntervalSince(since) / 60)
+        if minutes < 1 { return "à l'instant" }
+        return minutes >= 60 ? String(format: "%d h %02d", minutes / 60, minutes % 60) : "\(minutes) min"
+    }
+}
+
+/// Glyphe d'une activité : icône native de l'application avec un badge d'état (comme les notifications d'iOS),
+/// ou, sans application, le symbole de l'évènement dans un disque teinté.
+struct ActivityGlyph: View {
+    let activity: Activity
+    let size: CGFloat
+    let animated: Bool
+
+    var body: some View {
+        let style = activity.style
+        if let icon = style.appIcon {
+            Image(nsImage: icon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: size, height: size)
+                .overlay(alignment: .bottomTrailing) {
+                    ZStack {
+                        Circle().fill(style.color)
+                        Image(systemName: style.symbol)
+                            .font(.system(size: size * 0.27, weight: .bold))
+                            .foregroundStyle(.white)
+                            .modifier(StatusEffects(status: activity.status, enabled: animated))
+                    }
+                    .frame(width: size * 0.5, height: size * 0.5)
+                    .overlay(Circle().stroke(.black, lineWidth: size > 20 ? 2 : 1.2))
+                    .offset(x: size * 0.12, y: size * 0.12)
+                }
+        } else {
+            ZStack {
+                Circle().fill(style.color.opacity(0.2))
+                Image(systemName: style.symbol)
+                    .font(.system(size: size * 0.44, weight: .semibold))
+                    .foregroundStyle(style.color)
+                    .modifier(StatusEffects(status: activity.status, enabled: animated))
+            }
+            .frame(width: size, height: size)
+        }
+    }
+}
+
+/// Effets de symbole selon l'état : pulsation (attend), couleur progressive (travaille), rebond (terminé).
+/// Désactivés repliés et avec « Réduire les animations ».
+struct StatusEffects: ViewModifier {
+    let status: ActivityStatus
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        let on = enabled && !Motion.reduced
+        content
+            .symbolEffect(.pulse, options: .repeating, isActive: on && status == .waiting)
+            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: on && status == .working)
+            .symbolEffect(.bounce, value: on && status == .done)
+    }
+}
+
+/// Bouton d'activité : plein (principal), rouge (destructif) ou neutre, à la façon des notifications macOS.
+struct ActionButton: View {
+    let action: ActivityAction
+    let highlighted: Bool
+    let perform: () -> Void
+
+    var body: some View {
+        Button(action: perform) {
+            // « Terminal » en icône seule, comme dans les barres d'outils macOS : la place va au titre.
+            Group {
+                if action.label == "Terminal" {
+                    Image(systemName: "apple.terminal").font(.system(size: 11.5, weight: .semibold))
+                } else {
+                    Text(action.label).font(.system(size: 11.5, weight: .semibold))
+                }
+            }
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .foregroundStyle(action.style == "destructive" ? Color(nsColor: .systemRed) : .white)
+                .background(Capsule().fill(action.style == "primary" ? Color(nsColor: .controlAccentColor)
+                                           : .white.opacity(highlighted ? 0.2 : 0.13)))
+        }
+        .buttonStyle(.plain)
+        .help(action.label)
+        .accessibilityLabel(action.label)
+    }
+}
+
+/// Barre d'actions IA : chaque bouton agit sur le texte du presse-papiers.
+struct AIBar: View {
+    @ObservedObject var ai: AISession
+    let onChat: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            // Agent des prochaines actions : un clic bascule entre Codex et Claude Code.
+            Button { ai.cycleAgent() } label: {
+                HStack(spacing: 4) {
+                    if ai.auto {
+                        Image(systemName: "bolt.fill").font(.system(size: 10)).foregroundStyle(Color(nsColor: .systemYellow))
+                    } else if let icon = AppIcons.icon(ai.agent.appBundle) {
+                        Image(nsImage: icon).resizable().frame(width: 16, height: 16)
+                    }
+                    Text(ai.chipLabel).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.5))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 7).padding(.vertical, 4)
+                .background(Capsule().fill(.white.opacity(0.16)))
+            }
+            .buttonStyle(.plain)
+            .help("Automatique (le plus rapide) → Claude Code → Codex. Cliquer pour changer.")
+            Button(action: onChat) {
+                Image(systemName: "bubble.left.and.text.bubble.right.fill").font(.system(size: 11))
+                    .foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(Capsule().fill(Color(nsColor: .systemPurple).opacity(0.55)))
+            }
+            .buttonStyle(.plain)
+            .help("Converser (⌃⌥Espace)")
+            ForEach(AIAction.allCases) { action in
+                Button { ai.run(action) } label: {
+                    Label(action.title, systemImage: action.symbol)
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .foregroundStyle(.white.opacity(0.9))
+                        .background(Capsule().fill(.white.opacity(0.1)))
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 6)
+    }
+}
+
+/// Réponse de l'IA, affichée au fil de l'eau ; l'île reste ouverte jusqu'à « Fermer ».
+struct AIResultView: View {
+    @ObservedObject var ai: AISession
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: ai.action?.symbol ?? "sparkles").foregroundStyle(Color(nsColor: .systemPurple))
+                Text(ai.action?.title ?? "").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                Text(ai.runLabel).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                Spacer()
+                if ai.state == .running { ProgressView().controlSize(.small) }
+            }
+            ScrollView {
+                Group {
+                    if case .failed(let message) = ai.state {
+                        Text(message).foregroundStyle(Color(nsColor: .systemRed))
+                    } else {
+                        Text((try? AttributedString(markdown: ai.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+                             ?? AttributedString(ai.text))
+                            .foregroundStyle(.white.opacity(0.92))
+                    }
+                }
+                .font(.system(size: 12.5))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: 8) {
+                Spacer()
+                if ai.state == .done {
+                    ActionButton(action: ActivityAction(label: "Copier", url: "", style: "primary"), highlighted: false) { ai.copy() }
+                }
+                ActionButton(action: ActivityAction(label: ai.state == .running ? "Arrêter" : "Fermer", url: ""), highlighted: false) { ai.cancel() }
+            }
+        }
+        .padding(.vertical, 8)
+    }
+}

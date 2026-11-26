@@ -1,0 +1,13 @@
+#!/bin/bash
+# Relais de notification Codex → Notch, sans rien retirer à l'existant.
+# Codex appelle :  codex-relay <commande d'origine> [arguments…] <JSON>
+# 1. la commande d'origine reçoit exactement les mêmes arguments qu'avant (ex. Codex Computer Use) ;
+# 2. le JSON (dernier argument) est transmis à Notch, s'il est lancé. Ne bloque jamais Codex.
+[ $# -ge 1 ] || exit 0
+json="${!#}"
+if [ $# -ge 2 ]; then "$@" & fi
+curl -s -m 1 --unix-socket "$HOME/Library/Application Support/Notch/bus.sock" \
+  -H "X-Term: ${TERM_PROGRAM:-}" -H "X-TTY: $(ps -o tty= -p $PPID 2>/dev/null)" \
+  --data-binary "$json" http://notch/hooks/codex >/dev/null 2>&1
+wait
+exit 0

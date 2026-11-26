@@ -1,0 +1,26 @@
+#!/bin/bash
+# Compile Notch, l'installe dans /Applications, installe l'outil `notch` et relance l'app.
+# Compilation hors du Bureau : les attributs étendus du Bureau font échouer la signature.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+DERIVED="$HOME/Library/Caches/NotchBuild"
+APP=/Applications/Notch.app
+BUILT="$DERIVED/Build/Products/Release/Notch.app"
+SUPPORT="$HOME/Library/Application Support/Notch"
+
+xcodegen generate
+xcodebuild -project Notch.xcodeproj -scheme Notch -configuration Release \
+  -derivedDataPath "$DERIVED" -allowProvisioningUpdates CURRENT_PROJECT_VERSION="$(date +%Y%m%d%H%M)" build
+
+pkill -x Notch || true
+rm -rf "$APP"
+ditto "$BUILT" "$APP"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP"
+
+mkdir -p "$SUPPORT/bin"
+install -m 0755 tools/notch "$SUPPORT/bin/notch"
+install -m 0755 tools/codex-relay "$SUPPORT/bin/codex-relay"
+
+open "$APP"
+echo "Notch installé. Outil en ligne de commande : \"$SUPPORT/bin/notch\""

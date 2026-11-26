@@ -22,6 +22,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.productivity
+        NSAudioCaptureUsageDescription: "Notch reads the audio your Mac plays to draw the spectrum bars of the media player. Nothing is recorded or sent."
         NSAppleEventsUsageDescription: "Notch ramène au premier plan l'onglet du terminal d'une session Claude Code."
         CFBundleURLTypes:
           - CFBundleURLName: com.mohamedouattara.Notch

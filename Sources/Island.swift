@@ -68,6 +68,11 @@ final class IslandModel: ObservableObject {
     @Published var chatShowing = false
     /// Réponse IA affichée : l'île reste ouverte et prend la hauteur du panneau de réponse.
     @Published var aiShowing = false
+    /// Media playing: artwork and bars around the folded notch.
+    @Published var mediaWings = false
+    /// Media loaded (playing or paused): card at the top of the open island.
+    @Published var mediaCard = false
+    static let mediaCardHeight: CGFloat = 92
 
     /// Taille de l'île (hors raccords concaves). Repliée : ailes seulement s'il reste des notifications visibles ;
     /// ouverte : toutes les activités récentes (6 lignes au plus).
@@ -80,11 +85,13 @@ final class IslandModel: ObservableObject {
             if aiShowing && peeking == nil {
                 return CGSize(width: IslandModel.expandedWidth, height: g.height + IslandModel.aiResultHeight + 14)
             }
-            let rows = peeking != nil ? 1 : max(min(totalCount, IslandModel.maxRows), 1)
+            let media = peeking == nil && mediaCard
+            let rows = peeking != nil ? 1 : (media && totalCount == 0 ? 0 : max(min(totalCount, IslandModel.maxRows - (media ? 1 : 0)), 1))
             let bar = peeking != nil ? 0 : IslandModel.aiBarHeight
-            return CGSize(width: IslandModel.expandedWidth, height: g.height + CGFloat(rows) * IslandModel.rowHeight + bar + 18)
+            return CGSize(width: IslandModel.expandedWidth,
+                          height: g.height + CGFloat(rows) * IslandModel.rowHeight + (media ? IslandModel.mediaCardHeight : 0) + bar + 18)
         }
-        let wings = visibleCount == 0 ? 0 : IslandModel.wing * 2
+        let wings = visibleCount == 0 && !mediaWings ? 0 : IslandModel.wing * 2
         return CGSize(width: g.width + wings, height: g.height)
     }
     var topRadius: CGFloat { expanded ? 16 : 7 }
@@ -150,7 +157,7 @@ final class IslandController {
         sensor.backgroundColor = NSColor(white: 0, alpha: 0.01)
         panel.ignoresMouseEvents = true
 
-        let view = IslandView(model: model, store: store, ai: ai, chat: chat,
+        let view = IslandView(model: model, store: store, ai: ai, chat: chat, media: NowPlayingService.shared,
                               onAction: { [weak self] url in self?.perform(url) },
                               onDismiss: { store.remove($0) },
                               onChat: { [weak self] in self?.openChat() })
@@ -187,6 +194,20 @@ final class IslandController {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.place() }
         }
+        // Media: start the watcher; show the card and wings; run the audio tap only while playing.
+        let media = NowPlayingService.shared
+        media.$info.removeDuplicates { ($0?.playing, $0 == nil) == ($1?.playing, $1 == nil) }.sink { [weak self] info in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                withAnimation(Self.openAnimation) {
+                    self.model.mediaCard = info != nil
+                    self.model.mediaWings = info?.playing == true
+                }
+                if info?.playing == true { AudioSpectrum.shared.start() } else { AudioSpectrum.shared.stop() }
+                self.refresh()
+            }
+        }.store(in: &cancellables)
+        media.start()
         place()
     }
 
@@ -220,7 +241,7 @@ final class IslandController {
     }
 
     private func peek(_ activity: Activity) {
-        guard !interactive, !isHidden else { return }
+        guard !interactive, !isHidden, !LockScreen.shared.locked else { return }
         withAnimation(Self.openAnimation) { model.peeking = activity }
         setExpanded(true)
         peekEnd?.cancel()
@@ -279,6 +300,20 @@ final class IslandController {
     // MARK: Conversation
 
     /// Ouvre la conversation (raccourci ⌃⌥Espace, bouton « Demander » ou menu) avec l'agent choisi ou le plus rapide.
+    /// Opens the island for a few seconds without the mouse (scripts, demos: `notch open 8`).
+    func present(for seconds: Double) {
+        if isHidden { setHidden(false) }
+        peekEnd?.cancel()
+        model.peeking = nil
+        setExpanded(true)
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.interactive else { return }
+            self.setExpanded(false)
+        }
+        peekEnd = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
     func openChat(resume conversation: SavedConversation? = nil) {
         if isHidden { setHidden(false) }
         LatencyBench.shared.refreshIfNeeded()          // au plus toutes les 6 h, sur secteur seulement
@@ -343,7 +378,7 @@ final class IslandController {
     /// Capteur ajusté à l'île visible ; fenêtres masquées sur un écran sans encoche quand il n'y a rien à dire.
     private func refresh() {
         sensor.setFrame(islandRect(), display: false)
-        let visible = !isHidden && (model.expanded || model.geometry.hasNotch || !store.visible.isEmpty)
+        let visible = !isHidden && (model.expanded || model.geometry.hasNotch || !store.visible.isEmpty || model.mediaWings)
         if visible {
             panel.orderFrontRegardless()
             sensor.orderFrontRegardless()

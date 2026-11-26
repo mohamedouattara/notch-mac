@@ -1,16 +1,18 @@
 #!/bin/bash
-# Publie une activité dans l'encoche Notch.
-#   notch put <id> '<json>'      crée ou met à jour (json : title, subtitle, status, kind, icon, color, priority, ttl, peek, actions)
-#                                kind : agent.working|permission|question|done|error, power.*, build.running|failed|succeeded
-#                                app : identifiant d'application dont l'icône native est affichée (com.openai.codex…)
-#   notch done <id>              termine l'activité
-#   notch list                   activités en cours
-#   notch health                 état du bus
-#   notch hide | show            masque ou réaffiche l'île (les activités continuent d'arriver)
-#   notch quit                   quitte Notch
-#   notch ask "<question>"       question dans la conversation de l'encoche
-#   notch ai <action>            résumer le presse-papiers : summarize | rephrase | translate | explain
-# Exemple : notch put dbt-run '{"title":"dbt run","subtitle":"42 modèles","status":"working"}'
+# Publish an activity in the Notch island, and drive the island from scripts.
+#   notch put <id> '<json>'      create or update (json: title, subtitle, status, kind, icon, color, priority, ttl, peek, actions)
+#                                kind: agent.working|permission|question|done|error, power.*, build.running|failed|succeeded
+#                                app: bundle identifier whose native icon is shown (com.openai.codex…)
+#   notch done <id>              finish the activity
+#   notch list                   current activities
+#   notch health                 bus status
+#   notch open [seconds]         open the island for a few seconds (default 6)
+#   notch media [toggle|play|pause|next|previous]   now playing, or a media command
+#   notch hide | show            hide or show the island (activities keep arriving)
+#   notch quit                   quit Notch
+#   notch ask "<question>"       ask in the notch chat
+#   notch ai <action>            act on the clipboard: summarize | rephrase | translate | explain
+# Example: notch put dbt-run '{"title":"dbt run","subtitle":"42 models","status":"working"}'
 SOCK="$HOME/Library/Application Support/Notch/bus.sock"
 call() { curl -s -m 2 --unix-socket "$SOCK" "$@"; echo; }
 case "${1:-}" in
@@ -18,10 +20,12 @@ case "${1:-}" in
   done)   call -X DELETE "http://notch/activities/$2" ;;
   list)   call http://notch/activities ;;
   health) call http://notch/health ;;
+  open)   call -X POST "http://notch/open?seconds=${2:-6}" ;;
+  media)  if [ -n "${2:-}" ]; then call -X POST "http://notch/media/$2"; else call http://notch/media; fi ;;
   hide)   call -X POST http://notch/hide ;;
   show)   call -X POST http://notch/show ;;
   quit)   call -X POST http://notch/quit ;;
   ai)     call -X POST "http://notch/ai/$2" ;;
   ask)    call -X POST --data-binary "$2" http://notch/chat ;;
-  *) sed -n '2,14p' "$0"; exit 1 ;;
+  *) sed -n '2,15p' "$0"; exit 1 ;;
 esac

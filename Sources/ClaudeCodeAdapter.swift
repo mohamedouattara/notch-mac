@@ -53,7 +53,7 @@ enum ClaudeCodeAdapter {
         case "Stop":
             release(session, decision: nil)
             let elapsed = current.map { Date().timeIntervalSince($0.since) } ?? 0
-            publish(.done, "agent.done", "Réponse prête" + (elapsed >= 60 ? " · " + duration(elapsed) : ""), peek: true, ttl: 1800)
+            publish(.done, "agent.done", L("Answer ready") + (elapsed >= 60 ? " · " + duration(elapsed) : ""), peek: true, ttl: 1800)
         case "SessionEnd":
             release(session, decision: nil)
             store.remove(id)
@@ -87,7 +87,7 @@ enum ClaudeCodeAdapter {
         let tty = headers["x-tty"]?.trimmingCharacters(in: .whitespaces) ?? ""
         if !term.isEmpty || (!tty.isEmpty && tty != "??") { terminals[session] = (term, tty) }
 
-        let tool = payload["tool_name"] as? String ?? "un outil"
+        let tool = payload["tool_name"] as? String ?? L("a tool")
         let input = payload["tool_input"] as? [String: Any] ?? [:]
         let detail = (input["command"] ?? input["file_path"] ?? input["url"] ?? input["pattern"]) as? String
         let subtitle = tool + (detail.map { " · " + $0.replacingOccurrences(of: "\n", with: " ").prefix(80) } ?? "")
@@ -96,7 +96,7 @@ enum ClaudeCodeAdapter {
             release(session, decision: nil)
             var input = ActivityInput(title: project)
             input.source = "claude-code"; input.kind = "agent.permission"; input.status = .waiting; input.priority = .high
-            input.subtitle = "Répondez dans le terminal · " + subtitle
+            input.subtitle = L("Answer in the terminal") + " · " + subtitle
             input.actions = [ActivityAction(label: "Terminal", url: focusURL(session: session, cwd: cwd))]
             store.upsert(id: "claude-" + session, input)
         }
@@ -127,7 +127,7 @@ enum ClaudeCodeAdapter {
         input.source = a.source
         input.kind = allow ? "agent.working" : "agent.error"
         input.status = allow ? .working : .info
-        input.subtitle = allow ? "Autorisé · Claude reprend" : "Refusé depuis l'encoche"
+        input.subtitle = allow ? L("Allowed · Claude resumes") : L("Denied from the notch")
         input.actions = a.actions.filter { $0.label == "Terminal" }
         store.upsert(id: a.id, input)
     }
@@ -148,12 +148,12 @@ enum ClaudeCodeAdapter {
         let lower = message.lowercased()
         if lower.contains("permission") {
             if let range = message.range(of: "to use ") {
-                return "Autorisation demandée · " + message[range.upperBound...].trimmingCharacters(in: .punctuationCharacters)
+                return L("Permission requested") + " · " + message[range.upperBound...].trimmingCharacters(in: .punctuationCharacters)
             }
-            return "Autorisation demandée"
+            return L("Permission requested")
         }
-        if lower.contains("waiting for your input") { return "Attend votre réponse" }
-        return message.isEmpty ? "Attend votre réponse" : message
+        if lower.contains("waiting for your input") { return L("Waiting for your answer") }
+        return message.isEmpty ? L("Waiting for your answer") : message
     }
 
     private static func duration(_ seconds: TimeInterval) -> String {

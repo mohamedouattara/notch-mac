@@ -11,10 +11,10 @@ enum AIAction: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .summarize: "Résumer"
-        case .rephrase: "Reformuler"
-        case .translate: "Traduire"
-        case .explain: "Expliquer"
+        case .summarize: L("Summarize")
+        case .rephrase: L("Rephrase")
+        case .translate: L("Translate")
+        case .explain: L("Explain")
         }
     }
 
@@ -30,13 +30,13 @@ enum AIAction: String, CaseIterable, Identifiable {
     var instructions: String {
         switch self {
         case .summarize:
-            "Résume le texte fourni en français, en 3 à 5 puces courtes et factuelles. Ne renvoie que le résumé."
+            "Summarize the provided text in 3 to 5 short, factual bullet points, in the language of the text. Return only the summary."
         case .rephrase:
-            "Reformule le texte fourni dans un ton professionnel, clair et sobre, dans la même langue que l'original, sans en changer le sens. Ne renvoie que le texte reformulé."
+            "Rephrase the provided text in a professional, clear and plain tone, in the same language as the original, without changing its meaning. Return only the rephrased text."
         case .translate:
-            "Si le texte fourni est en français, traduis-le en anglais ; sinon, traduis-le en français. Conserve la mise en forme. Ne renvoie que la traduction."
+            "If the provided text is in French, translate it into English; otherwise, translate it into French. Keep the formatting. Return only the translation."
         case .explain:
-            "Le texte fourni est un message d'erreur (trace d'exécution, SQL, dbt, Python, Azure…). Explique en français, brièvement : la cause probable, puis la correction concrète à apporter."
+            "The provided text is an error message (stack trace, SQL, dbt, Python, Azure…). Explain briefly, in the language of the user interface (" + (AppLanguage.resolved == .fr ? "French" : "English") + "): the likely cause, then the concrete fix."
         }
     }
 }
@@ -50,7 +50,7 @@ enum AIModel: String, CaseIterable {
         get { AIModel(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .opus }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
     }
-    var title: String { self == .opus ? "Claude Opus 5.5" : "Claude Haiku 5.5 (rapide, économique)" }
+    var title: String { self == .opus ? "Claude Opus 5.5" : L("Claude Haiku 5.5 (fast, economical)") }
 }
 
 /// Clé d'API Anthropic, rangée dans le trousseau macOS.
@@ -83,14 +83,14 @@ enum APIKeyStore {
     static func prompt() {
         while true {
             let alert = NSAlert()
-            alert.messageText = "Clé API Anthropic"
+            alert.messageText = L("Anthropic API key")
             alert.informativeText = "Créez une clé sur platform.claude.com (Settings > API keys), puis collez-la ici. Elle est rangée dans le trousseau macOS et n'est utilisée que lorsque vous lancez une action IA."
             let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
             field.placeholderString = "sk-ant-…"
             alert.accessoryView = field
-            alert.addButton(withTitle: "Enregistrer")
-            alert.addButton(withTitle: "Annuler")
-            alert.addButton(withTitle: "Créer une clé…")
+            alert.addButton(withTitle: L("Save"))
+            alert.addButton(withTitle: L("Cancel"))
+            alert.addButton(withTitle: L("Create a key…"))
             NSApp.activate(ignoringOtherApps: true)
             alert.window.initialFirstResponder = field
             switch alert.runModal() {
@@ -151,9 +151,9 @@ final class AISession: ObservableObject {
         self.action = action
         text = ""
         guard let input = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !input.isEmpty else { state = .failed("Le presse-papiers ne contient pas de texte."); return }
+              !input.isEmpty else { state = .failed(L("The clipboard contains no text.")); return }
         guard input.count <= Self.maxCharacters else {
-            state = .failed("Texte trop long (\(input.count) caractères, \(Self.maxCharacters) au plus).")
+            state = .failed(String(format: L("Text too long (%d characters, %d at most)."), input.count, Self.maxCharacters))
             return
         }
         // Automatique : niveau de la tâche d'abord, puis le plus rapide des modèles adaptés (Claude Code).
@@ -164,12 +164,12 @@ final class AISession: ObservableObject {
             model = d.model
             runLabel = "Auto · \(d.tier.title) → \(TaskRouter.modelTitle(d.model)) · \(d.reason)"
         } else {
-            runLabel = agent.title + " · " + (model.isEmpty ? "par défaut" : (agent.models.first { $0.id == model }?.title ?? model))
+            runLabel = agent.title + " · " + (model.isEmpty ? L("default") : (agent.models.first { $0.id == model }?.title ?? model))
         }
         state = .running
         let started = Date()
         var measured = false
-        let instructions = "Tu es un assistant intégré à l'encoche du Mac. Réponds de façon concise et directement utilisable, sans utiliser d'outil. " + action.instructions
+        let instructions = "You are an assistant built into the Mac's notch. Answer concisely, in a directly usable form, without using any tool. " + action.instructions
         if agent != .api {
             // Codex ou Claude Code : votre abonnement, aucun crédit d'API.
             runner.run(agent: agent, model: model, instructions: instructions, input: input,
@@ -187,7 +187,7 @@ final class AISession: ObservableObject {
             return
         }
         guard let key = APIKeyStore.read(), !key.isEmpty else {
-            state = .failed("Ajoutez votre clé API Anthropic dans le menu de Notch, ou choisissez Codex ou Claude Code.")
+            state = .failed(L("Add your Anthropic API key in the Notch menu, or choose Codex or Claude Code."))
             return
         }
         task = Task { [weak self] in
@@ -262,7 +262,7 @@ final class AISession: ObservableObject {
             "max_tokens": 4096,
             "stream": true,
             "output_config": ["effort": "low"],   // réponses courtes et rapides
-            "system": "Tu es un assistant intégré à l'encoche du Mac. Réponds de façon concise et directement utilisable. " + action.instructions,
+            "system": "You are an assistant built into the Mac's notch. Answer concisely, in a directly usable form. " + action.instructions,
             "messages": [["role": "user", "content": input]],
         ]
         if model == .opus {
@@ -278,7 +278,7 @@ final class AISession: ObservableObject {
             for try await line in bytes.lines { raw += line }
             let message = ((try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any])
                 .flatMap { ($0["error"] as? [String: Any])?["message"] as? String }
-            throw APIError(message: "Erreur \(http.statusCode)" + (message.map { " : \($0)" } ?? ""))
+            throw APIError(message: String(format: L("Error %d"), http.statusCode) + (message.map { " : \($0)" } ?? ""))
         }
         for try await line in bytes.lines {
             try Task.checkCancellation()
@@ -291,10 +291,10 @@ final class AISession: ObservableObject {
                    let text = delta["text"] as? String { await onText(text) }
             case "message_delta":
                 if let delta = event["delta"] as? [String: Any], delta["stop_reason"] as? String == "refusal" {
-                    throw APIError(message: "Le modèle a décliné cette demande.")
+                    throw APIError(message: L("The model declined this request."))
                 }
             case "error":
-                let message = (event["error"] as? [String: Any])?["message"] as? String ?? "erreur inconnue"
+                let message = (event["error"] as? [String: Any])?["message"] as? String ?? L("unknown error")
                 throw APIError(message: message)
             default:
                 break

@@ -17,9 +17,9 @@ enum AIAgent: String, CaseIterable, Identifiable {
 
     var detail: String {
         switch self {
-        case .codex: "abonnement ChatGPT"
-        case .claudeCode: "abonnement Claude"
-        case .api: "clé d'API, facturée à l'usage"
+        case .codex: L("ChatGPT subscription")
+        case .claudeCode: L("Claude subscription")
+        case .api: L("API key, billed per use")
         }
     }
 
@@ -56,9 +56,9 @@ enum AIAgent: String, CaseIterable, Identifiable {
         switch self {
         case .codex:
             let configured = CodexConfig.defaultModel.map { " (\($0))" } ?? ""
-            return [("", "Par défaut" + configured)] + CodexConfig.availableModels()
+            return [("", L("Default") + configured)] + CodexConfig.availableModels()
         case .claudeCode:
-            return [("", "Par défaut (réglage de Claude Code)"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
+            return [("", L("Default (Claude Code setting)")), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
         case .api:
             return AIModel.allCases.map { ($0.rawValue, $0.title) }
         }
@@ -67,7 +67,7 @@ enum AIAgent: String, CaseIterable, Identifiable {
     /// Libellé court du modèle actuel (en-tête de la réponse).
     var modelLabel: String {
         let id = model
-        if id.isEmpty { return self == .codex ? (CodexConfig.defaultModel ?? "par défaut") : "par défaut" }
+        if id.isEmpty { return self == .codex ? (CodexConfig.defaultModel ?? L("default")) : L("default") }
         return models.first { $0.id == id }?.title ?? id
     }
 }
@@ -156,12 +156,14 @@ final class CLIRunner {
     }
 
     /// `web` : recherche web autorisée (Codex `--search`, Claude Code WebSearch/WebFetch).
-    func run(agent: AIAgent, model: String, instructions: String, input: String, web: Bool = false, codexResume: String? = nil,
+    /// `effort` : niveau de raisonnement (Claude Code `--effort`, Codex `model_reasoning_effort`) ; nil = réglage rapide.
+    func run(agent: AIAgent, model: String, instructions: String, input: String, web: Bool = false, effort: String? = nil,
+             codexResume: String? = nil,
              onThread: ((String) -> Void)? = nil,
              onText: @escaping (String) -> Void, onFinish: @escaping (String?) -> Void) {
         let name = agent == .codex ? "codex" : "claude"
         guard let path = Self.executable(name) else {
-            onFinish("\(agent.title) n'est pas installé (commande « \(name) » introuvable).")
+            onFinish(String(format: L("%@ is not installed (command “%@” not found)."), agent.title, name))
             return
         }
         let p = Process()
@@ -177,7 +179,7 @@ final class CLIRunner {
             let chat = onThread != nil
             var args = ["exec"]
             if let codexResume { args += ["resume", codexResume] }
-            args += ["--json", "--skip-git-repo-check", "-c", "notify=[]", "-c", "model_reasoning_effort=\"low\""]
+            args += ["--json", "--skip-git-repo-check", "-c", "notify=[]", "-c", "model_reasoning_effort=\"\(effort ?? "low")\""]
             if !chat { args += ["--ephemeral"] }
             if web { args += ["--search"] }
             if codexResume == nil { args += ["-s", "read-only", "-C", Self.workspace.path] }
@@ -194,6 +196,7 @@ final class CLIRunner {
             args += web ? ["--allowedTools", "WebSearch WebFetch ToolSearch", "--disallowedTools", "Bash Edit Write Read Glob Grep NotebookEdit Task Agent"]
                         : ["--disallowedTools", "Bash Edit Write Read Glob Grep WebFetch WebSearch NotebookEdit Task Agent"]
             if !model.isEmpty { args += ["--model", model] }
+            if let effort { args += ["--effort", effort] }
             p.arguments = args
             stdinText = input
         }
@@ -216,7 +219,7 @@ final class CLIRunner {
                        let text = item["text"] as? String { onText(text) }
                 case "turn.failed", "error":
                     let message = ((event["error"] as? [String: Any])?["message"] ?? event["message"]) as? String
-                    failure = message ?? "Codex a signalé une erreur."
+                    failure = message ?? L("Codex reported an error.")
                 default: break
                 }
             } else {
@@ -225,7 +228,7 @@ final class CLIRunner {
                    delta["type"] as? String == "text_delta", let text = delta["text"] as? String {
                     onText(text)
                 } else if event["type"] as? String == "result", event["is_error"] as? Bool == true {
-                    failure = event["result"] as? String ?? "Claude Code a signalé une erreur."
+                    failure = event["result"] as? String ?? L("Claude Code reported an error.")
                 }
             }
         }
@@ -249,14 +252,14 @@ final class CLIRunner {
             if proc.terminationReason == .uncaughtSignal { return onFinish(nil) }   // arrêté par l'utilisateur
             if proc.terminationStatus != 0, failure == nil {
                 let tail = String(decoding: errors.suffix(400), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                failure = "\(agent.title) s'est arrêté (code \(proc.terminationStatus))" + (tail.isEmpty ? "." : " : " + tail)
+                failure = String(format: L("%@ stopped (code %d)"), agent.title, Int(proc.terminationStatus)) + (tail.isEmpty ? "." : " : " + tail)
             }
             onFinish(failure)
         }
         do {
             try p.run()
         } catch {
-            onFinish("Impossible de lancer \(agent.title) : \(error.localizedDescription)")
+            onFinish(String(format: L("Could not launch %@: %@"), agent.title, error.localizedDescription))
             return
         }
         process = p

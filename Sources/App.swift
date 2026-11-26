@@ -27,6 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         island.contextMenu = { [weak menu] in menu?.makeMenu() ?? NSMenu() }
         self.island = island
         self.menu = menu
+        SystemNotifications.shared.attach(store)
+        LockScreen.shared.start()
         // ⌃⌥Espace : ouvrir (ou refermer) la conversation, depuis n'importe quelle application.
         hotKey = GlobalHotKey { [weak island] in
             guard let island else { return }
@@ -48,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.retained.removeAll { $0 === engine }
                     guard let result, let data = try? JSONEncoder().encode(result),
                           let json = try? JSONSerialization.jsonObject(with: data) else {
-                        return respond(.init(status: 500, json: ["error": error ?? "échec"]))
+                        return respond(.init(status: 500, json: ["error": error ?? "failed"]))
                     }
                     respond(.init(status: 200, json: json))
                 }
@@ -106,6 +108,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Message dans la conversation (ouverte si besoin) : `notch ask "question"`.
             guard let island, let text = String(data: r.body, encoding: .utf8), !text.isEmpty else { return .init(status: 400, json: [:]) }
             island.openChat()
+            // Profondeur facultative : `/chat?depth=quick|verified|debate`.
+            if let raw = URLComponents(string: "http://notch" + r.path)?.queryItems?.first(where: { $0.name == "depth" })?.value,
+               let depth = AnswerDepth(rawValue: raw) { island.chat.depth = depth }
             island.chat.send(text, attachClipboard: false)
             return .init(status: 200, json: ["ok": true])
         case ("DELETE", "chat", 1):
@@ -125,6 +130,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .failed(let message): state = "failed: " + message
             }
             return .init(status: 200, json: ["state": state, "label": ai.runLabel, "text": ai.text])
+        case ("POST", "open", _):
+            let seconds = URLComponents(string: "http://notch" + r.path)?.queryItems?.first { $0.name == "seconds" }?.value.flatMap(Double.init) ?? 6
+            island?.present(for: min(max(seconds, 1), 120))
+            return .init(status: 200, json: ["ok": true])
+        case ("POST", "media", 2):
+            let commands: [String: NowPlayingService.Command] = ["toggle": .toggle, "play": .play, "pause": .pause, "next": .next, "previous": .previous]
+            guard let c = commands[parts[1]] else { return .init(status: 404, json: ["error": "unknown command"]) }
+            NowPlayingService.shared.send(c)
+            return .init(status: 200, json: ["ok": true])
+        case ("GET", "media", _):
+            guard let i = NowPlayingService.shared.info else { return .init(status: 200, json: ["playing": false]) }
+            return .init(status: 200, json: ["title": i.title, "artist": i.artist, "app": i.app, "playing": i.playing,
+                                             "duration": i.duration, "elapsed": i.elapsed(at: Date()),
+                                             "spectrum": AudioSpectrum.shared.running, "live": AudioSpectrum.shared.live])
         case ("POST", "quit", _):
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
             return .init(status: 200, json: ["ok": true])

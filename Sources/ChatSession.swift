@@ -9,6 +9,10 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var date = Date()
     /// Réponse obtenue par « Vérifié », « Débat » ou « Second avis » : accord, désaccords, étapes.
     var debate: DebateResult? = nil
+    /// Model that produced the answer (« Claude Sonnet 4.6 · Claude Code CLI »).
+    var model: String? = nil
+    /// Answer duration, in seconds.
+    var seconds: Double? = nil
 }
 
 /// Conversation gardée (historique) : messages affichés et identifiant de session de l'agent pour la reprendre.
@@ -93,6 +97,7 @@ final class ChatSession: ObservableObject {
         self.auto = auto
         tier = nil
         forcedTier = nil
+        depth = .quick            // chaque nouvelle conversation repart en mode Rapide
         self.agent = agent == .api ? .claudeCode : agent   // la conversation passe par les abonnements
         self.model = model
         conversationID = UUID()
@@ -100,8 +105,8 @@ final class ChatSession: ObservableObject {
         kept = false
         messages = []
         state = .idle
-        label = auto ? "Auto · le modèle s'adapte à chaque message"
-            : self.agent.title + " · " + (model.isEmpty ? "par défaut" : (self.agent.models.first { $0.id == model }?.title ?? model))
+        label = auto ? L("Auto · the model adapts to each message")
+            : self.agent.title + " · " + (model.isEmpty ? L("default") : (self.agent.models.first { $0.id == model }?.title ?? model))
         open = true
     }
 
@@ -117,7 +122,7 @@ final class ChatSession: ObservableObject {
         messages = c.messages
         kept = true
         state = .idle
-        label = agent.title + " · " + (model.isEmpty ? "par défaut" : model)
+        label = agent.title + " · " + (model.isEmpty ? L("default") : model)
         open = true
     }
 
@@ -138,19 +143,19 @@ final class ChatSession: ObservableObject {
         kept.toggle()
         if kept {
             persist()
-            show("Conversation gardée. Retrouvez-la avec le bouton Historique, ou dans le menu Notch > Conversations gardées.")
+            show(L("Conversation saved. Find it with the History button, or in the Notch menu > Saved conversations."))
         } else {
             saved.removeAll { $0.id == conversationID }
             writeSaved()
-            show("Conversation retirée de l'historique : elle sera effacée à la fermeture.")
+            show(L("Conversation removed from history: it will be deleted when closed."))
         }
     }
 
     /// Active ou coupe le web. Session en cours relancée au prochain message, contexte conservé (--resume).
     func toggleWeb() {
         webAccess.toggle()
-        show(webAccess ? "Web activé : l'agent peut chercher et lire des pages (réponses plus lentes, ≈ 10 à 15 s)."
-                       : "Web désactivé.")
+        show(webAccess ? L("Web on: the agent can search and read pages (slower answers, ≈ 10 to 15 s).")
+                       : L("Web off."))
     }
 
     private func show(_ text: String) {
@@ -182,21 +187,21 @@ final class ChatSession: ObservableObject {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, state != .waiting else { return }
         if attachClipboard, let clip = NSPasteboard.general.string(forType: .string), !clip.isEmpty {
-            text += "\n\n<presse-papiers>\n" + clip + "\n</presse-papiers>"
+            text += "\n\n<clipboard>\n" + clip + "\n</clipboard>"
         }
         messages.append(ChatMessage(role: .user, text: raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    + (attachClipboard ? "\n📋 presse-papiers joint" : "")))
+                                    + (attachClipboard ? "\n📋 " + L("clipboard attached") : "")))
         messages.append(ChatMessage(role: .assistant, text: ""))
         state = .waiting
         turnStart = Date()
         firstTextAt = nil
         if depth != .quick { return runDebate(question: text) }
         if let context = pendingContext {
-            text = "Contexte : la réponse précédente, obtenue en confrontant deux agents, était :\n" + context + "\n\n" + text
+            text = "Context: the previous answer, obtained by confronting two agents, was:\n" + context + "\n\n" + text
             pendingContext = nil
         }
         if auto, depth == .quick, forcedTier == nil, TaskRouter.classify(action: nil, text: text).0 == .demanding {
-            show("Question exigeante : le mode Débat (⌘3) confronte Claude et Codex pour une réponse plus sûre.")
+            show(L("Demanding question: Debate mode (⌘3) has Claude and Codex challenge each other for a safer answer."))
         }
         if auto {
             // Niveau de la tâche (jamais redescendu dans la conversation), puis le plus rapide des modèles adaptés.
@@ -211,12 +216,12 @@ final class ChatSession: ObservableObject {
         if agent == .codex { sendCodex(text) } else { sendClaude(text) }
     }
 
-    private static let basePrompt = "Tu es un assistant de conversation intégré à l'encoche du Mac. Réponds en français, de façon brève et directement utilisable."
+    private static let basePrompt = "You are a chat assistant built into the Mac's notch. Always answer in the language of the user's last message (French or English). Be brief and directly useful. Use Markdown when it helps: headings, lists, tables, code blocks with a language tag."
     /// Consigne selon l'accès au web : sans web, aucun outil ; avec le web, recherche autorisée et sources citées.
     private var systemPrompt: String {
         Self.basePrompt + (webAccess
-            ? " Quand la question porte sur des faits récents ou vérifiables, cherche sur le web, puis cite tes sources (adresses)."
-            : " N'utilise aucun outil.")
+            ? " When the question is about recent or verifiable facts, search the web, then cite your sources as Markdown links."
+            : " Do not use any tool.")
     }
 
     private func sendClaude(_ text: String) {
@@ -230,7 +235,7 @@ final class ChatSession: ObservableObject {
     }
 
     private func startClaude() {
-        guard let path = CLIRunner.executable("claude") else { return fail("Claude Code n'est pas installé.") }
+        guard let path = CLIRunner.executable("claude") else { return fail(L("Claude Code is not installed.")) }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.currentDirectoryURL = CLIRunner.workspace
@@ -263,10 +268,10 @@ final class ChatSession: ObservableObject {
                 out.fileHandleForReading.readabilityHandler = nil
                 self.process = nil
                 self.input = nil
-                if self.state == .waiting { self.fail("Claude Code s'est arrêté.") }
+                if self.state == .waiting { self.fail(L("Claude Code stopped.")) }
             }
         }
-        do { try p.run() } catch { return fail("Impossible de lancer Claude Code : \(error.localizedDescription)") }
+        do { try p.run() } catch { return fail(String(format: L("Could not launch Claude Code: %@"), error.localizedDescription)) }
         process = p
         runningModel = model
         runningWeb = webAccess
@@ -286,8 +291,8 @@ final class ChatSession: ObservableObject {
                 if let e = event["event"] as? [String: Any], e["type"] as? String == "content_block_start",
                    let block = e["content_block"] as? [String: Any], block["type"] as? String == "tool_use" {
                     switch block["name"] as? String {
-                    case "WebSearch": activity = "Recherche sur le web…"
-                    case "WebFetch": activity = "Lecture d'une page web…"
+                    case "WebSearch": activity = L("Searching the web…")
+                    case "WebFetch": activity = L("Reading a web page…")
                     default: break
                     }
                 }
@@ -296,7 +301,7 @@ final class ChatSession: ObservableObject {
                     appendText(t)
                 }
             case "result":
-                if event["is_error"] as? Bool == true { fail(event["result"] as? String ?? "Erreur de Claude Code.") }
+                if event["is_error"] as? Bool == true { fail(event["result"] as? String ?? L("Claude Code error.")) }
                 else { finishTurn() }
             default: break
             }
@@ -319,9 +324,9 @@ final class ChatSession: ObservableObject {
 
     /// Question posée en mode Vérifié ou Débat (appels ponctuels ; les derniers échanges servent de contexte).
     private func runDebate(question: String) {
-        let history = messages.dropLast(2).suffix(4).map { ($0.role == .user ? "Utilisateur : " : "Assistant : ") + $0.text }
-        let full = history.isEmpty ? question : "Échanges précédents :\n" + history.joined(separator: "\n") + "\n\nQuestion : " + question
-        label = depth == .debate ? "Débat · Claude et Codex" : "Vérifié · Claude, relu par Codex"
+        let history = messages.dropLast(2).suffix(4).map { ($0.role == .user ? "User: " : "Assistant: ") + $0.text }
+        let full = history.isEmpty ? question : "Previous exchanges:\n" + history.joined(separator: "\n") + "\n\nQuestion: " + question
+        label = depth == .debate ? L("Debate · Claude and Codex") : L("Verified · Claude, reviewed by Codex")
         startEngine(depth, question: full)
     }
 
@@ -333,10 +338,10 @@ final class ChatSession: ObservableObject {
         messages.append(ChatMessage(role: .assistant, text: ""))
         state = .waiting
         let reviewer: AIAgent = agent == .codex ? .claudeCode : .codex
-        activity = "\(reviewer.title) relit la réponse…"
+        activity = String(format: L("%@ is reviewing the answer…"), reviewer.title)
         let engine = DebateEngine()
         self.engine = engine
-        publishProgress("Second avis : \(reviewer.title) relit…")
+        publishProgress(String(format: L("Second opinion: %@ is reviewing…"), reviewer.title))
         engine.review(question: question, answer: answer, reviewer: reviewer, web: webAccess) { [weak self] result, error in
             self?.debateFinished(result, error)
         }
@@ -359,34 +364,59 @@ final class ChatSession: ObservableObject {
         activity = nil
         guard let result else {
             store?.remove("notch-debate")
-            return fail(error ?? "Le débat n'a pas abouti.")
+            return fail(error ?? L("The debate did not complete."))
         }
         if messages.last?.role == .assistant, messages.last?.text.isEmpty == true { messages.removeLast() }
         messages.append(ChatMessage(role: .assistant, text: result.answer, debate: result))
-        pendingContext = result.finalAnswer.map { "RÉPONSE : " + $0 } ?? String(result.answer.prefix(1500))
+        pendingContext = result.finalAnswer.map { "ANSWER: " + $0 } ?? String(result.answer.prefix(1500))
         state = .idle
         if kept { persist() }
-        var input = ActivityInput(title: result.agreement ? "Accord entre Claude et Codex" : "Désaccord entre Claude et Codex")
+        var input = ActivityInput(title: result.agreement ? L("Claude and Codex agree") : L("Claude and Codex disagree"))
         input.source = "claude-code"
         input.kind = result.agreement ? "agent.done" : "power.below"
         input.icon = result.agreement ? "checkmark.seal.fill" : "exclamationmark.bubble.fill"
         input.status = .done
-        input.subtitle = String(format: "%@ · %.0f s · %d appels", result.finalAnswer ?? "réponse prête", result.seconds, result.calls)
+        input.subtitle = String(format: L("%@ · %.0f s · %d calls"), result.finalAnswer ?? L("answer ready"), result.seconds, result.calls)
         input.peek = !open
         input.ttl = 600
-        input.actions = [ActivityAction(label: "Voir", url: "notch://chat")]
+        input.actions = [ActivityAction(label: L("View"), url: "notch://chat")]
         store?.upsert(id: "notch-debate", input)
     }
 
     /// Avancement visible dans l'encoche même île fermée.
     private func publishProgress(_ phase: String) {
-        var input = ActivityInput(title: "Débat en cours")
+        var input = ActivityInput(title: L("Debate in progress"))
         input.source = "claude-code"
         input.kind = "agent.working"
         input.status = .working
         input.subtitle = phase
         store?.upsert(id: "notch-debate", input)
     }
+
+    /// Stops the answer being written (the text already received is kept).
+    func stop() {
+        guard state == .waiting else { return }
+        if engine != nil { cancelDebate(); store?.remove("notch-debate") }
+        codexRunner?.cancel()
+        if agent == .claudeCode, depth == .quick { stopProcess(immediately: true) }
+        finishTurn()
+        if messages.last?.role == .assistant, messages.last?.text.isEmpty == true { messages.removeLast() }
+    }
+
+    /// Asks the last question again (same depth, current model).
+    func regenerate() {
+        guard state != .waiting, let u = messages.lastIndex(where: { $0.role == .user }) else { return }
+        let question = messages[u].text
+        messages.removeSubrange(u...)
+        send(question, attachClipboard: false)
+    }
+
+    func copy(_ message: ChatMessage) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(message.text, forType: .string)
+    }
+
+    var engineRunning: Bool { engine != nil }
 
     func cancelDebate() {
         engine?.cancel()
@@ -415,10 +445,24 @@ final class ChatSession: ObservableObject {
         pending = ""
     }
 
+    /// Label of the model behind the current quick answer, shown under the message.
+    var modelLabel: String {
+        if agent == .codex {
+            let id = model.isEmpty ? (CodexConfig.defaultModel ?? "") : model
+            let title = CodexConfig.availableModels().first { $0.id == id }?.title ?? (id.isEmpty ? "Codex" : id)
+            return title + " · Codex CLI"
+        }
+        return "Claude " + (model.isEmpty ? L("default") : TaskRouter.modelTitle(model)) + " · Claude Code CLI"
+    }
+
     private func finishTurn() {
         activity = nil
         flush?.cancel()
         flushPending()
+        if let i = messages.indices.last, messages[i].role == .assistant {
+            messages[i].model = modelLabel
+            messages[i].seconds = Date().timeIntervalSince(turnStart)
+        }
         state = .idle
         if kept { persist() }
         resetIdleTimer()

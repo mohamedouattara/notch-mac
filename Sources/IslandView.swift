@@ -28,6 +28,7 @@ struct IslandView: View {
     @ObservedObject var store: ActivityStore
     @ObservedObject var ai: AISession
     @ObservedObject var chat: ChatSession
+    @ObservedObject var media: NowPlayingService
     let onAction: (URL) -> Void
     let onDismiss: (String) -> Void
     let onChat: () -> Void
@@ -52,6 +53,8 @@ struct IslandView: View {
                     .transition(.blurReplace.combined(with: ScaleTransition(0.9, anchor: .top)))
             } else if !store.visible.isEmpty {
                 wings.transition(.blurReplace)
+            } else if model.mediaWings, let info = media.info {
+                MediaWings(info: info, height: model.geometry.notch.height).transition(.blurReplace)
             }
         }
         .padding(.horizontal, top)                 // le contenu reste entre les raccords concaves
@@ -76,7 +79,16 @@ struct IslandView: View {
             Spacer(minLength: 0)
             // Une pastille par autre activité, dans sa couleur ; sinon, celle de l'activité prioritaire.
             HStack(spacing: 3) {
-                if others.isEmpty, let top {
+                if let top, let progress = top.progress {
+                    ZStack {
+                        Circle().stroke(.white.opacity(0.2), lineWidth: 2.2)
+                        Circle().trim(from: 0, to: min(max(progress, 0), 1))
+                            .stroke(top.style.color, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    .frame(width: 14, height: 14)
+                    .animation(.easeOut(duration: 0.3), value: progress)
+                } else if others.isEmpty, let top {
                     Circle().fill(top.style.color).frame(width: 7, height: 7)
                 } else {
                     ForEach(others) { a in Circle().fill(a.style.color).frame(width: 6, height: 6) }
@@ -94,14 +106,19 @@ struct IslandView: View {
     private var expandedContent: some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: model.geometry.notch.height)   // zone de la caméra
+            if model.mediaCard, model.peeking == nil, !chat.open, !ai.isShowing, let info = media.info {
+                NowPlayingCard(info: info, service: media)
+                    .frame(height: IslandModel.mediaCardHeight)
+                    .transition(.blurReplace)
+            }
             if chat.open && model.peeking == nil {
                 ChatView(chat: chat).frame(height: IslandModel.chatHeight - 8)
             } else if ai.isShowing && model.peeking == nil {
                 AIResultView(ai: ai).frame(height: IslandModel.aiResultHeight)
-            } else if shown.isEmpty {
+            } else if shown.isEmpty && !(model.mediaCard && model.peeking == nil) {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle").foregroundStyle(.white.opacity(0.6))
-                    Text("Rien à signaler").font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.7))
+                    Text(L("All quiet")).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.7))
                 }
                 .frame(height: IslandModel.rowHeight)
             } else {
@@ -145,6 +162,10 @@ struct ActivityRow: View {
                     Text(subtitle).font(.system(size: 11.5)).foregroundStyle(activity.status == .waiting ? activity.style.color : .white.opacity(0.62))
                         .lineLimit(1)
                 }
+                if let progress = activity.progress {
+                    ProgressView(value: min(max(progress, 0), 1)).progressViewStyle(.linear).tint(activity.style.color)
+                        .controlSize(.mini).frame(maxWidth: 220)
+                }
             }
             Spacer(minLength: 6)
 
@@ -156,15 +177,18 @@ struct ActivityRow: View {
                     .frame(width: 18, height: 18).background(Circle().fill(.white.opacity(hovering ? 0.12 : 0)))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Masquer")
+            .accessibilityLabel(L("Hide"))
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        // Tap anywhere on the row: open the app (or terminal) behind the activity, like the Dynamic Island.
+        .onTapGesture { if let url = activity.defaultURL { onAction(url) } }
+        .help(activity.defaultURL != nil ? L("Click to open") : "")
     }
 
     private func elapsed(_ since: Date) -> String {
         let minutes = Int(Date().timeIntervalSince(since) / 60)
-        if minutes < 1 { return "à l'instant" }
+        if minutes < 1 { return L("just now") }
         return minutes >= 60 ? String(format: "%d h %02d", minutes / 60, minutes % 60) : "\(minutes) min"
     }
 }
@@ -273,28 +297,42 @@ struct AIBar: View {
                 .background(Capsule().fill(.white.opacity(0.16)))
             }
             .buttonStyle(.plain)
-            .help("Automatique (le plus rapide) → Claude Code → Codex. Cliquer pour changer.")
+            .help(L("Automatic (fastest) → Claude Code → Codex. Click to change."))
             Button(action: onChat) {
                 Image(systemName: "bubble.left.and.text.bubble.right.fill").font(.system(size: 11))
                     .foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 5)
                     .background(Capsule().fill(Color(nsColor: .systemPurple).opacity(0.55)))
             }
             .buttonStyle(.plain)
-            .help("Converser (⌃⌥Espace)")
-            ForEach(AIAction.allCases) { action in
-                Button { ai.run(action) } label: {
-                    Label(action.title, systemImage: action.symbol)
-                        .font(.system(size: 11, weight: .medium))
-                        .lineLimit(1)
-                        .padding(.horizontal, 9).padding(.vertical, 5)
-                        .foregroundStyle(.white.opacity(0.9))
-                        .background(Capsule().fill(.white.opacity(0.1)))
-                }
-                .buttonStyle(.plain)
+            .help(L("Chat (⌃⌥Space)"))
+            // Full labels when they fit, icons only otherwise (labels are longer in some languages).
+            ViewThatFits(in: .horizontal) {
+                actions(labels: true)
+                actions(labels: false)
             }
             Spacer(minLength: 0)
         }
         .padding(.top, 6)
+    }
+
+    private func actions(labels: Bool) -> some View {
+        HStack(spacing: 5) {
+            ForEach(AIAction.allCases) { action in
+                Button { ai.run(action) } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: action.symbol)
+                        if labels { Text(action.title) }
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1).fixedSize()
+                    .padding(.horizontal, labels ? 8 : 10).padding(.vertical, 5)
+                    .foregroundStyle(.white.opacity(0.9))
+                    .background(Capsule().fill(.white.opacity(0.1)))
+                }
+                .buttonStyle(.plain)
+                .help(action.title)
+            }
+        }
     }
 }
 
@@ -328,9 +366,9 @@ struct AIResultView: View {
             HStack(spacing: 8) {
                 Spacer()
                 if ai.state == .done {
-                    ActionButton(action: ActivityAction(label: "Copier", url: "", style: "primary"), highlighted: false) { ai.copy() }
+                    ActionButton(action: ActivityAction(label: L("Copy"), url: "", style: "primary"), highlighted: false) { ai.copy() }
                 }
-                ActionButton(action: ActivityAction(label: ai.state == .running ? "Arrêter" : "Fermer", url: ""), highlighted: false) { ai.cancel() }
+                ActionButton(action: ActivityAction(label: ai.state == .running ? L("Stop") : L("Close"), url: ""), highlighted: false) { ai.cancel() }
             }
         }
         .padding(.vertical, 8)

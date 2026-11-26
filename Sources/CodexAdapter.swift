@@ -25,7 +25,7 @@ enum CodexAdapter {
         input.source = "codex"
         input.kind = "agent.done"
         input.status = .done
-        input.subtitle = message.isEmpty ? "Tour terminé" : "Tour terminé · " + String(message.prefix(80))
+        input.subtitle = message.isEmpty ? L("Turn finished") : L("Turn finished") + " · " + String(message.prefix(80))
         input.peek = true
         input.ttl = 1800
         input.actions = [fromTerminal

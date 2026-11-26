@@ -39,20 +39,20 @@ final class AppMenu: NSObject, NSMenuDelegate {
 
     private func fill(_ menu: NSMenu) {
         if island.isHidden {
-            menu.addItem(item("Afficher l'encoche", #selector(showIsland), symbol: "eye"))
+            menu.addItem(item(L("Show the notch"), #selector(showIsland), symbol: "eye"))
         } else {
-            menu.addItem(item("Masquer pendant 1 heure", #selector(hideForAnHour), symbol: "eye.slash"))
-            menu.addItem(item("Masquer jusqu'à réouverture", #selector(hideUntilShown), symbol: "eye.slash.circle"))
+            menu.addItem(item(L("Hide for 1 hour"), #selector(hideForAnHour), symbol: "eye.slash"))
+            menu.addItem(item(L("Hide until reopened"), #selector(hideUntilShown), symbol: "eye.slash.circle"))
         }
         menu.addItem(.separator())
 
         // Conversation
-        let chatItem = item("Nouvelle conversation", #selector(newChat), symbol: "bubble.left.and.text.bubble.right")
+        let chatItem = item(L("New conversation"), #selector(newChat), symbol: "bubble.left.and.text.bubble.right")
         chatItem.keyEquivalent = " "
         chatItem.keyEquivalentModifierMask = [.control, .option]
         menu.addItem(chatItem)
         if !island.chat.saved.isEmpty {
-            let history = NSMenuItem(title: "Conversations gardées", action: nil, keyEquivalent: "")
+            let history = NSMenuItem(title: L("Saved conversations"), action: nil, keyEquivalent: "")
             history.image = NSImage(systemSymbolName: "bookmark", accessibilityDescription: nil)
             let sub = NSMenu()
             let formatter = RelativeDateTimeFormatter()
@@ -63,7 +63,7 @@ final class AppMenu: NSObject, NSMenuDelegate {
                 sub.addItem(i)
             }
             sub.addItem(.separator())
-            sub.addItem(item("Effacer l'historique…", #selector(clearHistory), symbol: "trash"))
+            sub.addItem(item(L("Clear history…"), #selector(clearHistory), symbol: "trash"))
             history.submenu = sub
             menu.addItem(history)
         }
@@ -71,8 +71,8 @@ final class AppMenu: NSObject, NSMenuDelegate {
 
         // Durée d'affichage des notifications autour de l'encoche (elles restent consultables au survol).
         let durations: [(String, Double)] = [("5 secondes", 5), ("10 secondes", 10), ("30 secondes", 30),
-                                             ("1 minute", 60), ("5 minutes", 300), ("Jamais", 0)]
-        let durationItem = NSMenuItem(title: "Masquer les notifications après", action: nil, keyEquivalent: "")
+                                             ("1 minute", 60), ("5 minutes", 300), (L("Never"), 0)]
+        let durationItem = NSMenuItem(title: L("Hide notifications after"), action: nil, keyEquivalent: "")
         durationItem.image = NSImage(systemSymbolName: "timer", accessibilityDescription: nil)
         let sub = NSMenu()
         for (title, value) in durations {
@@ -82,9 +82,9 @@ final class AppMenu: NSObject, NSMenuDelegate {
             sub.addItem(i)
         }
         sub.addItem(.separator())
-        let keep = item("Garder les demandes d'action", #selector(toggleKeepActions), symbol: nil)
+        let keep = item(L("Keep action requests"), #selector(toggleKeepActions), symbol: nil)
         keep.state = store.keepActionRequests ? .on : .off
-        keep.toolTip = "Une autorisation ou une question d'un agent reste affichée jusqu'à ce que vous y répondiez."
+        keep.toolTip = L("A permission request or a question from an agent stays visible until you answer it.")
         sub.addItem(keep)
         durationItem.submenu = sub
         menu.addItem(durationItem)
@@ -93,26 +93,26 @@ final class AppMenu: NSObject, NSMenuDelegate {
         let aiItem = NSMenuItem(title: "Intelligence", action: nil, keyEquivalent: "")
         aiItem.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
         let aiMenu = NSMenu()
-        let header = NSMenuItem(title: "Autorisations de Claude Code depuis l'encoche", action: nil, keyEquivalent: "")
+        let header = NSMenuItem(title: L("Claude Code permissions from the notch"), action: nil, keyEquivalent: "")
         header.isEnabled = false
         aiMenu.addItem(header)
-        for (title, value) in [("Proposer pendant 15 s", 15.0), ("Proposer pendant 30 s", 30.0), ("Proposer pendant 60 s", 60.0), ("Désactivé", 0.0)] {
+        for (title, value) in [(L("Offer for 15 s"), 15.0), (L("Offer for 30 s"), 30.0), (L("Offer for 60 s"), 60.0), (L("Off"), 0.0)] {
             let i = item(title, #selector(setPermissionWindow(_:)), symbol: nil)
             i.representedObject = value
             i.state = ClaudeCodeAdapter.window == value ? .on : .off
             aiMenu.addItem(i)
         }
         aiMenu.addItem(.separator())
-        let agentHeader = NSMenuItem(title: "Agent par défaut des actions rapides", action: nil, keyEquivalent: "")
+        let agentHeader = NSMenuItem(title: L("Default agent for quick actions"), action: nil, keyEquivalent: "")
         agentHeader.isEnabled = false
         aiMenu.addItem(agentHeader)
-        let autoItem = item("Automatique — le plus rapide parmi les modèles adaptés", #selector(setDefaultAgent(_:)), symbol: "bolt.fill")
+        let autoItem = item(L("Automatic — the fastest of the suitable models"), #selector(setDefaultAgent(_:)), symbol: "bolt.fill")
         autoItem.representedObject = "auto"
         autoItem.state = AIAgent.defaultIsAuto ? .on : .off
         aiMenu.addItem(autoItem)
         let f = LatencyBench.shared.fastest
-        let measured = NSMenuItem(title: "   Plus rapide mesuré : \(f.agent.title) · \(f.model.isEmpty ? "par défaut" : f.model)"
-                                  + (f.seconds.map { String(format: " (%.1f s)", $0) } ?? " (pas encore mesuré)"), action: nil, keyEquivalent: "")
+        let measured = NSMenuItem(title: "   " + String(format: L("Fastest measured: %@"), "\(f.agent.title) · \(f.model.isEmpty ? L("default") : f.model)")
+                                  + (f.seconds.map { String(format: " (%.1f s)", $0) } ?? " (" + L("not measured yet") + ")"), action: nil, keyEquivalent: "")
         measured.isEnabled = false
         aiMenu.addItem(measured)
         for agent in AIAgent.allCases {
@@ -129,7 +129,7 @@ final class AppMenu: NSObject, NSMenuDelegate {
         aiMenu.addItem(.separator())
         // Un sous-menu de modèles par agent
         for agent in AIAgent.allCases {
-            let m = NSMenuItem(title: "Modèle \(agent.title)", action: nil, keyEquivalent: "")
+            let m = NSMenuItem(title: String(format: L("%@ model"), agent.title), action: nil, keyEquivalent: "")
             let sub = NSMenu()
             for model in agent.models {
                 let i = item(model.title, #selector(setAgentModel(_:)), symbol: nil)
@@ -141,17 +141,58 @@ final class AppMenu: NSObject, NSMenuDelegate {
             aiMenu.addItem(m)
         }
         aiMenu.addItem(.separator())
-        let keyTitle = APIKeyStore.read() == nil ? "Ajouter la clé API Anthropic…" : "Modifier la clé API Anthropic…"
+        let keyTitle = APIKeyStore.read() == nil ? L("Add Anthropic API key…") : L("Change Anthropic API key…")
         aiMenu.addItem(item(keyTitle, #selector(editAPIKey), symbol: "key"))
-        aiMenu.addItem(item("Créer une clé sur platform.claude.com…", #selector(openConsole), symbol: "safari"))
+        aiMenu.addItem(item(L("Create a key on platform.claude.com…"), #selector(openConsole), symbol: "safari"))
         aiItem.submenu = aiMenu
         menu.addItem(aiItem)
         menu.addItem(.separator())
-        let login = item("Ouvrir à la connexion", #selector(toggleLogin), symbol: nil)
+        // Dynamic Island: notifications of your apps, and the lock screen
+        let notifItem = NSMenuItem(title: L("Notifications"), action: nil, keyEquivalent: "")
+        notifItem.image = NSImage(systemSymbolName: "bell.badge", accessibilityDescription: nil)
+        let notifMenu = NSMenu()
+        let mirror = item(L("Show my apps' notifications in the notch"), #selector(toggleMirror), symbol: nil)
+        mirror.state = SystemNotifications.shared.enabled && SystemNotifications.shared.accessible ? .on : .off
+        notifMenu.addItem(mirror)
+        if !SystemNotifications.shared.accessible {
+            let grant = item(L("Allow Full Disk Access…"), #selector(openFullDiskAccess), symbol: "lock.open")
+            grant.toolTip = L("macOS has no API to read other apps' notifications. Notch reads the Notification Center database, read-only, which needs Full Disk Access. Nothing leaves your Mac.")
+            notifMenu.addItem(grant)
+        }
+        let lock = item(L("Important events on the lock screen"), #selector(toggleLockNotifications), symbol: nil)
+        lock.state = LockScreen.shared.notificationsEnabled ? .on : .off
+        lock.toolTip = L("While the Mac is locked, Notch sleeps and sends agent requests, finished answers and power events as macOS notifications.")
+        notifMenu.addItem(lock)
+        notifItem.submenu = notifMenu
+        menu.addItem(notifItem)
+        let mediaItem = NSMenuItem(title: L("Media"), action: nil, keyEquivalent: "")
+        mediaItem.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)
+        let mediaMenu = NSMenu()
+        let showMedia = item(L("Show now playing"), #selector(toggleMedia), symbol: nil)
+        showMedia.state = NowPlayingService.shared.enabled ? .on : .off
+        mediaMenu.addItem(showMedia)
+        let spectrum = item(L("Live audio spectrum"), #selector(toggleSpectrum), symbol: nil)
+        spectrum.state = AudioSpectrum.shared.enabled ? .on : .off
+        spectrum.toolTip = L("Reads the system audio output to draw the bars (macOS asks once for System Audio Recording). Nothing is recorded; runs only while media plays.")
+        mediaMenu.addItem(spectrum)
+        mediaItem.submenu = mediaMenu
+        menu.addItem(mediaItem)
+        let langItem = NSMenuItem(title: L("Language"), action: nil, keyEquivalent: "")
+        langItem.image = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
+        let langMenu = NSMenu()
+        for lang in AppLanguage.allCases {
+            let i = item(lang.title, #selector(setLanguage(_:)), symbol: nil)
+            i.representedObject = lang.rawValue
+            i.state = AppLanguage.current == lang ? .on : .off
+            langMenu.addItem(i)
+        }
+        langItem.submenu = langMenu
+        menu.addItem(langItem)
+        let login = item(L("Open at login"), #selector(toggleLogin), symbol: nil)
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
         menu.addItem(.separator())
-        let quit = item("Quitter Notch", #selector(quit), symbol: nil)
+        let quit = item(L("Quit Notch"), #selector(quit), symbol: nil)
         quit.keyEquivalent = "q"
         menu.addItem(quit)
     }
@@ -193,10 +234,10 @@ final class AppMenu: NSObject, NSMenuDelegate {
 
     @objc private func clearHistory() {
         let alert = NSAlert()
-        alert.messageText = "Effacer les conversations gardées ?"
-        alert.informativeText = "Les conversations et leurs sessions d'agent seront supprimées."
-        alert.addButton(withTitle: "Effacer")
-        alert.addButton(withTitle: "Annuler")
+        alert.messageText = L("Clear saved conversations?")
+        alert.informativeText = L("Conversations and their agent sessions will be deleted.")
+        alert.addButton(withTitle: L("Clear"))
+        alert.addButton(withTitle: L("Cancel"))
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn { island.chat.saved.map(\.id).forEach(island.chat.deleteSaved) }
     }
@@ -233,6 +274,30 @@ final class AppMenu: NSObject, NSMenuDelegate {
     @objc private func toggleLogin() {
         if SMAppService.mainApp.status == .enabled { try? SMAppService.mainApp.unregister() }
         else { try? SMAppService.mainApp.register() }
+    }
+
+    /// Strings computed once at launch (event labels) follow the new language after a restart.
+    @objc private func setLanguage(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String else { return }
+        UserDefaults.standard.set(raw, forKey: "language")
+    }
+
+    @objc private func toggleMirror() {
+        guard SystemNotifications.shared.accessible else { return openFullDiskAccess() }
+        SystemNotifications.shared.enabled.toggle()
+    }
+
+    @objc private func openFullDiskAccess() {
+        NSWorkspace.shared.open(SystemNotifications.settingsURL)
+    }
+
+    @objc private func toggleLockNotifications() { LockScreen.shared.notificationsEnabled.toggle() }
+
+    @objc private func toggleMedia() { NowPlayingService.shared.enabled.toggle() }
+
+    @objc private func toggleSpectrum() {
+        AudioSpectrum.shared.enabled.toggle()
+        if AudioSpectrum.shared.enabled, NowPlayingService.shared.info?.playing == true { AudioSpectrum.shared.start() }
     }
 
     @objc func quit() { NSApp.terminate(nil) }

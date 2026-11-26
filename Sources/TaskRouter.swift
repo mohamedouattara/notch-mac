@@ -8,9 +8,9 @@ enum TaskTier: Int, Comparable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .light: "Léger"
+        case .light: L("Light")
         case .standard: "Standard"
-        case .demanding: "Exigeant"
+        case .demanding: L("Demanding")
         }
     }
 
@@ -54,30 +54,30 @@ enum TaskRouter {
         let demanding = demandingWords.first { lower.contains($0) }
         let technical = technicalPatterns.contains { lower.contains($0) }
 
-        if words > 8000 { return (.demanding, "texte très long (\(words) mots)") }
-        if let demanding { return (.demanding, "demande d'analyse (« \(demanding) »)") }
+        if words > 8000 { return (.demanding, String(format: L("very long text (%d words)"), words)) }
+        if let demanding { return (.demanding, String(format: L("analysis request (“%@”)"), demanding)) }
 
         switch action {
         case .rephrase?, .translate?:
-            return words > 1500 ? (.standard, "texte long") : (.light, "reformulation ou traduction")
+            return words > 1500 ? (.standard, L("long text")) : (.light, L("rephrasing or translation"))
         case .summarize?:
-            return words > 1500 ? (.standard, "résumé d'un texte long") : (.light, "résumé d'un texte court")
+            return words > 1500 ? (.standard, L("summary of a long text")) : (.light, L("summary of a short text"))
         case .explain?:
-            return words > 3000 ? (.demanding, "erreur longue et complexe") : (.standard, "explication d'erreur")
+            return words > 3000 ? (.demanding, L("long, complex error")) : (.standard, L("error explanation"))
         case nil:
-            if technical { return (.standard, "code, SQL ou erreur détectés") }
+            if technical { return (.standard, L("code, SQL or error detected")) }
             if words <= 25, !lower.contains("pourquoi"), !lower.contains("comment") {
-                return (.light, "question courte")
+                return (.light, L("short question"))
             }
-            return (.standard, "question générale")
+            return (.standard, L("general question"))
         }
     }
 
     /// Décision complète : niveau (éventuellement imposé ou relevé), puis le plus rapide des modèles autorisés.
     static func decide(action: AIAction?, text: String, minimum: TaskTier? = nil, forced: TaskTier? = nil) -> Decision {
         var (tier, reason) = classify(action: action, text: text)
-        if let forced { tier = forced; reason = "niveau imposé" }
-        else if let minimum, minimum > tier { tier = minimum; reason = "niveau de la conversation" }
+        if let forced { tier = forced; reason = L("forced level") }
+        else if let minimum, minimum > tier { tier = minimum; reason = L("conversation level") }
         let model = LatencyBench.shared.fastest(among: tier.allowedModels)
         return Decision(tier: tier, reason: reason, model: model)
     }

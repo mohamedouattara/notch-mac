@@ -15,34 +15,34 @@ struct ChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
-                        if chat.messages.isEmpty {
-                            Text("Posez une question. ⌥↩ pour aller à la ligne, Échap pour fermer.")
-                                .font(.system(size: 12)).foregroundStyle(.white.opacity(0.45))
-                                .frame(maxWidth: .infinity, alignment: .center).padding(.top, 30)
-                        }
+                        if chat.messages.isEmpty { EmptyChat() }
                         ForEach(chat.messages) { message in
-                            Bubble(message: message, typing: chat.state == .waiting && message.id == chat.messages.last?.id)
-                                .id(message.id)
-                            if message.role == .assistant, message.id == chat.messages.last?.id, chat.state != .waiting,
-                               !message.text.isEmpty, message.debate == nil {
-                                Button { chat.secondOpinion() } label: {
-                                    Label("Second avis", systemImage: "person.2.badge.gearshape")
-                                        .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+                            let isLast = message.id == chat.messages.last?.id
+                            VStack(alignment: .leading, spacing: 4) {
+                                Bubble(message: message, typing: chat.state == .waiting && isLast)
+                                if message.role == .assistant, !message.text.isEmpty, !(chat.state == .waiting && isLast) {
+                                    MessageFooter(message: message, isLast: isLast, chat: chat)
                                 }
-                                .buttonStyle(.plain)
-                                .help("Faire relire cette réponse par l'autre agent")
                             }
+                            .id(message.id)
                         }
                     }
                     .padding(.vertical, 4)
                 }
                 .onChange(of: chat.messages.last?.text) { _, _ in
-                    if let id = chat.messages.last?.id { proxy.scrollTo(id, anchor: .bottom) }
+                    // Réponse issue d'un débat : on se place au début (badge, réponse), sinon on suit la fin du texte.
+                    guard let last = chat.messages.last else { return }
+                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(last.id, anchor: last.debate != nil ? .top : .bottom) }
+                }
+                .onChange(of: chat.state) { _, state in
+                    // Answer finished: reveal its footer (model, duration, actions).
+                    guard state == .idle, let last = chat.messages.last, last.debate == nil else { return }
+                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
             }
             if let activity = chat.activity {
                 HStack(spacing: 6) {
-                    if chat.depth != .quick || activity.contains("relit") {
+                    if chat.depth != .quick || chat.engineRunning {
                         AgentPair(active: chat.state == .waiting)
                     } else {
                         Image(systemName: "globe").foregroundStyle(Color(nsColor: .systemBlue))
@@ -75,19 +75,19 @@ struct ChatView: View {
                 Text(chat.label).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
-                iconButton("xmark", "Fermer (Échap)") { chat.close() }
+                iconButton("xmark", L("Close (Esc)")) { chat.close() }
             }
             HStack(spacing: 6) {
                 if chat.auto { tierMenu }
                 labelButton(chat.webAccess ? "globe.americas.fill" : "globe", "Web",
-                            help: chat.webAccess ? "Web activé : l'agent peut chercher et lire des pages" : "Donner accès au web (réponses plus lentes)",
+                            help: chat.webAccess ? L("Web on: the agent can search and read pages") : L("Give web access (slower answers)"),
                             tint: chat.webAccess ? Color(nsColor: .systemBlue) : nil) { chat.toggleWeb() }
-                labelButton(chat.kept ? "bookmark.fill" : "bookmark", chat.kept ? "Gardée" : "Garder",
-                            help: chat.kept ? "Conversation gardée dans l'historique (cliquer pour la retirer)" : "Garder cette conversation dans l'historique",
+                labelButton(chat.kept ? "bookmark.fill" : "bookmark", chat.kept ? L("Saved") : L("Save"),
+                            help: chat.kept ? L("Conversation saved in history (click to remove)") : L("Save this conversation in history"),
                             tint: chat.kept ? Color(nsColor: .systemYellow) : nil) { chat.toggleKeep() }
                 historyMenu
                 Spacer(minLength: 0)
-                labelButton("doc.on.doc", "Copier", help: "Copier la dernière réponse") { chat.copyLast() }
+                labelButton("doc.on.doc", L("Copy"), help: L("Copy the last answer")) { chat.copyLast() }
             }
         }
     }
@@ -95,7 +95,7 @@ struct ChatView: View {
     /// Niveau d'exigence : évalué à chaque message, ou imposé ici.
     private var tierMenu: some View {
         Menu {
-            Button { chat.forcedTier = nil } label: { Label("Automatique", systemImage: chat.forcedTier == nil ? "checkmark" : "") }
+            Button { chat.forcedTier = nil } label: { Label(L("Automatic"), systemImage: chat.forcedTier == nil ? "checkmark" : "") }
             Divider()
             ForEach(TaskTier.allCases) { t in
                 Button { chat.forcedTier = t } label: {
@@ -104,12 +104,12 @@ struct ChatView: View {
                 }
             }
         } label: {
-            Label(chat.forcedTier?.title ?? chat.tier?.title ?? "Niveau", systemImage: "dial.medium")
+            Label(chat.forcedTier?.title ?? chat.tier?.title ?? L("Level"), systemImage: "dial.medium")
                 .font(.system(size: 11, weight: .semibold))
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Niveau d'exigence : il fixe les modèles autorisés")
+        .help(L("Demand level: sets which models are allowed"))
     }
 
     /// Profondeur : Rapide, Vérifié, Débat (⌘1, ⌘2, ⌘3), comme un sélecteur segmenté iOS.
@@ -134,11 +134,15 @@ struct ChatView: View {
 
     private var inputBar: some View {
         VStack(alignment: .leading, spacing: 6) {
-        depthPicker
+        HStack {
+            depthPicker
+            Spacer(minLength: 6)
+            LocalBadge()
+        }
         HStack(spacing: 8) {
-            iconButton("doc.on.clipboard", attach ? "Le presse-papiers sera joint" : "Joindre le presse-papiers",
+            iconButton("doc.on.clipboard", attach ? L("The clipboard will be attached") : L("Attach the clipboard"),
                        tint: attach ? Color(nsColor: .controlAccentColor) : nil) { attach.toggle() }
-            TextField("Demander…", text: $draft, axis: .vertical)
+            TextField(L("Ask…"), text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .foregroundStyle(.white)
@@ -147,14 +151,18 @@ struct ChatView: View {
                 .onSubmit(send)
                 .padding(.horizontal, 10).padding(.vertical, 7)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.1)))
-            Button(action: send) {
-                Image(systemName: chat.state == .waiting ? "ellipsis.circle.fill" : "arrow.up.circle.fill")
+            // Send, or stop while an answer is being written (as in current chat apps).
+            Button { chat.state == .waiting ? chat.stop() : send() } label: {
+                Image(systemName: chat.state == .waiting ? "stop.circle.fill" : "arrow.up.circle.fill")
                     .font(.system(size: 22))
-                    .foregroundStyle(draft.isEmpty || chat.state == .waiting ? .white.opacity(0.3) : Color(nsColor: .controlAccentColor))
+                    .contentTransition(.symbolEffect(.replace))
+                    .foregroundStyle(chat.state == .waiting ? .white.opacity(0.85)
+                                     : draft.isEmpty ? .white.opacity(0.3) : Color(nsColor: .controlAccentColor))
             }
             .buttonStyle(.plain)
-            .disabled(draft.isEmpty || chat.state == .waiting)
-            .accessibilityLabel("Envoyer")
+            .disabled(draft.isEmpty && chat.state != .waiting)
+            .help(chat.state == .waiting ? L("Stop") : L("Send"))
+            .accessibilityLabel(chat.state == .waiting ? L("Stop") : L("Send"))
         }
         }
     }
@@ -163,22 +171,22 @@ struct ChatView: View {
     private var historyMenu: some View {
         Menu {
             if chat.saved.isEmpty {
-                Text("Aucune conversation gardée")
+                Text(L("No saved conversations"))
             } else {
                 ForEach(chat.saved.prefix(15)) { c in
                     Button(c.title) { chat.resume(c) }
                 }
             }
             Divider()
-            Button("Afficher le dossier dans le Finder") {
+            Button(L("Show folder in Finder")) {
                 NSWorkspace.shared.activateFileViewerSelecting([ChatSession.storeFolder.appendingPathComponent("conversations.json")])
             }
         } label: {
-            Label("Historique", systemImage: "clock.arrow.circlepath").font(.system(size: 11, weight: .semibold))
+            Label(L("History"), systemImage: "clock.arrow.circlepath").font(.system(size: 11, weight: .semibold))
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Conversations gardées")
+        .help(L("Saved conversations"))
     }
 
     private func labelButton(_ symbol: String, _ title: String, help: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
@@ -215,35 +223,122 @@ struct ChatView: View {
     }
 }
 
-/// Bulle de message : à droite et teintée pour vous, à gauche pour l'agent (points animés pendant l'attente).
+/// Message, as in current chat apps: your messages in a tinted bubble on the right; answers full width,
+/// without a bubble, rendered as Markdown (headings, lists, tables, code), with animated dots while waiting.
 struct Bubble: View {
     let message: ChatMessage
     let typing: Bool
 
     var body: some View {
-        HStack {
-            if message.role == .user { Spacer(minLength: 50) }
-            Group {
-                if message.text.isEmpty && typing {
-                    Image(systemName: "ellipsis").symbolEffect(.variableColor.iterative, options: .repeating, isActive: !Motion.reduced)
-                        .foregroundStyle(.white.opacity(0.7)).padding(.vertical, 3)
-                } else {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let debate = message.debate { DebateBadge(result: debate) }
-                        Text((try? AttributedString(markdown: message.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-                             ?? AttributedString(message.text))
-                            .textSelection(.enabled)
-                        if let debate = message.debate { DebateDetails(result: debate) }
-                    }
-                }
+        if message.role == .user {
+            HStack {
+                Spacer(minLength: 60)
+                Text(message.text)
+                    .font(.system(size: 12.5)).foregroundStyle(.white).textSelection(.enabled)
+                    .padding(.horizontal, 11).padding(.vertical, 7)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .controlAccentColor)))
+            }
+        } else if message.text.isEmpty && typing {
+            Image(systemName: "ellipsis").symbolEffect(.variableColor.iterative, options: .repeating, isActive: !Motion.reduced)
+                .font(.system(size: 14, weight: .bold)).foregroundStyle(.white.opacity(0.7)).padding(.vertical, 4)
+        } else {
+            VStack(alignment: .leading, spacing: 7) {
+                if let debate = message.debate { DebateBadge(result: debate) }
+                MarkdownView(text: message.text)
+                if let debate = message.debate { DebateDetails(result: debate) }
             }
             .font(.system(size: 12.5))
             .foregroundStyle(.white)
-            .padding(.horizontal, 11).padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .fill(message.role == .user ? Color(nsColor: .controlAccentColor) : .white.opacity(0.12)))
-            if message.role == .assistant { Spacer(minLength: 50) }
+            .textSelection(.enabled)
+            .padding(.trailing, 6)
         }
+    }
+}
+
+/// Under each answer: the model(s) that produced it, the duration, and actions (copy, regenerate, second opinion).
+struct MessageFooter: View {
+    let message: ChatMessage
+    let isLast: Bool
+    @ObservedObject var chat: ChatSession
+    @State private var copied = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ModelChip(names: message.debate?.models ?? message.model.map { [$0] } ?? [],
+                      seconds: message.debate?.seconds ?? message.seconds)
+            Spacer(minLength: 4)
+            action(copied ? "checkmark" : "doc.on.doc", L("Copy")) {
+                chat.copy(message)
+                copied = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+            }
+            if isLast {
+                action("arrow.clockwise", L("Regenerate")) { chat.regenerate() }
+                if message.debate == nil {
+                    action("person.2.badge.gearshape", L("Second opinion")) { chat.secondOpinion() }
+                }
+            }
+        }
+        .padding(.bottom, 4)
+    }
+
+    private func action(_ symbol: String, _ help: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.55))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 20, height: 20)
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+}
+
+/// Models used for an answer, with the agent's native icon (Claude, Codex).
+struct ModelChip: View {
+    let names: [String]
+    let seconds: Double?
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(Array(names.enumerated()), id: \.offset) { index, name in
+                if index > 0 { Text("+").foregroundStyle(.white.opacity(0.35)) }
+                if let icon = AppIcons.icon(name.hasPrefix("Claude") ? "com.anthropic.claudefordesktop" : "com.openai.codex") {
+                    Image(nsImage: icon).resizable().frame(width: 12, height: 12)
+                }
+                Text(name).lineLimit(1)
+            }
+            if let seconds { Text(String(format: "· %.1f s", seconds)).foregroundStyle(.white.opacity(0.4)) }
+        }
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(.white.opacity(0.55))
+    }
+}
+
+/// Reminder that everything runs through the agent CLIs installed on this Mac, with your subscriptions.
+struct LocalBadge: View {
+    var body: some View {
+        Label(L("Local CLIs · no API key"), systemImage: "lock.laptopcomputer")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(Color(nsColor: .systemGreen).opacity(0.9))
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(Capsule().fill(Color(nsColor: .systemGreen).opacity(0.14)))
+            .help(L("Answers come from Claude Code and Codex CLIs running on this Mac, with your Claude and ChatGPT subscriptions. No API key, no credits."))
+    }
+}
+
+/// Empty conversation: what Notch can do, and how.
+struct EmptyChat: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            AgentPair(active: false).scaleEffect(1.4).padding(.bottom, 4)
+            Text(L("Ask anything")).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
+            Text(L("Claude Code and Codex, through the CLIs on this Mac. Quick, Verified or Debate. Markdown, web, English or French."))
+                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)).multilineTextAlignment(.center)
+            Text(L("⌥↩ new line · ⌘1 ⌘2 ⌘3 depth · Esc close"))
+                .font(.system(size: 10)).foregroundStyle(.white.opacity(0.35))
+        }
+        .frame(maxWidth: .infinity).padding(.top, 24).padding(.horizontal, 20)
     }
 }
 
@@ -301,8 +396,8 @@ struct DebateBadge: View {
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: result.agreement ? "checkmark.seal.fill" : "exclamationmark.bubble.fill")
-            Text(result.agreement ? "Accord" : "Désaccord")
-            Text(String(format: "· %.0f s · %d appel%@", result.seconds, result.calls, result.calls > 1 ? "s" : ""))
+            Text(result.agreement ? L("Agreement") : L("Disagreement"))
+            Text("· " + String(format: L("%.0f s · %d calls"), result.seconds, result.calls))
                 .foregroundStyle(.white.opacity(0.55))
         }
         .font(.system(size: 10.5, weight: .semibold))
@@ -324,14 +419,18 @@ struct DebateDetails: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(result.steps) { step in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("\(step.agent) · \(step.phase)").font(.system(size: 10.5, weight: .bold)).foregroundStyle(.white.opacity(0.6))
-                            Text(step.text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8)).textSelection(.enabled)
+                            HStack(spacing: 5) {
+                                Text("\(step.agent) · \(L(step.phase))").font(.system(size: 10.5, weight: .bold))
+                                if let model = step.model { Text(model).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)) }
+                            }
+                            .foregroundStyle(.white.opacity(0.6))
+                            MarkdownView(text: step.text, size: 11).foregroundStyle(.white.opacity(0.8))
                         }
                     }
                 }
                 .padding(.top, 4)
             } label: {
-                Text("Voir le débat").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+                Text(L("View the debate")).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
             }
         }
     }

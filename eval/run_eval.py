@@ -131,7 +131,7 @@ def final(text):
         return None
     for line in reversed(text.splitlines()):
         clean = line.replace("*", "").strip()
-        m = re.search(r"R[ÉE]PONSE\s*[:：\-—]\s*(.+)", clean, re.I)
+        m = re.search(r"(?:ANSWER|R[ÉE]PONSE)\s*[:：\-—]\s*(.+)", clean, re.I)
         if m:
             return m.group(1).strip()
     return None
@@ -165,7 +165,12 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--per-family", type=int, default=5)
     ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "results"))
+    ap.add_argument("--report", help="regenerate the Markdown report from an existing run-*.json")
     args = ap.parse_args()
+    if args.report:
+        data = json.load(open(args.report))
+        args.seed = data["seed"]
+        return report(data["records"], args.report.replace(".json", ".md"), args)
     rng = random.Random(args.seed)
     os.makedirs(args.out, exist_ok=True)
     records = []
@@ -181,8 +186,8 @@ def main():
         d, v = rec["debate"], rec["verified"]
         steps = {(s["agent"], s["phase"]): s["text"] for s in d.get("steps", [])}
         rec["answers"] = {
-            "Claude alone": final(steps.get(("Claude", "Réponse"))),
-            "Codex alone": final(steps.get(("Codex", "Réponse"))),
+            "Claude alone": final(steps.get(("Claude", "Answer")) or steps.get(("Claude", "Réponse"))),
+            "Codex alone": final(steps.get(("Codex", "Answer")) or steps.get(("Codex", "Réponse"))),
             "Verified": final(v.get("answer")),
             "Debate": final(d.get("answer")),
         }
@@ -200,7 +205,9 @@ def main():
 def report(records, path, args):
     modes = ["Claude alone", "Codex alone", "Verified", "Debate"]
     fams = list(FAMILIES)
+    models = sorted({m for r in records for k in ("debate", "verified") for m in r[k].get("models", [])})
     lines = [f"# Evaluation run — seed {args.seed}, {len(records)} questions", "",
+             "Models: " + (", ".join(models) if models else "not recorded") + " — all through the local Claude Code and Codex CLIs (subscriptions, no API key).", "",
              "| Family | " + " | ".join(modes) + " |", "|---|" + "---|" * len(modes)]
     for fam in fams + ["**All**"]:
         rs = records if fam == "**All**" else [r for r in records if r["family"] == fam]
@@ -210,13 +217,21 @@ def report(records, path, args):
     ver = [r["verified"] for r in records if "seconds" in r["verified"]]
     fixed = sum(1 for r in records if r["correct"]["Debate"] and not r["correct"]["Claude alone"])
     broke = sum(1 for r in records if not r["correct"]["Debate"] and r["correct"]["Claude alone"])
-    agree = sum(1 for d in deb if d.get("agreement"))
-    lines += ["", "| Metric | Verified | Debate |", "|---|---|---|",
-              f"| Median duration | {statistics.median([v['seconds'] for v in ver]):.0f} s | {statistics.median([d['seconds'] for d in deb]):.0f} s |" if ver and deb else "",
-              f"| Mean agent calls | {statistics.mean([v['calls'] for v in ver]):.1f} | {statistics.mean([d['calls'] for d in deb]):.1f} |" if ver and deb else "",
-              "", f"- Debates settled at the first round (both agents agreed): {agree}/{len(deb)}",
+    v_broke = sum(1 for r in records if not r["correct"]["Verified"] and r["correct"]["Claude alone"])
+    codex_wrong = [r for r in records if not r["correct"]["Codex alone"]]
+    codex_fixed = sum(1 for r in codex_wrong if r["correct"]["Debate"])
+    first = [d for d in deb if d.get("calls") == 2]          # accord immédiat : pas de critique
+    critique = [d for d in deb if d.get("calls") == 4]       # accord après la critique croisée
+    synthesis = [d for d in deb if d.get("calls") == 5]      # synthèse nécessaire
+    med = lambda xs: f"{statistics.median([x['seconds'] for x in xs]):.0f} s" if xs else "—"
+    lines += ["", "| How the debate ended | Questions | Median duration |", "|---|---|---|",
+              f"| Agreement at the first round (2 calls) | {len(first)} | {med(first)} |",
+              f"| Agreement after cross-critique (4 calls) | {len(critique)} | {med(critique)} |",
+              f"| Synthesis needed (5 calls) | {len(synthesis)} | {med(synthesis)} |",
+              "", f"- Errors of Codex alone fixed by the debate: {codex_fixed}/{len(codex_wrong)}",
               f"- Errors of Claude alone fixed by the debate: {fixed}",
-              f"- Correct answers of Claude alone broken by the debate: {broke}"]
+              f"- Correct answers of Claude alone broken by the debate: {broke}",
+              f"- Correct answers of Claude alone broken by Verified (Codex review): {v_broke}"]
     with open(path, "w") as f:
         f.write("\n".join(l for l in lines if l is not None) + "\n")
     print("\n".join(lines))

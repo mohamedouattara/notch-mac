@@ -6,16 +6,16 @@ enum AnswerDepth: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .quick: "Rapide"
-        case .verified: "Vérifié"
-        case .debate: "Débat"
+        case .quick: L("Quick")
+        case .verified: L("Verified")
+        case .debate: L("Debate")
         }
     }
     var detail: String {
         switch self {
-        case .quick: "Un agent, le plus rapide adapté à la tâche"
-        case .verified: "Une réponse, relue et corrigée par l'autre agent"
-        case .debate: "Les deux agents répondent, se critiquent, puis une synthèse"
+        case .quick: L("One agent, the fastest suitable for the task")
+        case .verified: L("One answer, reviewed and corrected by the other agent")
+        case .debate: L("Both agents answer, critique each other, then a synthesis")
         }
     }
 }
@@ -23,145 +23,171 @@ enum AnswerDepth: String, CaseIterable, Identifiable {
 /// Une étape visible du débat (« Voir le débat »).
 struct DebateStep: Identifiable, Codable, Equatable {
     var id = UUID()
-    let agent: String        // « Claude », « Codex », « Synthèse »
-    let phase: String        // « Réponse », « Critique », « Synthèse », « Relecture »
+    let agent: String        // « Claude », « Codex », « Synthesis »
+    let phase: String        // « Answer », « Critique », « Synthesis », « Review »
     let text: String
+    var model: String? = nil // modèle et effort utilisés (« Sonnet · high »)
 }
 
 /// Résultat d'une réponse à plusieurs agents.
 struct DebateResult: Codable, Equatable {
     var answer: String
-    var finalAnswer: String?          // valeur après « RÉPONSE : » si la question en demande une
+    var finalAnswer: String?          // valeur après « ANSWER: » si la question en demande une
     var agreement: Bool               // les deux agents s'accordent sur la réponse finale
     var disagreements: String?        // divergences restantes (débat sans accord)
     var steps: [DebateStep]
     var calls: Int
     var seconds: Double
+    /// Modèles qui ont participé (« Claude Sonnet · high », « Codex GPT-6.2-Sol · high »).
+    var models: [String] = []
 }
 
-/// Orchestration « Vérifié » et « Débat ». Chaque étape est un appel ponctuel (pas de session) aux agents
-/// installés, via vos abonnements ; les deux premières réponses sont produites en parallèle et sans s'influencer.
-/// Arrêt anticipé : si les deux agents donnent la même réponse finale, il n'y a ni critique ni synthèse.
+/// Orchestration « Vérifié » et « Débat » avec les agents en ligne de commande installés sur le Mac
+/// (Claude Code et Codex CLI, via vos abonnements : aucune clé d'API). Chaque étape est un appel ponctuel ;
+/// les deux premières réponses sont produites en parallèle, sans que les agents se voient.
+/// Arrêt anticipé : si les deux réponses finales concordent, il n'y a ni critique ni synthèse.
 @MainActor
 final class DebateEngine {
-    /// Phase en cours, pour l'affichage (« Claude et Codex réfléchissent… »).
+    /// Phase en cours, pour l'affichage.
     var onPhase: ((String) -> Void)?
     private var runners: [CLIRunner] = []
     private var cancelled = false
 
-    static let answerRule = "Termine ta réponse par une ligne « RÉPONSE : <valeur seule, sans unité ni phrase> »."
+    /// Les agents répondent dans la langue de la question et terminent par une ligne normalisée.
+    static let answerRule = "Answer in the same language as the question. End your reply with a final line « ANSWER: <the value alone, no unit, no sentence> »."
+    static let base = "You are a rigorous assistant. Be concise."
+
+    // MARK: Modèles : capacité d'abord
+
+    /// Au minimum Claude Sonnet et Codex GPT-6.2-Sol en effort élevé ; pour une question exigeante,
+    /// Claude Opus et un effort supérieur (xhigh). La synthèse utilise toujours Opus en xhigh.
+    @MainActor struct Setup {
+        let claude: String, claudeEffort: String, codex: String, codexEffort: String
+        var claudeLabel: String { "Claude \(TaskRouter.modelTitle(claude)) · \(claudeEffort)" }
+        var codexLabel: String { "Codex \(CodexConfig.availableModels().first { $0.id == codex }?.title ?? codex) · \(codexEffort)" }
+    }
+    static let codexModel = "gpt-6.2-sol"
+
+    static func setup(for question: String) -> Setup {
+        let demanding = TaskRouter.classify(action: nil, text: question).0 == .demanding
+        return demanding ? Setup(claude: "opus", claudeEffort: "xhigh", codex: codexModel, codexEffort: "xhigh")
+                         : Setup(claude: "sonnet", claudeEffort: "high", codex: codexModel, codexEffort: "high")
+    }
 
     func cancel() {
         cancelled = true
         runners.forEach { $0.cancel() }
     }
 
-    /// Modèle Claude pour la question : le plus rapide parmi les modèles adaptés au niveau de la tâche.
-    private func claudeModel(_ question: String, minimum: TaskTier? = nil) -> String {
-        TaskRouter.decide(action: nil, text: question, minimum: minimum).model
-    }
+    // MARK: Vérifié et Débat
 
     func run(_ depth: AnswerDepth, question: String, web: Bool = false, completion: @escaping (DebateResult?, String?) -> Void) {
         cancelled = false
         let start = Date()
-        let claude = claudeModel(question, minimum: web ? .standard : nil)
+        let s = Self.setup(for: question)
         let rule = Self.answerRule
         switch depth {
         case .quick:
-            onPhase?("Claude réfléchit…")
-            ask(.claudeCode, claude, prompt: question + "\n\n" + rule, web: web) { a, e in
+            onPhase?(L("Claude is thinking…"))
+            ask(.claudeCode, s.claude, s.claudeEffort, prompt: question + "\n\n" + rule, web: web) { a, e in
                 guard let a else { return completion(nil, e) }
                 completion(DebateResult(answer: a, finalAnswer: Self.final(a), agreement: true, disagreements: nil,
-                                        steps: [DebateStep(agent: "Claude", phase: "Réponse", text: a)],
-                                        calls: 1, seconds: Date().timeIntervalSince(start)), nil)
+                                        steps: [DebateStep(agent: "Claude", phase: "Answer", text: a, model: s.claudeLabel)],
+                                        calls: 1, seconds: Date().timeIntervalSince(start), models: [s.claudeLabel]), nil)
             }
         case .verified:
-            onPhase?("Claude répond…")
-            ask(.claudeCode, claude, prompt: question + "\n\n" + rule, web: web) { [weak self] a, e in
+            onPhase?(L("Claude answers…"))
+            ask(.claudeCode, s.claude, s.claudeEffort, prompt: question + "\n\n" + rule, web: web) { [weak self] a, e in
                 guard let self, let a else { return completion(nil, e) }
-                self.onPhase?("Codex relit et vérifie…")
-                let review = """
-                Question posée :
-                \(question)
-
-                Réponse d'un autre assistant :
-                \(a)
-
-                Vérifie cette réponse de façon indépendante et rigoureuse : refais le raisonnement ou les calculs, cherche les erreurs et les oublis. Si elle est juste, confirme-la brièvement. Sinon, corrige-la. \(rule)
-                """
-                self.ask(.codex, "", prompt: review, web: web) { b, e in
+                self.onPhase?(L("Codex reviews and checks…"))
+                self.ask(.codex, s.codex, s.codexEffort, prompt: Self.reviewPrompt(question: question, answer: a), web: web) { b, e in
                     guard let b else { return completion(nil, e) }
                     let agree = Self.same(Self.final(a), Self.final(b))
                     completion(DebateResult(answer: b, finalAnswer: Self.final(b), agreement: agree,
-                                            disagreements: agree ? nil : "La relecture a modifié la réponse initiale.",
-                                            steps: [DebateStep(agent: "Claude", phase: "Réponse", text: a),
-                                                    DebateStep(agent: "Codex", phase: "Relecture", text: b)],
-                                            calls: 2, seconds: Date().timeIntervalSince(start)), nil)
+                                            disagreements: agree ? nil : L("The review changed the initial answer."),
+                                            steps: [DebateStep(agent: "Claude", phase: "Answer", text: a, model: s.claudeLabel),
+                                                    DebateStep(agent: "Codex", phase: "Review", text: b, model: s.codexLabel)],
+                                            calls: 2, seconds: Date().timeIntervalSince(start), models: [s.claudeLabel, s.codexLabel]), nil)
                 }
             }
         case .debate:
-            debate(question: question, claude: claude, web: web, start: start, completion: completion)
+            debate(question: question, setup: s, web: web, start: start, completion: completion)
         }
     }
 
-    private func debate(question: String, claude: String, web: Bool, start: Date,
+    static func reviewPrompt(question: String, answer: String) -> String {
+        """
+        Question:
+        \(question)
+
+        Answer from another assistant:
+        \(answer)
+
+        Check this answer independently and rigorously: redo the reasoning or the calculations, look for errors and omissions. If it is correct, confirm it briefly. Otherwise, correct it. \(answerRule)
+        """
+    }
+
+    private func debate(question: String, setup s: Setup, web: Bool, start: Date,
                         completion: @escaping (DebateResult?, String?) -> Void) {
         let rule = Self.answerRule
-        onPhase?("Claude et Codex réfléchissent…")
-        both(.init(agent: .claudeCode, model: claude, prompt: question + "\n\n" + rule),
-             .init(agent: .codex, model: "", prompt: question + "\n\n" + rule), web: web) { [weak self] a, b in
+        let models = [s.claudeLabel, s.codexLabel]
+        onPhase?(L("Claude and Codex are thinking…"))
+        both(.init(agent: .claudeCode, model: s.claude, effort: s.claudeEffort, prompt: question + "\n\n" + rule),
+             .init(agent: .codex, model: s.codex, effort: s.codexEffort, prompt: question + "\n\n" + rule), web: web) { [weak self] a, b in
             guard let self else { return }
-            guard let a, let b else { return completion(nil, "Un des agents n'a pas répondu.") }
-            var steps = [DebateStep(agent: "Claude", phase: "Réponse", text: a), DebateStep(agent: "Codex", phase: "Réponse", text: b)]
+            guard let a, let b else { return completion(nil, L("One of the agents did not answer.")) }
+            var steps = [DebateStep(agent: "Claude", phase: "Answer", text: a, model: s.claudeLabel),
+                         DebateStep(agent: "Codex", phase: "Answer", text: b, model: s.codexLabel)]
             if Self.same(Self.final(a), Self.final(b)) {
-                // Accord dès le premier tour : pas de critique ni de synthèse.
                 return completion(DebateResult(answer: a, finalAnswer: Self.final(a), agreement: true, disagreements: nil,
-                                               steps: steps, calls: 2, seconds: Date().timeIntervalSince(start)), nil)
+                                               steps: steps, calls: 2, seconds: Date().timeIntervalSince(start), models: models), nil)
             }
-            self.onPhase?("Désaccord : critique croisée…")
+            self.onPhase?(L("Disagreement: cross-critique…"))
             func critique(_ own: String, _ other: String) -> String {
                 """
-                Question :
+                Question:
                 \(question)
 
-                Ta réponse :
+                Your answer:
                 \(own)
 
-                Réponse d'un autre assistant :
+                Answer from another assistant:
                 \(other)
 
-                Vos réponses finales diffèrent. Examine la réponse de l'autre assistant de façon critique : relève précisément ses erreurs, puis vérifie aussi ta propre réponse. Ne cède pas à un argument s'il est faux ; change d'avis seulement si tu constates une erreur. Donne ensuite ta réponse finale révisée. \(rule)
+                Your final answers differ. Examine the other assistant's answer critically: point out its errors precisely, then check your own answer too. Do not yield to an argument if it is wrong; change your mind only if you find an error. Then give your revised final answer. \(rule)
                 """
             }
-            self.both(.init(agent: .claudeCode, model: claude, prompt: critique(a, b)),
-                      .init(agent: .codex, model: "", prompt: critique(b, a)), web: web) { a2, b2 in
-                guard let a2, let b2 else { return completion(nil, "Un des agents n'a pas répondu à la critique.") }
-                steps += [DebateStep(agent: "Claude", phase: "Critique", text: a2), DebateStep(agent: "Codex", phase: "Critique", text: b2)]
+            self.both(.init(agent: .claudeCode, model: s.claude, effort: s.claudeEffort, prompt: critique(a, b)),
+                      .init(agent: .codex, model: s.codex, effort: s.codexEffort, prompt: critique(b, a)), web: web) { a2, b2 in
+                guard let a2, let b2 else { return completion(nil, L("One of the agents did not answer the critique.")) }
+                steps += [DebateStep(agent: "Claude", phase: "Critique", text: a2, model: s.claudeLabel),
+                          DebateStep(agent: "Codex", phase: "Critique", text: b2, model: s.codexLabel)]
                 if Self.same(Self.final(a2), Self.final(b2)) {
                     return completion(DebateResult(answer: a2, finalAnswer: Self.final(a2), agreement: true, disagreements: nil,
-                                                   steps: steps, calls: 4, seconds: Date().timeIntervalSince(start)), nil)
+                                                   steps: steps, calls: 4, seconds: Date().timeIntervalSince(start), models: models), nil)
                 }
-                self.onPhase?("Synthèse…")
+                self.onPhase?(L("Synthesis…"))
                 let synthesis = """
-                Question :
+                Question:
                 \(question)
 
-                Position finale de l'assistant A :
+                Final position of assistant A:
                 \(a2)
 
-                Position finale de l'assistant B :
+                Final position of assistant B:
                 \(b2)
 
-                Tranche entre ces deux positions de façon impartiale : refais le raisonnement toi-même, sans favoriser l'une ou l'autre. Rédige la meilleure réponse, puis une section « Désaccords restants » qui liste les objections que tu ne retiens pas et pourquoi. \(rule)
+                Decide between these two positions impartially: redo the reasoning yourself, without favoring either. Write the best answer, then a section titled « Remaining disagreements » listing the objections you reject and why. \(rule)
                 """
-                // Synthèse par le modèle Claude le plus capable (niveau exigeant).
-                self.ask(.claudeCode, TaskTier.demanding.allowedModels[0], prompt: synthesis, web: web) { s, e in
-                    guard let s else { return completion(nil, e) }
-                    steps.append(DebateStep(agent: "Synthèse", phase: "Synthèse", text: s))
-                    let disagreements = s.components(separatedBy: "Désaccords restants").dropFirst().first?
-                        .trimmingCharacters(in: CharacterSet(charactersIn: " :\n*#"))
-                    completion(DebateResult(answer: s, finalAnswer: Self.final(s), agreement: false, disagreements: disagreements,
-                                            steps: steps, calls: 5, seconds: Date().timeIntervalSince(start)), nil)
+                let synthLabel = "Claude Opus · xhigh"
+                self.ask(.claudeCode, "opus", "xhigh", prompt: synthesis, web: web) { r, e in
+                    guard let r else { return completion(nil, e) }
+                    steps.append(DebateStep(agent: "Synthesis", phase: "Synthesis", text: r, model: synthLabel))
+                    let disagreements = r.range(of: "Remaining disagreements", options: .caseInsensitive)
+                        .map { String(r[$0.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: " :\n*#")) }
+                    completion(DebateResult(answer: r, finalAnswer: Self.final(r), agreement: false, disagreements: disagreements,
+                                            steps: steps, calls: 5, seconds: Date().timeIntervalSince(start),
+                                            models: models + [synthLabel]), nil)
                 }
             }
         }
@@ -171,71 +197,58 @@ final class DebateEngine {
     func review(question: String, answer: String, reviewer: AIAgent, web: Bool, completion: @escaping (DebateResult?, String?) -> Void) {
         cancelled = false
         let start = Date()
-        let prompt = """
-        Question posée :
-        \(question)
-
-        Réponse d'un autre assistant :
-        \(answer)
-
-        Vérifie cette réponse de façon indépendante et rigoureuse : refais le raisonnement, cherche les erreurs et les oublis. Si elle est juste, confirme-la brièvement. Sinon, corrige-la. \(Self.answerRule)
-        """
-        let model = reviewer == .claudeCode ? claudeModel(question, minimum: .standard) : ""
-        ask(reviewer, model, prompt: prompt, web: web) { b, e in
+        let s = Self.setup(for: question)
+        let (model, effort, label) = reviewer == .claudeCode ? (s.claude, s.claudeEffort, s.claudeLabel) : (s.codex, s.codexEffort, s.codexLabel)
+        ask(reviewer, model, effort, prompt: Self.reviewPrompt(question: question, answer: answer), web: web) { b, e in
             guard let b else { return completion(nil, e) }
             let agree = Self.same(Self.final(answer), Self.final(b))
             let name = reviewer == .codex ? "Codex" : "Claude"
             completion(DebateResult(answer: b, finalAnswer: Self.final(b), agreement: agree,
-                                    disagreements: agree ? nil : "\(name) a corrigé la réponse initiale.",
-                                    steps: [DebateStep(agent: name == "Codex" ? "Claude" : "Codex", phase: "Réponse", text: answer),
-                                            DebateStep(agent: name, phase: "Relecture", text: b)],
-                                    calls: 1, seconds: Date().timeIntervalSince(start)), nil)
+                                    disagreements: agree ? nil : String(format: L("%@ corrected the initial answer."), name),
+                                    steps: [DebateStep(agent: name == "Codex" ? "Claude" : "Codex", phase: "Answer", text: answer),
+                                            DebateStep(agent: name, phase: "Review", text: b, model: label)],
+                                    calls: 1, seconds: Date().timeIntervalSince(start), models: [label]), nil)
         }
     }
 
     // MARK: Appels
 
-    private struct Call { let agent: AIAgent; let model: String; let prompt: String }
+    private struct Call { let agent: AIAgent; let model: String; let effort: String; let prompt: String }
 
     /// Deux appels en parallèle ; la suite attend les deux réponses.
     private func both(_ x: Call, _ y: Call, web: Bool, completion: @escaping (String?, String?) -> Void) {
         var rx: String??, ry: String??
         let done = { if let rx, let ry { completion(rx, ry) } }
-        ask(x.agent, x.model, prompt: x.prompt, web: web) { r, _ in rx = .some(r); done() }
-        ask(y.agent, y.model, prompt: y.prompt, web: web) { r, _ in ry = .some(r); done() }
+        ask(x.agent, x.model, x.effort, prompt: x.prompt, web: web) { r, _ in rx = .some(r); done() }
+        ask(y.agent, y.model, y.effort, prompt: y.prompt, web: web) { r, _ in ry = .some(r); done() }
     }
 
-    private func ask(_ agent: AIAgent, _ model: String, prompt: String, web: Bool, completion: @escaping (String?, String?) -> Void) {
-        guard !cancelled else { return completion(nil, "Annulé.") }
+    private func ask(_ agent: AIAgent, _ model: String, _ effort: String, prompt: String, web: Bool,
+                     completion: @escaping (String?, String?) -> Void) {
+        guard !cancelled else { return completion(nil, L("Cancelled.")) }
         let runner = CLIRunner()
         runners.append(runner)
         var text = ""
-        let started = Date()
-        var measured = false
         runner.run(agent: agent, model: model,
-                   instructions: "Tu es un assistant rigoureux. Réponds en français, de façon concise." + (web ? " Tu peux chercher sur le web et citer tes sources." : ""),
-                   input: prompt, web: web,
-                   onText: { chunk in
-                       DispatchQueue.main.async {
-                           if !measured { measured = true; LatencyBench.shared.record(agent: agent, model: model, seconds: Date().timeIntervalSince(started)) }
-                           text += chunk
-                       }
-                   },
+                   instructions: Self.base + (web ? " You may search the web; cite your sources (URLs)." : ""),
+                   input: prompt, web: web, effort: effort,
+                   onText: { chunk in DispatchQueue.main.async { text += chunk } },
                    onFinish: { error in
-                       DispatchQueue.main.async { completion(error == nil && !text.isEmpty ? text : nil, error ?? (text.isEmpty ? "Réponse vide." : nil)) }
+                       DispatchQueue.main.async { completion(error == nil && !text.isEmpty ? text : nil, error ?? (text.isEmpty ? L("Empty answer.") : nil)) }
                    })
     }
 
     // MARK: Réponse finale
 
-    /// Valeur après la dernière ligne « RÉPONSE : ».
+    /// Valeur après la dernière ligne « ANSWER: » (ou « RÉPONSE : »).
     nonisolated static func final(_ text: String) -> String? {
-        let lines = text.components(separatedBy: "\n").reversed()
-        for line in lines {
+        for line in text.components(separatedBy: "\n").reversed() {
             let clean = line.replacingOccurrences(of: "*", with: "").trimmingCharacters(in: .whitespaces)
-            if let range = clean.range(of: "RÉPONSE", options: [.caseInsensitive, .diacriticInsensitive]) {
-                let rest = clean[range.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: " :：-—"))
-                if !rest.isEmpty { return rest }
+            for marker in ["ANSWER", "RÉPONSE", "REPONSE"] {
+                if let range = clean.range(of: marker, options: [.caseInsensitive, .diacriticInsensitive]) {
+                    let rest = clean[range.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: " :：-—"))
+                    if !rest.isEmpty { return rest }
+                }
             }
         }
         return nil

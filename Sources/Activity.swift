@@ -50,6 +50,17 @@ struct Activity: Identifiable, Equatable {
 
     @MainActor var style: ActivityStyle { ActivityStyle.of(self) }
 
+    /// What a tap on the activity opens, as on the Dynamic Island: the terminal or link of the source if the
+    /// producer gave one, otherwise the app that sent it.
+    var defaultURL: URL? {
+        let open = actions.first { a in
+            guard let u = URL(string: a.url) else { return false }
+            return u.scheme != "notch" || u.host == "focus" || u.host == "open-app" || u.host == "chat"
+        }
+        if let open { return URL(string: open.url) }
+        return app.map { URL(string: "notch://open-app?bundle=" + $0) } ?? nil
+    }
+
     /// Symbole de repli (ni icône imposée ni type connu), selon la source et l'état.
     var fallbackSymbol: String {
         switch source {
@@ -142,7 +153,8 @@ final class ActivityStore: ObservableObject {
         sort()
         refreshVisibility()
         let changed = previous == nil || previous?.status != status
-        if input.peek == true, changed { onPeek?(activity) }
+        if changed { LockScreen.shared.relay(activity) }      // locked Mac: important events go to the lock screen
+        if input.peek == true, changed, !LockScreen.shared.locked { onPeek?(activity) }
     }
 
     func activity(_ id: String) -> Activity? { activities.first { $0.id == id } }

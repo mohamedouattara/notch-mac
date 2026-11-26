@@ -22,21 +22,23 @@ struct ActivityStyle {
     /// Types d'évènements connus. Un producteur peut aussi imposer `icon` et `color` dans son JSON.
     static let kinds: [String: (symbol: String, color: NSColor, label: String)] = [
         // Agents de code (Claude Code, Codex…)
-        "agent.working":    ("sparkles", .systemPurple, "Agent au travail"),
-        "agent.permission": ("hand.raised.fill", .systemOrange, "Autorisation demandée"),
-        "agent.question":   ("questionmark.bubble.fill", .systemYellow, "Attend votre réponse"),
-        "agent.done":       ("checkmark.circle.fill", .systemGreen, "Réponse prête"),
-        "agent.error":      ("exclamationmark.triangle.fill", .systemRed, "Erreur"),
+        "agent.working":    ("sparkles", .systemPurple, L("Agent working")),
+        "agent.permission": ("hand.raised.fill", .systemOrange, L("Permission requested")),
+        "agent.question":   ("questionmark.bubble.fill", .systemYellow, L("Waiting for your answer")),
+        "agent.done":       ("checkmark.circle.fill", .systemGreen, L("Answer ready")),
+        "agent.error":      ("exclamationmark.triangle.fill", .systemRed, L("Error")),
         // Énergie (SysMon)
-        "power.battery":    ("battery.75percent", .systemBlue, "Sur batterie"),
-        "power.plugged":    ("powerplug.fill", .systemGreen, "Branché"),
-        "power.below":      ("gauge.with.needle.fill", .systemYellow, "Autonomie sous l'annonce"),
-        "power.usb":        ("cable.connector", .systemPink, "Appareil alimenté sur batterie"),
-        "power.awake":      ("moon.zzz.fill", .systemIndigo, "Un agent empêche la veille"),
+        "power.battery":    ("battery.75percent", .systemBlue, L("On battery")),
+        "power.plugged":    ("powerplug.fill", .systemGreen, L("Plugged in")),
+        "power.below":      ("gauge.with.needle.fill", .systemYellow, L("Battery life below estimate")),
+        "power.usb":        ("cable.connector", .systemPink, L("Device powered on battery")),
+        "power.awake":      ("moon.zzz.fill", .systemIndigo, L("An agent keeps the Mac awake")),
         // Génériques (scripts)
-        "build.running":    ("hammer.fill", .systemTeal, "Compilation, traitement"),
-        "build.failed":     ("xmark.octagon.fill", .systemRed, "Échec"),
-        "build.succeeded":  ("checkmark.seal.fill", .systemGreen, "Réussi"),
+        "build.running":    ("hammer.fill", .systemTeal, L("Build, processing")),
+        "build.failed":     ("xmark.octagon.fill", .systemRed, L("Failed")),
+        "build.succeeded":  ("checkmark.seal.fill", .systemGreen, L("Succeeded")),
+        // Notifications of your apps, mirrored from Notification Center
+        "app.notification": ("bell.fill", .systemRed, L("Notification")),
     ]
 
     /// Couleurs nommées acceptées dans le JSON (`"color": "teal"`).

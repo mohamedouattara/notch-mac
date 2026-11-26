@@ -37,5 +37,7 @@
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Notch ramène au premier plan l'onglet du terminal d'une session Claude Code.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Notch reads the audio your Mac plays to draw the spectrum bars of the media player. Nothing is recorded or sent.</string>
 </dict>
 </plist>

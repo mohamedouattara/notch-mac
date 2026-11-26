@@ -2,6 +2,15 @@
 
 All notable changes to Notch are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- Web access in the chat (Claude Code `WebSearch`/`WebFetch`, Codex `--search`), off by default, with a "searching the web" indicator and sources requested.
+- History button in the chat header, explicit Keep/Kept label, and a notice telling where a kept conversation can be found.
+
+### Changed
+- Chat header on two rows so every control stays readable.
+
 ## [0.2.0] - 2026-11-26
 
 ### Added

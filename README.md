@@ -174,7 +174,18 @@ From a script or a keyboard shortcut tool: `notch ai summarize | rephrase | tran
 Press **⌃⌥Space** (or the purple button in the AI bar) and type: Notch keeps the focus without activating itself, like Spotlight. A clipboard button attaches the copied text to your question.
 
 - **Ephemeral by default:** when you close the chat, nothing is kept, including the agent's own session file.
-- **Keep** (bookmark button) saves the conversation; reopen it from **Menu > Saved conversations** and the agent resumes with its full context.
+- **Keep** (bookmark button, *Garder*) saves the conversation. Reopen it from the **History** button (*Historique*) in the chat header or from **Menu > Saved conversations**: the agent resumes with its full context.
+- **Web** (globe button) lets the agent search the web and read pages, and asks it to cite its sources. It is off by default because answers take longer (about 10 to 15 s instead of 3 to 5 s); while the agent searches, the island shows *Recherche sur le web…*. Turning it on or off during a conversation restarts the agent session with the same context. With the web on, the task level is at least *Standard*.
+
+Where saved conversations are stored:
+
+| What | Location |
+|---|---|
+| Messages shown in Notch, title, date, agent, model | `~/Library/Application Support/Notch/conversations.json` (50 most recent) |
+| Claude Code session (full context, used to resume) | `~/.claude/projects/-Users-<you>-Library-Application-Support-Notch-workspace/<session-id>.jsonl` |
+| Codex session | `~/.codex/sessions/…/<session-id>…` |
+
+Removing a conversation from the history (or clearing the history from the menu) also deletes the agent's session file.
 - With Claude Code, one session stays open during the conversation, so follow-up messages do not pay the start-up time again. It is closed after 5 minutes without a message.
 
 From a script: `notch ask "your question"`.

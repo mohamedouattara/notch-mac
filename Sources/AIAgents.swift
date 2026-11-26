@@ -149,11 +149,14 @@ final class CLIRunner {
     }
 
     /// Conversation avec Codex : un appel par message, en reprenant la session (`codex exec resume`).
-    func runCodexChat(text: String, model: String, resume: String?, onThread: @escaping (String) -> Void,
+    func runCodexChat(text: String, model: String, resume: String?, web: Bool = false, onThread: @escaping (String) -> Void,
                       onText: @escaping (String) -> Void, onFinish: @escaping (String?) -> Void) {
+        codexWeb = web
         run(agent: .codex, model: model, instructions: "", input: text, codexResume: resume, onThread: onThread,
             onText: onText, onFinish: onFinish)
     }
+    /// Recherche web en direct pour Codex (`--search`), seulement si la conversation l'autorise.
+    private var codexWeb = false
 
     func run(agent: AIAgent, model: String, instructions: String, input: String, codexResume: String? = nil,
              onThread: ((String) -> Void)? = nil,
@@ -178,6 +181,7 @@ final class CLIRunner {
             if let codexResume { args += ["resume", codexResume] }
             args += ["--json", "--skip-git-repo-check", "-c", "notify=[]", "-c", "model_reasoning_effort=\"low\""]
             if !chat { args += ["--ephemeral"] }
+            if codexWeb { args += ["--search"] }
             if codexResume == nil { args += ["-s", "read-only", "-C", Self.workspace.path] }
             args += CodexConfig.lightweightOverrides()
             if !model.isEmpty { args += ["-m", model] }

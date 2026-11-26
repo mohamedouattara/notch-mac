@@ -31,6 +31,16 @@ struct ChatView: View {
                     if let id = chat.messages.last?.id { proxy.scrollTo(id, anchor: .bottom) }
                 }
             }
+            if let activity = chat.activity {
+                Label(activity, systemImage: "globe")
+                    .font(.system(size: 11)).foregroundStyle(Color(nsColor: .systemBlue))
+                    .symbolEffect(.pulse, options: .repeating, isActive: !Motion.reduced)
+            }
+            if let notice = chat.notice {
+                Label(notice, systemImage: "info.circle")
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
+                    .transition(.opacity)
+            }
             if case .failed(let message) = chat.state {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 11)).foregroundStyle(Color(nsColor: .systemRed)).lineLimit(2)
@@ -43,34 +53,49 @@ struct ChatView: View {
         .onExitCommand { chat.close() }
     }
 
+    /// En-tête sur deux lignes : modèle utilisé et fermeture, puis les commandes de la conversation.
     private var header: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "bubble.left.and.text.bubble.right.fill").foregroundStyle(Color(nsColor: .systemPurple))
-            Text(chat.label).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
-            Spacer()
-            if chat.auto {
-                // Niveau d'exigence : évalué à chaque message, ou imposé ici.
-                Menu {
-                    Button { chat.forcedTier = nil } label: { Label("Automatique", systemImage: chat.forcedTier == nil ? "checkmark" : "") }
-                    Divider()
-                    ForEach(TaskTier.allCases) { t in
-                        Button { chat.forcedTier = t } label: {
-                            Label("\(t.title) (\(t.allowedModels.map(TaskRouter.modelTitle).joined(separator: " ou ")))",
-                                  systemImage: chat.forcedTier == t ? "checkmark" : "")
-                        }
-                    }
-                } label: {
-                    Text(chat.forcedTier?.title ?? chat.tier?.title ?? "Niveau").font(.system(size: 11, weight: .semibold))
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Niveau d'exigence : il fixe les modèles autorisés")
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "bubble.left.and.text.bubble.right.fill").foregroundStyle(Color(nsColor: .systemPurple))
+                Text(chat.label).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                iconButton("xmark", "Fermer (Échap)") { chat.close() }
             }
-            iconButton(chat.kept ? "bookmark.fill" : "bookmark", chat.kept ? "Conversation gardée" : "Garder cette conversation",
-                       tint: chat.kept ? Color(nsColor: .systemYellow) : nil) { chat.toggleKeep() }
-            iconButton("doc.on.doc", "Copier la dernière réponse") { chat.copyLast() }
-            iconButton("xmark", "Fermer (Échap)") { chat.close() }
+            HStack(spacing: 6) {
+                if chat.auto { tierMenu }
+                labelButton(chat.webAccess ? "globe.americas.fill" : "globe", "Web",
+                            help: chat.webAccess ? "Web activé : l'agent peut chercher et lire des pages" : "Donner accès au web (réponses plus lentes)",
+                            tint: chat.webAccess ? Color(nsColor: .systemBlue) : nil) { chat.toggleWeb() }
+                labelButton(chat.kept ? "bookmark.fill" : "bookmark", chat.kept ? "Gardée" : "Garder",
+                            help: chat.kept ? "Conversation gardée dans l'historique (cliquer pour la retirer)" : "Garder cette conversation dans l'historique",
+                            tint: chat.kept ? Color(nsColor: .systemYellow) : nil) { chat.toggleKeep() }
+                historyMenu
+                Spacer(minLength: 0)
+                labelButton("doc.on.doc", "Copier", help: "Copier la dernière réponse") { chat.copyLast() }
+            }
         }
+    }
+
+    /// Niveau d'exigence : évalué à chaque message, ou imposé ici.
+    private var tierMenu: some View {
+        Menu {
+            Button { chat.forcedTier = nil } label: { Label("Automatique", systemImage: chat.forcedTier == nil ? "checkmark" : "") }
+            Divider()
+            ForEach(TaskTier.allCases) { t in
+                Button { chat.forcedTier = t } label: {
+                    Label("\(t.title) (\(t.allowedModels.map(TaskRouter.modelTitle).joined(separator: " ou ")))",
+                          systemImage: chat.forcedTier == t ? "checkmark" : "")
+                }
+            }
+        } label: {
+            Label(chat.forcedTier?.title ?? chat.tier?.title ?? "Niveau", systemImage: "dial.medium")
+                .font(.system(size: 11, weight: .semibold))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Niveau d'exigence : il fixe les modèles autorisés")
     }
 
     private var inputBar: some View {
@@ -95,6 +120,41 @@ struct ChatView: View {
             .disabled(draft.isEmpty || chat.state == .waiting)
             .accessibilityLabel("Envoyer")
         }
+    }
+
+    /// Historique : conversations gardées (reprise avec leur contexte) et dossier où elles sont enregistrées.
+    private var historyMenu: some View {
+        Menu {
+            if chat.saved.isEmpty {
+                Text("Aucune conversation gardée")
+            } else {
+                ForEach(chat.saved.prefix(15)) { c in
+                    Button(c.title) { chat.resume(c) }
+                }
+            }
+            Divider()
+            Button("Afficher le dossier dans le Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([ChatSession.storeFolder.appendingPathComponent("conversations.json")])
+            }
+        } label: {
+            Label("Historique", systemImage: "clock.arrow.circlepath").font(.system(size: 11, weight: .semibold))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Conversations gardées")
+    }
+
+    private func labelButton(_ symbol: String, _ title: String, help: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).font(.system(size: 11, weight: .semibold))
+                .lineLimit(1).fixedSize()
+                .foregroundStyle(tint ?? .white.opacity(0.75))
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(Capsule().fill(.white.opacity(0.08)))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
     }
 
     private func send() {

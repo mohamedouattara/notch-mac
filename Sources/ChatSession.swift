@@ -41,7 +41,16 @@ final class ChatSession: ObservableObject {
     @Published private(set) var tier: TaskTier?
     /// Niveau imposé depuis l'en-tête (nil = évaluation automatique).
     @Published var forcedTier: TaskTier?
+    /// Accès au web (recherche, lecture de pages) : désactivé par défaut pour garder des réponses rapides.
+    @Published var webAccess = UserDefaults.standard.bool(forKey: "chatWebAccess") {
+        didSet { UserDefaults.standard.set(webAccess, forKey: "chatWebAccess") }
+    }
+    /// Ce que l'agent fait pendant l'attente (« Recherche sur le web… »).
+    @Published private(set) var activity: String?
+    /// Message passager (« Conversation gardée… »).
+    @Published private(set) var notice: String?
     private var runningModel: String?
+    private var runningWeb: Bool?
 
     private var conversationID = UUID()
     private var agent: AIAgent = .claudeCode
@@ -116,7 +125,30 @@ final class ChatSession: ObservableObject {
 
     func toggleKeep() {
         kept.toggle()
-        if kept { persist() } else { saved.removeAll { $0.id == conversationID }; writeSaved() }
+        if kept {
+            persist()
+            show("Conversation gardée. Retrouvez-la avec le bouton Historique, ou dans le menu Notch > Conversations gardées.")
+        } else {
+            saved.removeAll { $0.id == conversationID }
+            writeSaved()
+            show("Conversation retirée de l'historique : elle sera effacée à la fermeture.")
+        }
+    }
+
+    /// Active ou coupe le web. Session en cours relancée au prochain message, contexte conservé (--resume).
+    func toggleWeb() {
+        webAccess.toggle()
+        show(webAccess ? "Web activé : l'agent peut chercher et lire des pages (réponses plus lentes, ≈ 10 à 15 s)."
+                       : "Web désactivé.")
+    }
+
+    private func show(_ text: String) {
+        notice = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in if self?.notice == text { self?.notice = nil } }
+    }
+
+    static var storeFolder: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Notch")
     }
 
     func deleteSaved(_ id: UUID) {
@@ -149,7 +181,9 @@ final class ChatSession: ObservableObject {
         firstTextAt = nil
         if auto {
             // Niveau de la tâche (jamais redescendu dans la conversation), puis le plus rapide des modèles adaptés.
-            let d = TaskRouter.decide(action: nil, text: text, minimum: tier, forced: forcedTier)
+            // Avec le web, chercher et synthétiser des sources demande au moins le niveau standard.
+            let minimum = webAccess ? max(tier ?? .standard, .standard) : tier
+            let d = TaskRouter.decide(action: nil, text: text, minimum: minimum, forced: forcedTier)
             tier = d.tier
             model = d.model
             agent = .claudeCode
@@ -158,11 +192,17 @@ final class ChatSession: ObservableObject {
         if agent == .codex { sendCodex(text) } else { sendClaude(text) }
     }
 
-    private static let systemPrompt = "Tu es un assistant de conversation intégré à l'encoche du Mac. Réponds en français, de façon brève et directement utilisable, sans utiliser d'outil."
+    private static let basePrompt = "Tu es un assistant de conversation intégré à l'encoche du Mac. Réponds en français, de façon brève et directement utilisable."
+    /// Consigne selon l'accès au web : sans web, aucun outil ; avec le web, recherche autorisée et sources citées.
+    private var systemPrompt: String {
+        Self.basePrompt + (webAccess
+            ? " Quand la question porte sur des faits récents ou vérifiables, cherche sur le web, puis cite tes sources (adresses)."
+            : " N'utilise aucun outil.")
+    }
 
     private func sendClaude(_ text: String) {
         // Modèle changé (niveau relevé) : la session repart avec le nouveau modèle, contexte conservé (--resume).
-        if let running = runningModel, running != model, process?.isRunning == true { stopProcess(immediately: true) }
+        if process?.isRunning == true, runningModel != model || runningWeb != webAccess { stopProcess(immediately: true) }
         if process == nil || process?.isRunning != true { startClaude() }
         let line: [String: Any] = ["type": "user", "message": ["role": "user", "content": [["type": "text", "text": text]]]]
         guard let data = try? JSONSerialization.data(withJSONObject: line) else { return }
@@ -177,8 +217,14 @@ final class ChatSession: ObservableObject {
         p.currentDirectoryURL = CLIRunner.workspace
         p.environment = CLIRunner.environment
         var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
-                    "--verbose", "--settings", "{\"disableAllHooks\":true}", "--system-prompt", Self.systemPrompt,
-                    "--disallowedTools", "Bash Edit Write Read Glob Grep WebFetch WebSearch NotebookEdit Task Agent"]
+                    "--verbose", "--settings", "{\"disableAllHooks\":true}",
+                    "--system-prompt", systemPrompt]
+        if webAccess {
+            // ToolSearch : Claude Code s'en sert pour charger les outils web, différés par défaut.
+            args += ["--allowedTools", "WebSearch WebFetch ToolSearch", "--disallowedTools", "Bash Edit Write Read Glob Grep NotebookEdit Task Agent"]
+        } else {
+            args += ["--disallowedTools", "Bash Edit Write Read Glob Grep WebFetch WebSearch NotebookEdit Task Agent"]
+        }
         if !model.isEmpty { args += ["--model", model] }
         if let sessionID { args += ["--resume", sessionID] }   // reprise d'une conversation gardée
         p.arguments = args
@@ -204,6 +250,7 @@ final class ChatSession: ObservableObject {
         do { try p.run() } catch { return fail("Impossible de lancer Claude Code : \(error.localizedDescription)") }
         process = p
         runningModel = model
+        runningWeb = webAccess
         input = inp.fileHandleForWriting
     }
 
@@ -217,6 +264,14 @@ final class ChatSession: ObservableObject {
             case "system":
                 if let id = event["session_id"] as? String { sessionID = id }
             case "stream_event":
+                if let e = event["event"] as? [String: Any], e["type"] as? String == "content_block_start",
+                   let block = e["content_block"] as? [String: Any], block["type"] as? String == "tool_use" {
+                    switch block["name"] as? String {
+                    case "WebSearch": activity = "Recherche sur le web…"
+                    case "WebFetch": activity = "Lecture d'une page web…"
+                    default: break
+                    }
+                }
                 if let e = event["event"] as? [String: Any], e["type"] as? String == "content_block_delta",
                    let d = e["delta"] as? [String: Any], d["type"] as? String == "text_delta", let t = d["text"] as? String {
                     appendText(t)
@@ -232,7 +287,7 @@ final class ChatSession: ObservableObject {
     private func sendCodex(_ text: String) {
         let runner = CLIRunner()
         codexRunner = runner
-        runner.runCodexChat(text: Self.systemPrompt + "\n\n" + text, model: model, resume: sessionID,
+        runner.runCodexChat(text: systemPrompt + "\n\n" + text, model: model, resume: sessionID, web: webAccess,
                             onThread: { [weak self] id in DispatchQueue.main.async { self?.sessionID = id } },
                             onText: { [weak self] t in DispatchQueue.main.async { self?.appendText(t) } },
                             onFinish: { [weak self] error in DispatchQueue.main.async {
@@ -244,6 +299,7 @@ final class ChatSession: ObservableObject {
     // MARK: Affichage (regroupé à 10 fois par seconde au plus)
 
     private func appendText(_ t: String) {
+        activity = nil
         if firstTextAt == nil {
             firstTextAt = Date().timeIntervalSince(turnStart)
             LatencyBench.shared.record(agent: agent, model: model, seconds: firstTextAt!)
@@ -263,6 +319,7 @@ final class ChatSession: ObservableObject {
     }
 
     private func finishTurn() {
+        activity = nil
         flush?.cancel()
         flushPending()
         state = .idle
@@ -295,6 +352,7 @@ final class ChatSession: ObservableObject {
         }
         process = nil
         runningModel = nil
+        runningWeb = nil
     }
 
     // MARK: Historique

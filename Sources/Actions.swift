@@ -11,6 +11,7 @@ enum Actions {
         case "focus": focusTerminal(term: value("term"), tty: value("tty"), cwd: value("cwd"))
         case "dismiss": store.remove(value("id"))
         case "open-app": activate(value("bundle"))
+        case "chat": NotificationCenter.default.post(name: .notchOpenChat, object: nil)
         case "permission": ClaudeCodeAdapter.decide(session: value("session"), allow: value("decision") == "allow", store: store)
         default: break
         }
@@ -74,4 +75,9 @@ enum Actions {
         NSAppleScript(source: source)?.executeAndReturnError(&error)
         if let error { NSLog("Notch : AppleScript \(error)") }
     }
+}
+
+extension Notification.Name {
+    /// Ouvrir la conversation (lien `notch://chat`, par exemple depuis l'activité « Débat terminé »).
+    static let notchOpenChat = Notification.Name("NotchOpenChat")
 }

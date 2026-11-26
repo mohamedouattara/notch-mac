@@ -7,6 +7,8 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     let role: Role
     var text: String
     var date = Date()
+    /// Réponse obtenue par « Vérifié », « Débat » ou « Second avis » : accord, désaccords, étapes.
+    var debate: DebateResult? = nil
 }
 
 /// Conversation gardée (historique) : messages affichés et identifiant de session de l'agent pour la reprendre.
@@ -51,6 +53,13 @@ final class ChatSession: ObservableObject {
     @Published private(set) var notice: String?
     private var runningModel: String?
     private var runningWeb: Bool?
+    /// Profondeur des prochaines réponses : Rapide (un agent), Vérifié (relu par l'autre), Débat.
+    @Published var depth: AnswerDepth = .quick
+    /// Pour signaler un débat en cours ou terminé dans l'encoche (île fermée).
+    weak var store: ActivityStore?
+    private var engine: DebateEngine?
+    /// Réponse d'un débat à transmettre à l'agent au prochain message rapide (il n'y a pas assisté).
+    private var pendingContext: String?
 
     private var conversationID = UUID()
     private var agent: AIAgent = .claudeCode
@@ -114,6 +123,8 @@ final class ChatSession: ObservableObject {
 
     /// Ferme la conversation. Non gardée : rien n'est conservé (trace de l'agent comprise).
     func close() {
+        cancelDebate()
+        pendingContext = nil
         stopProcess()
         codexRunner?.cancel()
         if kept { persist() } else if let id = sessionID { Self.deleteAgentTrace(sessionID: id, agent: agent) }
@@ -179,6 +190,14 @@ final class ChatSession: ObservableObject {
         state = .waiting
         turnStart = Date()
         firstTextAt = nil
+        if depth != .quick { return runDebate(question: text) }
+        if let context = pendingContext {
+            text = "Contexte : la réponse précédente, obtenue en confrontant deux agents, était :\n" + context + "\n\n" + text
+            pendingContext = nil
+        }
+        if auto, depth == .quick, forcedTier == nil, TaskRouter.classify(action: nil, text: text).0 == .demanding {
+            show("Question exigeante : le mode Débat (⌘3) confronte Claude et Codex pour une réponse plus sûre.")
+        }
         if auto {
             // Niveau de la tâche (jamais redescendu dans la conversation), puis le plus rapide des modèles adaptés.
             // Avec le web, chercher et synthétiser des sources demande au moins le niveau standard.
@@ -294,6 +313,84 @@ final class ChatSession: ObservableObject {
                                 guard let self, self.state == .waiting else { return }
                                 if let error { self.fail(error) } else { self.finishTurn() }
                             } })
+    }
+
+    // MARK: Vérifié, Débat, Second avis
+
+    /// Question posée en mode Vérifié ou Débat (appels ponctuels ; les derniers échanges servent de contexte).
+    private func runDebate(question: String) {
+        let history = messages.dropLast(2).suffix(4).map { ($0.role == .user ? "Utilisateur : " : "Assistant : ") + $0.text }
+        let full = history.isEmpty ? question : "Échanges précédents :\n" + history.joined(separator: "\n") + "\n\nQuestion : " + question
+        label = depth == .debate ? "Débat · Claude et Codex" : "Vérifié · Claude, relu par Codex"
+        startEngine(depth, question: full)
+    }
+
+    /// Second avis sur la dernière réponse : l'autre agent la relit et la corrige si besoin.
+    func secondOpinion() {
+        guard state != .waiting, let last = messages.lastIndex(where: { $0.role == .assistant }),
+              let question = messages[..<last].last(where: { $0.role == .user })?.text else { return }
+        let answer = messages[last].text
+        messages.append(ChatMessage(role: .assistant, text: ""))
+        state = .waiting
+        let reviewer: AIAgent = agent == .codex ? .claudeCode : .codex
+        activity = "\(reviewer.title) relit la réponse…"
+        let engine = DebateEngine()
+        self.engine = engine
+        publishProgress("Second avis : \(reviewer.title) relit…")
+        engine.review(question: question, answer: answer, reviewer: reviewer, web: webAccess) { [weak self] result, error in
+            self?.debateFinished(result, error)
+        }
+    }
+
+    private func startEngine(_ depth: AnswerDepth, question: String) {
+        let engine = DebateEngine()
+        self.engine = engine
+        engine.onPhase = { [weak self] phase in
+            self?.activity = phase
+            self?.publishProgress(phase)
+        }
+        engine.run(depth, question: question, web: webAccess) { [weak self] result, error in
+            self?.debateFinished(result, error)
+        }
+    }
+
+    private func debateFinished(_ result: DebateResult?, _ error: String?) {
+        engine = nil
+        activity = nil
+        guard let result else {
+            store?.remove("notch-debate")
+            return fail(error ?? "Le débat n'a pas abouti.")
+        }
+        if messages.last?.role == .assistant, messages.last?.text.isEmpty == true { messages.removeLast() }
+        messages.append(ChatMessage(role: .assistant, text: result.answer, debate: result))
+        pendingContext = result.finalAnswer.map { "RÉPONSE : " + $0 } ?? String(result.answer.prefix(1500))
+        state = .idle
+        if kept { persist() }
+        var input = ActivityInput(title: result.agreement ? "Accord entre Claude et Codex" : "Désaccord entre Claude et Codex")
+        input.source = "claude-code"
+        input.kind = result.agreement ? "agent.done" : "power.below"
+        input.icon = result.agreement ? "checkmark.seal.fill" : "exclamationmark.bubble.fill"
+        input.status = .done
+        input.subtitle = String(format: "%@ · %.0f s · %d appels", result.finalAnswer ?? "réponse prête", result.seconds, result.calls)
+        input.peek = !open
+        input.ttl = 600
+        input.actions = [ActivityAction(label: "Voir", url: "notch://chat")]
+        store?.upsert(id: "notch-debate", input)
+    }
+
+    /// Avancement visible dans l'encoche même île fermée.
+    private func publishProgress(_ phase: String) {
+        var input = ActivityInput(title: "Débat en cours")
+        input.source = "claude-code"
+        input.kind = "agent.working"
+        input.status = .working
+        input.subtitle = phase
+        store?.upsert(id: "notch-debate", input)
+    }
+
+    func cancelDebate() {
+        engine?.cancel()
+        engine = nil
     }
 
     // MARK: Affichage (regroupé à 10 fois par seconde au plus)

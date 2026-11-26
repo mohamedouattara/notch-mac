@@ -151,14 +151,12 @@ final class CLIRunner {
     /// Conversation avec Codex : un appel par message, en reprenant la session (`codex exec resume`).
     func runCodexChat(text: String, model: String, resume: String?, web: Bool = false, onThread: @escaping (String) -> Void,
                       onText: @escaping (String) -> Void, onFinish: @escaping (String?) -> Void) {
-        codexWeb = web
-        run(agent: .codex, model: model, instructions: "", input: text, codexResume: resume, onThread: onThread,
+        run(agent: .codex, model: model, instructions: "", input: text, web: web, codexResume: resume, onThread: onThread,
             onText: onText, onFinish: onFinish)
     }
-    /// Recherche web en direct pour Codex (`--search`), seulement si la conversation l'autorise.
-    private var codexWeb = false
 
-    func run(agent: AIAgent, model: String, instructions: String, input: String, codexResume: String? = nil,
+    /// `web` : recherche web autorisée (Codex `--search`, Claude Code WebSearch/WebFetch).
+    func run(agent: AIAgent, model: String, instructions: String, input: String, web: Bool = false, codexResume: String? = nil,
              onThread: ((String) -> Void)? = nil,
              onText: @escaping (String) -> Void, onFinish: @escaping (String?) -> Void) {
         let name = agent == .codex ? "codex" : "claude"
@@ -181,7 +179,7 @@ final class CLIRunner {
             if let codexResume { args += ["resume", codexResume] }
             args += ["--json", "--skip-git-repo-check", "-c", "notify=[]", "-c", "model_reasoning_effort=\"low\""]
             if !chat { args += ["--ephemeral"] }
-            if codexWeb { args += ["--search"] }
+            if web { args += ["--search"] }
             if codexResume == nil { args += ["-s", "read-only", "-C", Self.workspace.path] }
             args += CodexConfig.lightweightOverrides()
             if !model.isEmpty { args += ["-m", model] }
@@ -192,8 +190,9 @@ final class CLIRunner {
             // Mode non interactif, sans hooks (pas d'activité parasite dans l'encoche), sans outils, sans session gardée.
             var args = ["-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
                         "--no-session-persistence", "--settings", "{\"disableAllHooks\":true}",
-                        "--system-prompt", instructions,
-                        "--disallowedTools", "Bash Edit Write Read Glob Grep WebFetch WebSearch NotebookEdit Task Agent"]
+                        "--system-prompt", instructions]
+            args += web ? ["--allowedTools", "WebSearch WebFetch ToolSearch", "--disallowedTools", "Bash Edit Write Read Glob Grep NotebookEdit Task Agent"]
+                        : ["--disallowedTools", "Bash Edit Write Read Glob Grep WebFetch WebSearch NotebookEdit Task Agent"]
             if !model.isEmpty { args += ["--model", model] }
             p.arguments = args
             stdinText = input

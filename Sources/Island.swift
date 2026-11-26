@@ -176,6 +176,10 @@ final class IslandController {
                 self.refresh()
             }
         }.store(in: &cancellables)
+        chat.store = store
+        NotificationCenter.default.addObserver(forName: .notchOpenChat, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.openChat() }
+        }
         chat.$open.sink { [weak self] open in
             DispatchQueue.main.async { self?.chatChanged(open) }
         }.store(in: &cancellables)

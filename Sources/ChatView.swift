@@ -23,6 +23,15 @@ struct ChatView: View {
                         ForEach(chat.messages) { message in
                             Bubble(message: message, typing: chat.state == .waiting && message.id == chat.messages.last?.id)
                                 .id(message.id)
+                            if message.role == .assistant, message.id == chat.messages.last?.id, chat.state != .waiting,
+                               !message.text.isEmpty, message.debate == nil {
+                                Button { chat.secondOpinion() } label: {
+                                    Label("Second avis", systemImage: "person.2.badge.gearshape")
+                                        .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+                                }
+                                .buttonStyle(.plain)
+                                .help("Faire relire cette réponse par l'autre agent")
+                            }
                         }
                     }
                     .padding(.vertical, 4)
@@ -32,9 +41,14 @@ struct ChatView: View {
                 }
             }
             if let activity = chat.activity {
-                Label(activity, systemImage: "globe")
-                    .font(.system(size: 11)).foregroundStyle(Color(nsColor: .systemBlue))
-                    .symbolEffect(.pulse, options: .repeating, isActive: !Motion.reduced)
+                HStack(spacing: 6) {
+                    if chat.depth != .quick || activity.contains("relit") {
+                        AgentPair(active: chat.state == .waiting)
+                    } else {
+                        Image(systemName: "globe").foregroundStyle(Color(nsColor: .systemBlue))
+                    }
+                    Text(activity).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
+                }
             }
             if let notice = chat.notice {
                 Label(notice, systemImage: "info.circle")
@@ -98,7 +112,29 @@ struct ChatView: View {
         .help("Niveau d'exigence : il fixe les modèles autorisés")
     }
 
+    /// Profondeur : Rapide, Vérifié, Débat (⌘1, ⌘2, ⌘3), comme un sélecteur segmenté iOS.
+    private var depthPicker: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(AnswerDepth.allCases.enumerated()), id: \.element) { index, d in
+                Button { chat.depth = d } label: {
+                    Text(d.title).font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .foregroundStyle(chat.depth == d ? .black : .white.opacity(0.75))
+                        .background(Capsule().fill(chat.depth == d ? Color.white.opacity(0.9) : .clear))
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+                .help("\(d.detail) (⌘\(index + 1))")
+            }
+        }
+        .padding(2)
+        .background(Capsule().fill(.white.opacity(0.1)))
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: chat.depth)
+    }
+
     private var inputBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+        depthPicker
         HStack(spacing: 8) {
             iconButton("doc.on.clipboard", attach ? "Le presse-papiers sera joint" : "Joindre le presse-papiers",
                        tint: attach ? Color(nsColor: .controlAccentColor) : nil) { attach.toggle() }
@@ -119,6 +155,7 @@ struct ChatView: View {
             .buttonStyle(.plain)
             .disabled(draft.isEmpty || chat.state == .waiting)
             .accessibilityLabel("Envoyer")
+        }
         }
     }
 
@@ -191,9 +228,13 @@ struct Bubble: View {
                     Image(systemName: "ellipsis").symbolEffect(.variableColor.iterative, options: .repeating, isActive: !Motion.reduced)
                         .foregroundStyle(.white.opacity(0.7)).padding(.vertical, 3)
                 } else {
-                    Text((try? AttributedString(markdown: message.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-                         ?? AttributedString(message.text))
-                        .textSelection(.enabled)
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let debate = message.debate { DebateBadge(result: debate) }
+                        Text((try? AttributedString(markdown: message.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+                             ?? AttributedString(message.text))
+                            .textSelection(.enabled)
+                        if let debate = message.debate { DebateDetails(result: debate) }
+                    }
                 }
             }
             .font(.system(size: 12.5))
@@ -235,4 +276,63 @@ final class GlobalHotKey {
 /// Panneau qui peut recevoir le clavier sans activer l'application (comme Spotlight).
 final class KeyablePanel: NSPanel {
     override var canBecomeKey: Bool { true }
+}
+
+/// Les deux agents côte à côte, animés pendant qu'ils travaillent.
+struct AgentPair: View {
+    let active: Bool
+    var body: some View {
+        HStack(spacing: -4) {
+            ForEach(["com.anthropic.claudefordesktop", "com.openai.codex"], id: \.self) { bundle in
+                if let icon = AppIcons.icon(bundle) {
+                    Image(nsImage: icon).resizable().frame(width: 16, height: 16)
+                        .phaseAnimator([false, true], trigger: active) { view, up in
+                            view.offset(y: active && !Motion.reduced && up ? -2 : 0)
+                        } animation: { _ in .easeInOut(duration: 0.5) }
+                }
+            }
+        }
+    }
+}
+
+/// Badge du résultat : accord (vert) ou désaccord (orange), durée et nombre d'appels.
+struct DebateBadge: View {
+    let result: DebateResult
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: result.agreement ? "checkmark.seal.fill" : "exclamationmark.bubble.fill")
+            Text(result.agreement ? "Accord" : "Désaccord")
+            Text(String(format: "· %.0f s · %d appel%@", result.seconds, result.calls, result.calls > 1 ? "s" : ""))
+                .foregroundStyle(.white.opacity(0.55))
+        }
+        .font(.system(size: 10.5, weight: .semibold))
+        .foregroundStyle(result.agreement ? Color(nsColor: .systemGreen) : Color(nsColor: .systemOrange))
+    }
+}
+
+/// Désaccords restants (toujours visibles) et « Voir le débat » (étapes dépliables).
+struct DebateDetails: View {
+    let result: DebateResult
+    @State private var expanded = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let d = result.disagreements, !d.isEmpty, !result.agreement {
+                Label(String(d.prefix(400)), systemImage: "arrow.triangle.branch")
+                    .font(.system(size: 11)).foregroundStyle(Color(nsColor: .systemOrange).opacity(0.9))
+            }
+            DisclosureGroup(isExpanded: $expanded) {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(result.steps) { step in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(step.agent) · \(step.phase)").font(.system(size: 10.5, weight: .bold)).foregroundStyle(.white.opacity(0.6))
+                            Text(step.text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8)).textSelection(.enabled)
+                        }
+                    }
+                }
+                .padding(.top, 4)
+            } label: {
+                Text("Voir le débat").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+            }
+        }
+    }
 }

@@ -17,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var island: IslandController?
     private var menu: AppMenu?
     private var hotKey: GlobalHotKey?
+    /// Débats en cours lancés par le bus (gardés en vie jusqu'à leur réponse).
+    private var retained: [DebateEngine] = []
+    private var engines: Set<ObjectIdentifier> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let island = IslandController(store: store)
@@ -32,6 +35,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let bus = ActivityBus { [weak self] request, respond in
             guard let self else { return respond(.init(status: 500, json: ["error": "unavailable"])) }
             // Demande d'autorisation de Claude Code : réponse différée (votre clic, ou le délai écoulé).
+            // Débat (ou réponse vérifiée) : réponse différée, une fois le résultat prêt. Sert à l'évaluation.
+            if request.method == "POST", request.path.hasPrefix("/debate") {
+                let query = URLComponents(string: "http://notch" + request.path)?.queryItems ?? []
+                let depth = AnswerDepth(rawValue: query.first { $0.name == "depth" }?.value ?? "") ?? .debate
+                let web = query.first { $0.name == "web" }?.value == "1"
+                let question = String(data: request.body, encoding: .utf8) ?? ""
+                let engine = DebateEngine()
+                self.engines.insert(ObjectIdentifier(engine))
+                self.retained.append(engine)
+                engine.run(depth, question: question, web: web) { result, error in
+                    self.retained.removeAll { $0 === engine }
+                    guard let result, let data = try? JSONEncoder().encode(result),
+                          let json = try? JSONSerialization.jsonObject(with: data) else {
+                        return respond(.init(status: 500, json: ["error": error ?? "échec"]))
+                    }
+                    respond(.init(status: 200, json: json))
+                }
+                return
+            }
             if request.method == "POST", request.path.hasPrefix("/hooks/claude-code/permission") {
                 let json = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any] ?? [:]
                 ClaudeCodeAdapter.handlePermission(json, headers: request.headers, store: self.store, respond: respond)

@@ -276,7 +276,7 @@ struct Bubble: View {
         } else {
             VStack(alignment: .leading, spacing: 7) {
                 if let debate = message.debate { DebateBadge(result: debate) }
-                MarkdownView(text: message.text)
+                MarkdownView(text: message.text, highlightCode: !typing)
                 if let debate = message.debate { DebateDetails(result: debate) }
             }
             .font(.system(size: 12.5))

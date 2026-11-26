@@ -388,8 +388,7 @@ struct AIResultView: View {
                     if case .failed(let message) = ai.state {
                         Text(message).foregroundStyle(Color(nsColor: .systemRed))
                     } else {
-                        Text((try? AttributedString(markdown: ai.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-                             ?? AttributedString(ai.text))
+                        MarkdownView(text: ai.text, highlightCode: ai.state != .running)
                             .foregroundStyle(.white.opacity(0.92))
                     }
                 }

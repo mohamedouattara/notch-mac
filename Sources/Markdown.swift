@@ -7,6 +7,7 @@ import AppKit
 struct MarkdownView: View {
     let text: String
     var size: CGFloat = 12.5
+    var highlightCode = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -50,7 +51,7 @@ struct MarkdownView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         case .code(let language, let code):
-            CodeBlock(language: language, code: code)
+            CodeBlock(language: language, code: code, highlight: highlightCode)
         case .table(let header, let rows):
             TableBlock(header: header, rows: rows, size: size)
         case .rule:
@@ -171,7 +172,19 @@ enum MarkdownBlock {
 struct CodeBlock: View {
     let language: String
     let code: String
+    let highlight: Bool
     @State private var copied = false
+    @State private var colored: AttributedString?
+
+    private struct HighlightRequest: Equatable {
+        let language: String
+        let code: String
+    }
+
+    private var highlightRequest: HighlightRequest? {
+        guard highlight, !language.isEmpty, code.utf8.count <= CodeHighlighting.maximumBytes else { return nil }
+        return HighlightRequest(language: language, code: code)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -194,13 +207,16 @@ struct CodeBlock: View {
             .padding(.horizontal, 9).padding(.vertical, 5)
             .background(.white.opacity(0.06))
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(code).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                Text(colored ?? AttributedString(code)).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                     .fixedSize(horizontal: true, vertical: false)
                     .padding(9)
             }
         }
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.black.opacity(0.4)))
         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .onChange(of: highlightRequest, initial: true) { _, request in
+            colored = request.map { CodeHighlighting.render($0.code, language: $0.language) }
+        }
     }
 }
 

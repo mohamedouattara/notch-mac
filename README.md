@@ -195,6 +195,7 @@ Press **⌃⌥Space** (or the purple button in the AI bar) and type: Notch keeps
 
 - **Model** lets you pick a Claude Code or Codex model and its reasoning effort for Quick chat. Changes apply to the next message in the same conversation. Notch reuses the current agent session when possible and sends the conversation transcript when switching between CLIs.
 - **Usage limits** switch Quick chat to the other installed CLI on demand. Verified, Debate and Second Opinion pause with a reason while either agent is unavailable. The **Model** menu lets you retry two-agent modes after access returns. There are no background quota checks.
+- **Code blocks** use syntax highlighting for common languages once the answer finishes. The copy button preserves the original text.
 
 - **Ephemeral by default:** when you close the chat, nothing is kept, including the agent's own session file.
 - **Keep** (bookmark button, *Garder*) saves the conversation, including attached clipboard text, locally. Reopen it from the **History** button or from **Menu > Saved conversations** to continue with its context.

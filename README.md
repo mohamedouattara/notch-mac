@@ -7,6 +7,10 @@ A "Dynamic Island" for the Mac notch, built to tell you **what needs your attent
 
 ![Notch: agent approvals, live activities, app notifications and power events in the notch](docs/media/notch-hero.gif)
 
+Several agents asking at once stack in the folded island with a counter; allow or deny each one without leaving your editor:
+
+![Notch with two Claude Code sessions asking for a permission, one allowed and one denied](docs/media/notch-agents.gif)
+
 **Everything AI in Notch runs through the Claude Code and Codex CLIs installed on your Mac, with your Claude and ChatGPT subscriptions. No API key, no credits.**
 
 ### What's new in 0.3
@@ -19,6 +23,7 @@ A "Dynamic Island" for the Mac notch, built to tell you **what needs your attent
 | Modern chat | Markdown (headings, lists, tables, code blocks with copy), model and duration under each answer, copy, regenerate, second opinion, stop |
 | Models you can see | Verified, Debate and Second opinion use at least Claude Sonnet (high) and Codex GPT-6.2-Sol (high); Opus and xhigh for demanding questions; every step shows its model |
 | English and French | Interface in both languages (menu > Language); agents answer in the language of your question |
+| Volume HUD | Speaker icon and level ring in the folded island when the volume changes (event-driven, devices with a software volume; off with `defaults write com.mohamedouattara.Notch volumeHUD -bool false`, then restart Notch) |
 | Lock screen | While the Mac is locked, Notch sleeps and relays important events as macOS notifications |
 
 ## Contents

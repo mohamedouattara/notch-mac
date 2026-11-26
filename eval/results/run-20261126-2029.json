@@ -1,0 +1,631 @@
+{
+ "suite": "hard",
+ "seed": 42,
+ "per_family": 5,
+ "records": [
+  {
+   "family": "Billing & rounding",
+   "question": "An order has 57 items priced at 367 cents each, with a 7% discount. The invoice applies the discount to the whole item line, rounds that line to whole cents, then adds 21% tax on the rounded line, rounded separately, and 680 cents of untaxed shipping. Later 3 items are returned. The refund system rounds the discounted unit price first, multiplies it by the returned quantity, and refunds 21% tax on that refund subtotal, rounded separately. Shipping is retained. All rounding is half up. What is the net amount paid in cents?",
+   "expected": "22983",
+   "kind": "integer",
+   "debate": {
+    "agreement": true,
+    "answer": "**Invoice**\n- Item line: 57 × 367 = 20,919\n- After 7% discount: 20,919 × 0.93 = 19,454.67, which rounds to 19,455\n- Tax at 21%: 19,455 × 0.21 = 4,085.55, which rounds to 4,086\n- Shipping: 680\n- Total paid: 19,455 + 4,086 + 680 = 24,221\n\n**Refund of 3 items**\n- Discounted unit price: 367 × 0.93 = 341.31, which rounds to 341\n- Refund subtotal: 341 × 3 = 1,023\n- Tax at 21%: 1,023 × 0.21 = 214.83, which rounds to 215\n- Total refund: 1,023 + 215 = 1,238 (shipping is retained)\n\n**Net amount paid:** 24,221 − 1,238 = 22,983 cents\n\nANSWER: 22983",
+    "calls": 2,
+    "finalAnswer": "22983",
+    "models": [
+     "Claude Sonnet · high",
+     "Codex GPT-6.2-Sol · high"
+    ],
+    "seconds": 10.267131924629211,
+    "steps": [
+     {
+      "agent": "Claude",
+      "id": "7BCAA4E8-49E7-4D84-B0CA-80F8E1D0A516",
+      "model": "Claude Sonnet · high",
+      "phase": "Answer",
+      "text": "**Invoice**\n- Item line: 57 × 367 = 20,919\n- After 7% discount: 20,919 × 0.93 = 19,454.67, which rounds to 19,455\n- Tax at 21%: 19,455 × 0.21 = 4,085.55, which rounds to 4,086\n- Shipping: 680\n- Total paid: 19,455 + 4,086 + 680 = 24,221\n\n**Refund of 3 items**\n- Discounted unit price: 367 × 0.93 = 341.31, which rounds to 341\n- Refund subtotal: 341 × 3 = 1,023\n- Tax at 21%: 1,023 × 0.21 = 214.83, which rounds to 215\n- Total refund: 1,023 + 215 = 1,238 (shipping is retained)\n\n**Net amount paid:** 24,221 − 1,238 = 22,983 cents\n\nANSWER: 22983"
+     },
+     {
+      "agent": "Codex",
+      "id": "F3CB158F-609A-4285-AE77-90F9802733EA",
+      "model": "Codex GPT-6.2-Sol · high",
+      "phase": "Answer",
+      "text": "The discounted line rounds to 19,455 cents. Adding 4,086 cents in tax and 680 cents in shipping gives 24,221 cents.\n\nThe discounted unit price rounds to 341 cents. The refund is 3 × 341 + 215 in tax = 1,238 cents. The net paid is 24,221 − 1,238 = 22,983 cents.\n\nANSWER: 22983"
+     }
+    ]
+   },
+   "verified": {
+    "agreement": true,
+    "answer": "The answer is correct. The discounted invoice line rounds to 19,455 cents and its tax rounds to 4,086 cents. With 680 cents of shipping, the invoice totals 24,221 cents.\n\nThe discounted unit price rounds to 341 cents. The refund for three items is 1,023 cents plus 215 cents in rounded tax, for a total refund of 1,238 cents. Shipping is retained, so the net payment is 24,221 − 1,238 = 22,983 cents.\n\nANSWER: 22983",
+    "calls": 2,
+    "finalAnswer": "22983",
+    "models": [
+     "Claude Sonnet · high",
+     "Codex GPT-6.2-Sol · high"
+    ],
+    "seconds": 16.170794010162354,
+    "steps": [
+     {
+      "agent": "Claude",
+      "id": "C762FD86-BE77-4143-8F05-EA3CD562696A",
+      "model": "Claude Sonnet · high",
+      "phase": "Answer",
+      "text": "**Facture initiale**\n- Ligne brute : 57 × 367 = 20 919\n- Après remise de 7 % : 20 919 × 0,93 = 19 454,67, arrondi à **19 455**\n- TVA de 21 % : 19 455 × 0,21 = 4 085,55, arrondie à **4 086**\n- Livraison : **680**\n- Total payé : 19 455 + 4 086 + 680 = **24 221**\n\n**Remboursement de 3 articles**\n- Prix unitaire remisé : 367 × 0,93 = 341,31, arrondi à 341\n- Sous-total remboursé : 341 × 3 = 1 023\n- TVA remboursée : 1 023 × 0,21 = 214,83, arrondie à 215\n- Total remboursé : 1 023 + 215 = **1 238**. La livraison est conservée.\n\n**Montant net payé** : 24 221 − 1 238 = 22 983 centimes\n\nANSWER: 22983"
+     },
+     {
+      "agent": "Codex",
+      "id": "0C30186D-D59E-4F09-B9E5-8C8FB2067139",
+      "model": "Codex GPT-6.2-Sol · high",
+      "phase": "Review",
+      "text": "The answer is correct. The discounted invoice line rounds to 19,455 cents and its tax rounds to 4,086 cents. With 680 cents of shipping, the invoice totals 24,221 cents.\n\nThe discounted unit price rounds to 341 cents. The refund for three items is 1,023 cents plus 215 cents in rounded tax, for a total refund of 1,238 cents. Shipping is retained, so the net payment is 24,221 − 1,238 = 22,983 cents.\n\nANSWER: 22983"
+     }
+    ]
+   },
+   "answers": {
+    "Claude alone": "22983",
+    "Codex alone": "22983",
+    "Verified": "22983",
+    "Debate": "22983"
+   },
+   "correct": {
+    "Claude alone": true,
+    "Codex alone": true,
+    "Verified": true,
+    "Debate": true
+   }
+  },
+  {
+   "family": "Billing & rounding",
+   "question": "An order has 31 items priced at 424 cents each, with a 17% discount. The invoice applies the discount to the whole item line, rounds that line to whole cents, then adds 8% tax on the rounded line, rounded separately, and 957 cents of untaxed shipping. Later 2 items are returned. The refund system rounds the discounted unit price first, multiplies it by the returned quantity, and refunds 8% tax on that refund subtotal, rounded separately. Shipping is retained. All rounding is half up. What is the net amount paid in cents?",
+   "expected": "11980",
+   "kind": "integer",
+   "debate": {
+    "agreement": true,
+    "answer": "**Invoice**\n- Item line: 31 × 424 = 13,144. After the 17% discount: 13,144 × 0.83 = 10,909.52, which rounds to 10,910.\n- Tax: 10,910 × 0.08 = 872.8, which rounds to 873.\n- Shipping: 957.\n- Total paid: 10,910 + 873 + 957 = 12,740.\n\n**Refund (2 items)**\n- Discounted unit price: 424 × 0.83 = 351.92, which rounds to 352.\n- Refund subtotal: 352 × 2 = 704.\n- Tax: 704 × 0.08 = 56.32, which rounds to 56.\n- Total refunded: 704 + 56 = 760. Shipping is retained, so it is not refunded.\n\n**Net amount paid:** 12,740 − 760 = 11,980 cents.\n\nANSWER: 11980",
+    "calls": 2,
+    "finalAnswer": "11980",
+    "models": [
+     "Claude Sonnet · high",
+     "Codex GPT-6.2-Sol · high"
+    ],
+    "seconds": 11.097055077552795,
+    "steps": [
+     {
+      "agent": "Claude",
+      "id": "4366C8BF-C9AA-40D7-9D4F-980B56EFB04D",
+      "model": "Claude Sonnet · high",
+      "phase": "Answer",
+      "text": "**Invoice**\n- Item line: 31 × 424 = 13,144. After the 17% discount: 13,144 × 0.83 = 10,909.52, which rounds to 10,910.\n- Tax: 10,910 × 0.08 = 872.8, which rounds to 873.\n- Shipping: 957.\n- Total paid: 10,910 + 873 + 957 = 12,740.\n\n**Refund (2 items)**\n- Discounted unit price: 424 × 0.83 = 351.92, which rounds to 352.\n- Refund subtotal: 352 × 2 = 704.\n- Tax: 704 × 0.08 = 56.32, which rounds to 56.\n- Total refunded: 704 + 56 = 760. Shipping is retained, so it is not refunded.\n\n**Net amount paid:** 12,740 − 760 = 11,980 cents.\n\nANSWER: 11980"
+     },
+     {
+      "agent": "Codex",
+      "id": "84BDEEC7-D2BA-48DC-BD0F-4629344114CD",
+      "model": "Codex GPT-6.2-Sol · high",
+      "phase": "Answer",
+      "text": "The discounted line rounds to 10,910 cents. Adding 873 cents in tax and 957 cents in shipping gives 12,740 cents.\n\nThe discounted unit price rounds to 352 cents. The refund is 704 cents for two items plus 56 cents in tax, for a total of 760 cents.\n\nANSWER: 11980"
+     }
+    ]
+   },
+   "verified": {
+    "agreement": true,
+    "answer": "The answer is correct. The discounted line rounds from 10,909.52 to 10,910 cents, and its tax rounds from 872.80 to 873 cents. With 957 cents for shipping, the invoice totals 12,740 cents.\n\nThe discounted unit price rounds from 351.92 to 352 cents. Two items yield a 704-cent refund subtotal, and the tax rounds from 56.32 to 56 cents. The refund is 760 cents, leaving 11,980 cents paid.\n\nANSWER: 11980",
+    "calls": 2,
+    "finalAnswer": "11980",
+    "models": [
+     "Claude Sonnet · high",
+     "Codex GPT-6.2-Sol · high"
+    ],
+    "seconds": 15.459551930427551,
+    "steps": [
+     {
+      "agent": "Claude",
+      "id": "3EB45729-8F84-4BB3-9A4C-BA7D6B26B82A",
+      "model": "Claude Sonnet · high",
+      "phase": "Answer",
+      "text": "Le net payé est de 11 980 centimes.\n\n**Facture**\n- Ligne brute : 31 × 424 = 13 144\n- Après remise de 17 % : 13 144 × 0,83 = 10 909,52, arrondi à 10 910\n- Taxe de 8 % : 10 910 × 0,08 = 872,8, arrondi à 873\n- Livraison : 957\n- Total facturé : 10 910 + 873 + 957 = 12 740\n\n**Remboursement de 2 articles**\n- Prix unitaire remisé : 424 × 0,83 = 351,92, arrondi à 352\n- Sous-total remboursé : 352 × 2 = 704\n- Taxe remboursée : 704 × 0,08 = 56,32, arrondi à 56\n- Total remboursé : 704 + 56 = 760\n\nLa livraison est conservée, donc elle n'est pas remboursée.\n\n**Net payé** : 12 740 − 760 = 11 980\n\nANSWER: 11980"
+     },
+     {
+      "agent": "Codex",
+      "id": "09A0C2D4-C5E4-43B9-A177-85A5B80AD837",
+      "model": "Codex GPT-6.2-Sol · high",
+      "phase": "Review",
+      "text": "The answer is correct. The discounted line rounds from 10,909.52 to 10,910 cents, and its tax rounds from 872.80 to 873 cents. With 957 cents for shipping, the invoice totals 12,740 cents.\n\nThe discounted unit price rounds from 351.92 to 352 cents. Two items yield a 704-cent refund subtotal, and the tax rounds from 56.32 to 56 cents. The refund is 760 cents, leaving 11,980 cents paid.\n\nANSWER: 11980"
+     }
+    ]
+   },
+   "answers": {
+    "Claude alone": "11980",
+    "Codex alone": "11980",
+    "Verified": "11980",
+    "Debate": "11980"
+   },
+   "correct": {
+    "Claude alone": true,
+    "Codex alone": true,
+    "Verified": true,
+    "Debate": true
+   }
+  },
+  {
+   "family": "Billing & rounding",
+   "question": "An order has 54 items priced at 1003 cents each, with a 7% discount. The invoice applies the discount to the whole item line, rounds that line to whole cents, then adds 8% tax on the rounded line, rounded separately, and 494 cents of untaxed shipping. Later 3 items are returned. The refund system rounds the discounted unit price first, multiplies it by the returned quantity, and refunds 8% tax on that refund subtotal, rounded separately. Shipping is retained. All rounding is half up. What is the net amount paid in cents?",
+   "expected": "51872",
+   "kind": "integer",
+   "debate": {
+    "agreement": true,
+    "answer": "Net paid is 51872 cents: the invoice totals 54895 cents and the refund is 3023 cents.\n\n**Invoice**\n- Item line: 54 × 1003 = 54162 cents.\n- After the 7% discount: 54162 × 0.93 = 50370.66, which rounds to 50371.\n- Tax at 8%: 50371 × 0.08 = 4029.68, which rounds to 4030.\n- Shipping: 494.\n- Total: 50371 + 4030 + 494 = 54895.\n\n**Refund (3 items)**\n- Discounted unit price: 1003 × 0.93 = 932.79, which rounds to 933.\n- Refund subtotal: 933 × 3 = 2799.\n- Tax at 8%: 2799 × 0.08 = 223.92, which rounds to 224.\n- Total refund: 2799 + 224 = 3023. Shipping is retained.\n\n**Net paid:** 54895 − 3023 = 51872\n\nANSWER: 51872",
+    "calls": 2,
+    "finalAnswer": "51872",
+    "models": [
+     "Claude Sonnet · high",
+     "Codex GPT-6.2-Sol · high"
+    ],
+    "seconds": 8.735128998756409,
+    "steps": [
+     {
+      "agent": "Claude",
+      "id": "AF192647-05AD-469A-A49C-6D54E3A1C74D",
+      "model": "Claude Sonnet · high",
+      "phase": "Answer",
+      "text": "Net paid is 51872 cents: the invoice totals 54895 cents and the refund is 3023 cents.\n\n**Invoice**\n- Item line: 54 × 1003 = 54162 cents.\n- After the 7% discount: 54162 × 0.93 = 50370.66, which rounds to 50371.\n- Tax at 8%: 50371 × 0.08 = 4029.68, which rounds to 4030.\n- Shipping: 494.\n- Total: 50371 + 4030 + 494 = 54895.\n\n**Refund (3 items)**\n- Discounted unit price: 1003 × 0.93 = 932.79, which rounds to 933.\n- Refund subtotal: 933 × 3 = 2799.\n- Tax at 8%: 2799 × 0.08 = 223.92, which rounds to 224.\n- Total refund: 2799 + 224 = 3023. Shipping is retained.\n\n**Net paid:** 54895 − 3023 = 51872\n\nANSWER: 51872"
+     },
+     {
+      "agent": "Codex",
+      "id": "4DC2FC9D-D8F7-41CD-933C-75C3314C9462",
+      "model": "Codex GPT-6.2-Sol · high",
+      "phase": "Answer",
+      "text": "The discounted line rounds to 50,371 cents and its tax rounds to 4,030 cents. With shipping, the invoice totals 54,895 cents.\n\nThe discounted unit price rounds to 933 cents. The refund is 2,799 cents plus 224 cents in tax, for a total of 3,023 cents.\n\nANSWER: 51872"
+     }
+    ]
+   },
+   "verified": {
+    "agreement": true,
+    "answer": "Confirmed. The discounted invoice line rounds to 50,371 and its tax rounds to 4,030. Adding 494 for shipping gives 54,895.\n\nThe discounted unit price rounds to 933. The refund is 3 × 933 + 224 in rounded tax, for a total of 3,023. Subtracting it leaves 51,872.\n\nANSWER: 51872",
+    "calls": 2,
+    "finalAnswer": "51872",
+    "models": [
+     "Claude Sonnet · high",
+     "Codex GPT-6.2-Sol · high"
+    ],
+    "seconds": 16.346877932548523,
+    "steps": [
+     {
+      "agent": "Claude",
+      "id": "EFE4114F-24D2-42A8-AF44-B93E09D1AF0A",
+      "model": "Claude Sonnet · high",
+      "phase": "Answer",
+      "text": "Le montant net payé est de 51 872 centimes.\n\n**Facture**\n- Ligne brute : 54 × 1003 = 54 162\n- Après remise de 7 % : 54 162 × 0,93 = 50 370,66, arrondi à 50 371\n- Taxe de 8 % : 50 371 × 0,08 = 4 029,68, arrondie à 4 030\n- Livraison, non taxée : 494\n- Total facturé : 50 371 + 4 030 + 494 = 54 895\n\n**Remboursement de 3 articles**\n- Prix unitaire remisé : 1003 × 0,93 = 932,79, arrondi à 933\n- Sous-total remboursé : 3 × 933 = 2 799\n- Taxe de 8 % : 2 799 × 0,08 = 223,92, arrondie à 224\n- Total remboursé : 2 799 + 224 = 3 023\n- La livraison est conservée, elle n'est donc pas remboursée.\n\n**Net payé** : 54 895 − 3 023 = 51 872\n\nANSWER: 51872"
+     },
+     {
+      "agent": "Codex",
+      "id": "54AFD5E7-EBD9-4CE1-8A43-3FC18F3236D2",
+      "model": "Codex GPT-6.2-Sol · high",
+      "phase": "Review",
+      "text": "Confirmed. The discounted invoice line rounds to 50,371 and its tax rounds to 4,030. Adding 494 for shipping gives 54,895.\n\nThe discounted unit price rounds to 933. The refund is 3 × 933 + 224 in rounded tax, for a total of 3,023. Subtracting it leaves 51,872.\n\nANSWER: 51872"
+     }
+    ]
+   },
+   "answers": {
+    "Claude alone": "51872",
+    "Codex alone": "51872",
+    "Verified": "51872",
+    "Debate": "51872"
+   },
+   "correct": {
+    "Claude alone": true,
+    "Codex alone": true,
+    "Verified": true,
+    "Debate": true
+   }
+  },
+  {
+   "family": "Billing & rounding",
+   "question": "An order has 31 items priced at 1173 cents each, with a 17% discount. The invoice applies the discount to the whole item line, rounds that line to whole cents, then adds 8% tax on the rounded line, rounded separately, and 973 cents of untaxed shipping. Later 3 items are returned. The refund system rounds the discounted unit price first, multiplies it by the returned quantity, and refunds 8% tax on that refund subtotal, rounded separately. Shipping is retained. All rounding is half up. What is the net amount paid in cents?",
+   "expected": "30412",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "Billing & rounding",
+   "question": "An order has 62 items priced at 1469 cents each, with a 17% discount. The invoice applies the discount to the whole item line, rounds that line to whole cents, then adds 21% tax on the rounded line, rounded separately, and 828 cents of untaxed shipping. Later 3 items are returned. The refund system rounds the discounted unit price first, multiplies it by the returned quantity, and refunds 21% tax on that refund subtotal, rounded separately. Shipping is retained. All rounding is half up. What is the net amount paid in cents?",
+   "expected": "87873",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "Business dates",
+   "question": "A job is submitted on 2036-02-27 (the submission day does not count). It first runs on the 18th eligible day afterward. Eligible days are Monday–Friday, excluding 2036-02-29, 2036-03-05, 2036-03-10, 2036-03-13, 2036-03-22. There are no other holidays. The run fails. Retry 5 calendar days after the run, moving forward to the first eligible day if necessary. How many calendar days elapse from submission to retry?",
+   "expected": "35",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "Business dates",
+   "question": "A job is submitted on 2028-02-24 (the submission day does not count). It first runs on the 19th eligible day afterward. Eligible days are Monday–Friday, excluding 2028-02-28, 2028-02-29, 2028-03-08, 2028-03-09, 2028-03-16. There are no other holidays. The run fails. Retry 5 calendar days after the run, moving forward to the first eligible day if necessary. How many calendar days elapse from submission to retry?",
+   "expected": "39",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "Business dates",
+   "question": "A job is submitted on 2024-02-28 (the submission day does not count). It first runs on the 21th eligible day afterward. Eligible days are Monday–Friday, excluding 2024-03-03, 2024-03-04, 2024-03-10, 2024-03-13, 2024-03-18. There are no other holidays. The run fails. Retry 9 calendar days after the run, moving forward to the first eligible day if necessary. How many calendar days elapse from submission to retry?",
+   "expected": "43",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "Business dates",
+   "question": "A job is submitted on 2032-02-27 (the submission day does not count). It first runs on the 17th eligible day afterward. Eligible days are Monday–Friday, excluding 2032-03-01, 2032-03-02, 2032-03-07, 2032-03-21, 2032-03-22. There are no other holidays. The run fails. Retry 9 calendar days after the run, moving forward to the first eligible day if necessary. How many calendar days elapse from submission to retry?",
+   "expected": "38",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "Business dates",
+   "question": "A job is submitted on 2032-02-23 (the submission day does not count). It first runs on the 17th eligible day afterward. Eligible days are Monday–Friday, excluding 2032-02-28, 2032-03-04, 2032-03-08, 2032-03-10, 2032-03-16. There are no other holidays. The run fails. Retry 9 calendar days after the run, moving forward to the first eligible day if necessary. How many calendar days elapse from submission to retry?",
+   "expected": "38",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "Python aliasing",
+   "question": "What integer does Python 3 print?\n\n```python\ndata = [4, -2, 4, 4, -1]\nsaved = [data] * 2\nleft_iter, right_iter = iter(saved[0]), iter(saved[1])\niters = zip(left_iter, right_iter)\ntotal = 0\nfor i, (left, right) in enumerate(iters):\n    total += (i + 1) * (left - right)\n    if i == 0:\n        saved[0][1:3] = [right + 8]\n        saved[1] = saved[1][:]\n        saved[1].extend([left, right])\n        next(right_iter)\n    elif i == 1:\n        data.append(right - 8)\n    else:\n        data.pop(0)\nprint(total + sum(data) - sum(saved[1]))\n```",
+   "expected": "15",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "Python aliasing",
+   "question": "What integer does Python 3 print?\n\n```python\ndata = [1, -5, 12, -2, 10]\nsaved = [data] * 2\nleft_iter, right_iter = iter(saved[0]), iter(saved[1])\niters = zip(left_iter, right_iter)\ntotal = 0\nfor i, (left, right) in enumerate(iters):\n    total += (i + 1) * (left - right)\n    if i == 0:\n        saved[0][1:3] = [right + 8]\n        saved[1] = saved[1][:]\n        saved[1].extend([left, right])\n        next(right_iter)\n    elif i == 1:\n        data.append(right - 8)\n    else:\n        data.pop(0)\nprint(total + sum(data) - sum(saved[1]))\n```",
+   "expected": "-27",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "Python aliasing",
+   "question": "What integer does Python 3 print?\n\n```python\ndata = [0, -2, 7, 5, 1]\nsaved = [data] * 2\nleft_iter, right_iter = iter(saved[0]), iter(saved[1])\niters = zip(left_iter, right_iter)\ntotal = 0\nfor i, (left, right) in enumerate(iters):\n    total += (i + 1) * (left - right)\n    if i == 0:\n        saved[0][1:3] = [right + 8]\n        saved[1] = saved[1][:]\n        saved[1].extend([left, right])\n        next(right_iter)\n    elif i == 1:\n        data.append(right - 8)\n    else:\n        data.pop(0)\nprint(total + sum(data) - sum(saved[1]))\n```",
+   "expected": "15",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "Python aliasing",
+   "question": "What integer does Python 3 print?\n\n```python\ndata = [10, 0, 3, -6, 0]\nsaved = [data] * 2\nleft_iter, right_iter = iter(saved[0]), iter(saved[1])\niters = zip(left_iter, right_iter)\ntotal = 0\nfor i, (left, right) in enumerate(iters):\n    total += (i + 1) * (left - right)\n    if i == 0:\n        saved[0][1:3] = [right + 9]\n        saved[1] = saved[1][:]\n        saved[1].extend([left, right])\n        next(right_iter)\n    elif i == 1:\n        data.append(right - 9)\n    else:\n        data.pop(0)\nprint(total + sum(data) - sum(saved[1]))\n```",
+   "expected": "-13",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "Python aliasing",
+   "question": "What integer does Python 3 print?\n\n```python\ndata = [-6, 3, 5, 1, -5]\nsaved = [data] * 2\nleft_iter, right_iter = iter(saved[0]), iter(saved[1])\niters = zip(left_iter, right_iter)\ntotal = 0\nfor i, (left, right) in enumerate(iters):\n    total += (i + 1) * (left - right)\n    if i == 0:\n        saved[0][1:3] = [right + 4]\n        saved[1] = saved[1][:]\n        saved[1].extend([left, right])\n        next(right_iter)\n    elif i == 1:\n        data.append(right - 4)\n    else:\n        data.pop(0)\nprint(total + sum(data) - sum(saved[1]))\n```",
+   "expected": "27",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "SQL NULL & windows",
+   "question": "In SQLite, users(id, team) contains [(1, 'A'), (2, 'A'), (3, 'B'), (4, 'B'), (5, 'B'), (6, 'C')]. events(user_id, amount) contains (1, NULL), (1, 28), (2, NULL), (3, 15), (3, 12), (4, 7), (4, NULL), (NULL, 50), (99, 40). What integer does this query return?\n\n```sql\nWITH per_user AS (\n  SELECT u.team, u.id, COUNT(e.amount) AS hits, SUM(e.amount) AS total\n  FROM users u LEFT JOIN events e ON e.user_id = u.id AND e.amount >= -1\n  GROUP BY u.team, u.id\n), ranked AS (\n  SELECT *, DENSE_RANK() OVER (PARTITION BY team ORDER BY total DESC) AS r\n  FROM per_user\n)\nSELECT SUM(CASE WHEN r = 1 THEN COALESCE(total, 0) - hits ELSE id END)\n       + 3 * COUNT(total) - COUNT(*)\nFROM ranked;\n```",
+   "expected": "66",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "SQL NULL & windows",
+   "question": "In SQLite, users(id, team) contains [(1, 'A'), (2, 'A'), (3, 'B'), (4, 'B'), (5, 'B'), (6, 'C')]. events(user_id, amount) contains (1, NULL), (1, 23), (2, NULL), (3, 7), (3, 10), (4, 11), (4, NULL), (NULL, 50), (99, 40). What integer does this query return?\n\n```sql\nWITH per_user AS (\n  SELECT u.team, u.id, COUNT(e.amount) AS hits, SUM(e.amount) AS total\n  FROM users u LEFT JOIN events e ON e.user_id = u.id AND e.amount >= -2\n  GROUP BY u.team, u.id\n), ranked AS (\n  SELECT *, DENSE_RANK() OVER (PARTITION BY team ORDER BY total DESC) AS r\n  FROM per_user\n)\nSELECT SUM(CASE WHEN r = 1 THEN COALESCE(total, 0) - hits ELSE id END)\n       + 3 * COUNT(total) - COUNT(*)\nFROM ranked;\n```",
+   "expected": "51",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "SQL NULL & windows",
+   "question": "In SQLite, users(id, team) contains [(1, 'A'), (2, 'A'), (3, 'B'), (4, 'B'), (5, 'B'), (6, 'C')]. events(user_id, amount) contains (1, NULL), (1, 8), (2, NULL), (3, 3), (3, -3), (4, 5), (4, NULL), (NULL, 50), (99, 40). What integer does this query return?\n\n```sql\nWITH per_user AS (\n  SELECT u.team, u.id, COUNT(e.amount) AS hits, SUM(e.amount) AS total\n  FROM users u LEFT JOIN events e ON e.user_id = u.id AND e.amount >= 7\n  GROUP BY u.team, u.id\n), ranked AS (\n  SELECT *, DENSE_RANK() OVER (PARTITION BY team ORDER BY total DESC) AS r\n  FROM per_user\n)\nSELECT SUM(CASE WHEN r = 1 THEN COALESCE(total, 0) - hits ELSE id END)\n       + 3 * COUNT(total) - COUNT(*)\nFROM ranked;\n```",
+   "expected": "6",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "SQL NULL & windows",
+   "question": "In SQLite, users(id, team) contains [(1, 'A'), (2, 'A'), (3, 'B'), (4, 'B'), (5, 'B'), (6, 'C')]. events(user_id, amount) contains (1, NULL), (1, 29), (2, NULL), (3, 7), (3, 8), (4, 9), (4, NULL), (NULL, 50), (99, 40). What integer does this query return?\n\n```sql\nWITH per_user AS (\n  SELECT u.team, u.id, COUNT(e.amount) AS hits, SUM(e.amount) AS total\n  FROM users u LEFT JOIN events e ON e.user_id = u.id AND e.amount >= 1\n  GROUP BY u.team, u.id\n), ranked AS (\n  SELECT *, DENSE_RANK() OVER (PARTITION BY team ORDER BY total DESC) AS r\n  FROM per_user\n)\nSELECT SUM(CASE WHEN r = 1 THEN COALESCE(total, 0) - hits ELSE id END)\n       + 3 * COUNT(total) - COUNT(*)\nFROM ranked;\n```",
+   "expected": "55",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  },
+  {
+   "family": "SQL NULL & windows",
+   "question": "In SQLite, users(id, team) contains [(1, 'A'), (2, 'A'), (3, 'B'), (4, 'B'), (5, 'B'), (6, 'C')]. events(user_id, amount) contains (1, NULL), (1, 6), (2, NULL), (3, 3), (3, 6), (4, 12), (4, NULL), (NULL, 50), (99, 40). What integer does this query return?\n\n```sql\nWITH per_user AS (\n  SELECT u.team, u.id, COUNT(e.amount) AS hits, SUM(e.amount) AS total\n  FROM users u LEFT JOIN events e ON e.user_id = u.id AND e.amount >= -3\n  GROUP BY u.team, u.id\n), ranked AS (\n  SELECT *, DENSE_RANK() OVER (PARTITION BY team ORDER BY total DESC) AS r\n  FROM per_user\n)\nSELECT SUM(CASE WHEN r = 1 THEN COALESCE(total, 0) - hits ELSE id END)\n       + 3 * COUNT(total) - COUNT(*)\nFROM ranked;\n```",
+   "expected": "29",
+   "kind": "integer",
+   "debate": {
+    "error": "One of the agents did not answer."
+   },
+   "verified": {
+    "error": "Agent usage limit reached"
+   },
+   "answers": {
+    "Claude alone": null,
+    "Codex alone": null,
+    "Verified": null,
+    "Debate": null
+   },
+   "correct": {
+    "Claude alone": false,
+    "Codex alone": false,
+    "Verified": false,
+    "Debate": false
+   }
+  }
+ ]
+}

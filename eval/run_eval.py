@@ -11,7 +11,7 @@ real product:
                                   then the debate result
   POST /debate?depth=verified  -> Claude's answer reviewed by Codex
 
-Usage:  python3 eval/run_eval.py [--seed 42] [--per-family 5] [--out eval/results]
+Usage:  python3 eval/run_eval.py [--suite standard|hard] [--seed 42] [--per-family 5] [--out eval/results]
 """
 import argparse, datetime as dt, http.client, json, os, random, re, socket, sqlite3, statistics, time, unicodedata
 
@@ -32,10 +32,13 @@ class UnixHTTP(http.client.HTTPConnection):
 def ask(depth, question):
     c = UnixHTTP()
     c.request("POST", f"/debate?depth={depth}", body=question.encode(), headers={"Content-Type": "text/plain"})
-    r = c.getresponse()
-    data = json.loads(r.read() or b"{}")
-    if r.status != 200:
-        raise RuntimeError(data.get("error", f"HTTP {r.status}"))
+    try:
+        r = c.getresponse()
+        data = json.loads(r.read() or b"{}")
+        if r.status != 200:
+            raise RuntimeError(data.get("error", f"HTTP {r.status}"))
+    finally:
+        c.close()
     return data
 
 
@@ -145,6 +148,11 @@ def norm(s):
 def correct(answer, expected, kind):
     if answer is None:
         return False
+    if kind == "integer":
+        text = answer.strip().strip("`").strip().replace("−", "-")
+        if not re.fullmatch(r"[+-]?(?:\d+|\d{1,3}(?:[ ,\u00a0\u202f]\d{3})+)", text):
+            return False
+        return int(re.sub(r"[\s,]", "", text)) == int(expected)
     if kind == "number":
         compact = re.sub(r"\s", "", answer)          # espaces, insécables et fines insécables (« 1 085 »)
         nums = re.findall(r"-?\d+(?:[.,]\d+)?", compact)
@@ -162,28 +170,67 @@ def correct(answer, expected, kind):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--suite", choices=("standard", "hard"), default="standard")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--per-family", type=int, default=5)
     ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "results"))
     ap.add_argument("--report", help="regenerate the Markdown report from an existing run-*.json")
+    ap.add_argument("--resume", help="retry failed or pending cases in a saved run")
     args = ap.parse_args()
     if args.report:
-        data = json.load(open(args.report))
+        with open(args.report) as f:
+            data = json.load(f)
         args.seed = data["seed"]
+        args.suite = data.get("suite", "standard")
         return report(data["records"], args.report.replace(".json", ".md"), args)
+    previous = {}
+    if args.resume:
+        with open(args.resume) as f:
+            data = json.load(f)
+        args.seed = data["seed"]
+        args.suite = data.get("suite", "standard")
+        args.per_family = data["per_family"]
+        previous = {(r["family"], r["question"]): r for r in data["records"]}
+    if args.per_family < 1:
+        ap.error("--per-family must be positive")
+    families = FAMILIES
+    if args.suite == "hard":
+        from hard_questions import HARD_FAMILIES
+        families = HARD_FAMILIES
     rng = random.Random(args.seed)
     os.makedirs(args.out, exist_ok=True)
-    records = []
-    tasks = [(fam, *gen(rng)) for fam, gen in FAMILIES.items() for _ in range(args.per_family)]
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    path = args.resume or os.path.join(args.out, f"run-{stamp}.json")
+    saved = dict(previous)
+    tasks = [(fam, *gen(rng)) for fam, gen in families.items() for _ in range(args.per_family)]
+    if previous.keys() - {(family, question) for family, question, _, _ in tasks}:
+        ap.error("The saved run had different questions. Use the same generator version to resume it.")
+
+    def checkpoint():
+        with open(path + ".tmp", "w") as f:
+            json.dump({"suite": args.suite, "seed": args.seed, "per_family": args.per_family,
+                       "records": list(saved.values())}, f, ensure_ascii=False, indent=1)
+        os.replace(path + ".tmp", path)
+
     for n, (fam, question, expected, kind) in enumerate(tasks, 1):
-        rec = {"family": fam, "question": question, "expected": expected, "kind": kind}
+        key = (fam, question)
+        rec = dict(previous.get(key, {"family": fam, "question": question, "expected": expected, "kind": kind}))
+        quota_limited = False
         for depth in ("debate", "verified"):
+            if depth in rec and "error" not in rec[depth]:
+                continue
             try:
-                r = ask(depth, question)
+                requirement = "\n\nEnd with ANSWER: followed by the bare integer." if kind == "integer" else ""
+                r = ask(depth, question + requirement)
                 rec[depth] = r
-            except Exception as e:  # an agent failure counts as a wrong answer
-                rec[depth] = {"error": str(e)}
-        d, v = rec["debate"], rec["verified"]
+            except Exception as e:  # transport and provider failures are reported separately from accuracy
+                error = str(e)
+                quota_limited = any(term in error.lower() for term in ("usage limit", "spend limit", "rate limit", "hit your limit"))
+                rec[depth] = {"error": "Agent usage limit reached" if quota_limited else error}
+                print(f"  {depth} request failed: {rec[depth]['error']}", flush=True)
+                if quota_limited:
+                    break
+        d, v = rec.get("debate", {}), rec.get("verified", {})
         steps = {(s["agent"], s["phase"]): s["text"] for s in d.get("steps", [])}
         rec["answers"] = {
             "Claude alone": final(steps.get(("Claude", "Answer")) or steps.get(("Claude", "Réponse"))),
@@ -192,39 +239,48 @@ def main():
             "Debate": final(d.get("answer")),
         }
         rec["correct"] = {m: correct(a, expected, kind) for m, a in rec["answers"].items()}
-        records.append(rec)
+        saved[key] = rec
+        checkpoint()
         print(f"[{n:2}/{len(tasks)}] {fam:16} expected={expected:>10} "
               + " ".join(f"{m.split()[0]}={'✓' if ok else '✗'}" for m, ok in rec["correct"].items())
               + f"  debate {d.get('seconds', 0):.0f}s/{d.get('calls', 0)} calls", flush=True)
-    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M")
-    with open(os.path.join(args.out, f"run-{stamp}.json"), "w") as f:
-        json.dump({"seed": args.seed, "per_family": args.per_family, "records": records}, f, ensure_ascii=False, indent=1)
-    report(records, os.path.join(args.out, f"run-{stamp}.md"), args)
+        if quota_limited:
+            print(f"Resume after access returns: python3 eval/run_eval.py --resume {path}", flush=True)
+            break
+    report(list(saved.values()), path.replace(".json", ".md"), args)
 
 
 def report(records, path, args):
     modes = ["Claude alone", "Codex alone", "Verified", "Debate"]
-    fams = list(FAMILIES)
-    models = sorted({m for r in records for k in ("debate", "verified") for m in r[k].get("models", [])})
-    lines = [f"# Evaluation run — seed {args.seed}, {len(records)} questions", "",
+    fams = list(dict.fromkeys(r["family"] for r in records))
+    models = sorted({m for r in records for k in ("debate", "verified") for m in r.get(k, {}).get("models", [])})
+    def available(record, mode):
+        return "answer" in record.get("verified" if mode == "Verified" else "debate", {})
+    lines = [f"# Evaluation run — {args.suite} suite, seed {args.seed}, {len(records)} questions", "",
              "Models: " + (", ".join(models) if models else "not recorded") + " — all through the local Claude Code and Codex CLIs (subscriptions, no API key).", "",
              "| Family | " + " | ".join(modes) + " |", "|---|" + "---|" * len(modes)]
     for fam in fams + ["**All**"]:
         rs = records if fam == "**All**" else [r for r in records if r["family"] == fam]
-        cells = [f"{sum(r['correct'][m] for r in rs)}/{len(rs)}" for m in modes]
+        cells = []
+        for mode in modes:
+            scored = [r for r in rs if available(r, mode)]
+            cells.append(f"{sum(r['correct'][mode] for r in scored)}/{len(scored)}" if scored else "—")
         lines.append(f"| {fam} | " + " | ".join(cells) + " |")
-    deb = [r["debate"] for r in records if "seconds" in r["debate"]]
-    ver = [r["verified"] for r in records if "seconds" in r["verified"]]
-    fixed = sum(1 for r in records if r["correct"]["Debate"] and not r["correct"]["Claude alone"])
-    broke = sum(1 for r in records if not r["correct"]["Debate"] and r["correct"]["Claude alone"])
-    v_broke = sum(1 for r in records if not r["correct"]["Verified"] and r["correct"]["Claude alone"])
-    codex_wrong = [r for r in records if not r["correct"]["Codex alone"]]
+    completed = [r for r in records if available(r, "Debate")]
+    deb = [r["debate"] for r in completed]
+    fixed = sum(1 for r in completed if r["correct"]["Debate"] and not r["correct"]["Claude alone"])
+    broke = sum(1 for r in completed if not r["correct"]["Debate"] and r["correct"]["Claude alone"])
+    v_broke = sum(1 for r in completed if available(r, "Verified") and not r["correct"]["Verified"] and r["correct"]["Claude alone"])
+    codex_wrong = [r for r in completed if not r["correct"]["Codex alone"]]
     codex_fixed = sum(1 for r in codex_wrong if r["correct"]["Debate"])
     first = [d for d in deb if d.get("calls") == 2]          # accord immédiat : pas de critique
     critique = [d for d in deb if d.get("calls") == 4]       # accord après la critique croisée
     synthesis = [d for d in deb if d.get("calls") == 5]      # synthèse nécessaire
     med = lambda xs: f"{statistics.median([x['seconds'] for x in xs]):.0f} s" if xs else "—"
-    lines += ["", "| How the debate ended | Questions | Median duration |", "|---|---|---|",
+    failures = {mode: sum("error" in r.get(mode, {}) for r in records) for mode in ("debate", "verified")}
+    lines += ["", "Scores use completed requests. A dash means no requests completed for this family and mode.",
+              f"Request failures: Debate {failures['debate']}, Verified {failures['verified']}.",
+              "", "| How the debate ended | Questions | Median duration |", "|---|---|---|",
               f"| Agreement at the first round (2 calls) | {len(first)} | {med(first)} |",
               f"| Agreement after cross-critique (4 calls) | {len(critique)} | {med(critique)} |",
               f"| Synthesis needed (5 calls) | {len(synthesis)} | {med(synthesis)} |",

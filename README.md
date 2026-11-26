@@ -197,6 +197,8 @@ Press **⌃⌥Space** (or the purple button in the AI bar) and type: Notch keeps
 - **Usage limits** switch Quick chat to the other installed CLI on demand. Verified, Debate and Second Opinion pause with a reason while either agent is unavailable. The **Model** menu lets you retry two-agent modes after access returns. There are no background quota checks.
 - **Code blocks** use syntax highlighting for common languages once the answer finishes. The copy button preserves the original text.
 
+[Watch the English chat demo with a SQL code block and a follow-up in French](docs/media/notch-chat.gif).
+
 - **Ephemeral by default:** when you close the chat, nothing is kept, including the agent's own session file.
 - **Keep** (bookmark button, *Garder*) saves the conversation, including attached clipboard text, locally. Reopen it from the **History** button or from **Menu > Saved conversations** to continue with its context.
 - **Web** (globe button) lets the agent search the web and read pages, and asks it to cite its sources. It is off by default because answers take longer (about 10 to 15 s instead of 3 to 5 s); while the agent searches, the island shows *Recherche sur le web…*. Turning it on or off during a conversation restarts the agent session with the same context. With the web on, the task level is at least *Standard*.

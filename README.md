@@ -5,6 +5,22 @@ A "Dynamic Island" for the Mac notch, built to tell you **what needs your attent
 > [!NOTE]
 > Notch is a personal project. It is built and signed locally with a free Apple developer team and is not distributed on the Mac App Store.
 
+![Notch: agent approvals, live activities, app notifications and power events in the notch](docs/media/notch-hero.gif)
+
+**Everything AI in Notch runs through the Claude Code and Codex CLIs installed on your Mac, with your Claude and ChatGPT subscriptions. No API key, no credits.**
+
+### What's new in 0.3
+
+| Feature | What you get |
+|---|---|
+| Dynamic Island behaviour | Click an activity to open the app (or terminal) behind it; live progress ring in the folded island |
+| App notifications | Messages, Mail, Slack, Teams… mirrored with their native icon (needs Full Disk Access, read-only, event-driven) |
+| Media player | Artwork, progress, play/pause/next/previous, **live audio spectrum** (Core Audio tap, only while playing) |
+| Modern chat | Markdown (headings, lists, tables, code blocks with copy), model and duration under each answer, copy, regenerate, second opinion, stop |
+| Models you can see | Verified, Debate and Second opinion use at least Claude Sonnet (high) and Codex GPT-6.2-Sol (high); Opus and xhigh for demanding questions; every step shows its model |
+| English and French | Interface in both languages (menu > Language); agents answer in the language of your question |
+| Lock screen | While the Mac is locked, Notch sleeps and relays important events as macOS notifications |
+
 ## Contents
 
 1. [What does Notch do?](#1-what-does-notch-do)
@@ -252,7 +268,12 @@ The full reference (endpoints, fields, kinds, colors) is in [docs/API.md](docs/A
 - **AI runs only on demand.** Streamed text is redrawn at most 10 times per second.
 - **Pending permission requests use no processor** while waiting.
 
-Measured on a MacBook Pro M4 Pro (November 2026): **0 to 1 % CPU and 16 MB** at rest; a 12-second sample shows the process idle.
+- **Media without polling cost.** A small JavaScript-for-Automation watcher (run by Apple's `osascript`, the only way to read Now Playing since macOS 15.4) writes a line only when the track, play state or position changes; Notch extrapolates the elapsed time itself.
+- **Audio spectrum only while playing**, analysed 20 times per second (1 024-point FFT with Accelerate), and stopped on pause, on lock, or from the menu.
+- **App notifications are event-driven:** a file-system watch on the Notification Center database wakes Notch only when macOS writes a notification.
+- **Asleep while the Mac is locked:** no tap, no media watcher, no animation.
+
+Measured on a MacBook Pro M4 Pro (November 2026): **0 % CPU** at rest, **about 0.3 %** for the media watcher, and **about 1.8 % CPU** in total while music plays with the live spectrum (8 to 10 % before optimisation).
 
 **In summary:** Notch waits for events and draws only when you look.
 
@@ -263,6 +284,8 @@ Measured on a MacBook Pro M4 Pro (November 2026): **0 to 1 % CPU and 16 MB** at 
 - Hover cannot be tested with synthetic mouse events (macOS does not deliver tracking events for them).
 - The timing between Claude Code's `PermissionRequest` hook and its terminal dialog is not documented (see chapter 5).
 - Codex only reports turn completion; a Codex update may rewrite `notify` and remove the relay.
+- App notifications need Full Disk Access, and Notch cannot reply to them (macOS has no API for that); clicking opens the app.
+- Third-party apps cannot draw on the macOS lock screen: Notch relays important events as standard notifications instead.
 - Activities live in memory: they are lost when Notch restarts (SysMon republishes its persistent activities every 5 minutes).
 
 ---

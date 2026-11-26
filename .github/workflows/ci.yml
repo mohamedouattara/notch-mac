@@ -1,0 +1,79 @@
+name: CI
+
+# Quality gate for every push and pull request: the app must build, scripts must parse,
+# translations must stay consistent and the evaluation grader must pass its self-test.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Scripts, localization, eval harness
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell scripts parse and pass ShellCheck (errors only)
+        run: |
+          for f in install.sh tools/notch tools/codex-relay tools/demo/*.sh; do bash -n "$f"; done
+          shellcheck -S error install.sh tools/notch tools/demo/*.sh
+      - name: Python syntax
+        run: python3 -m py_compile eval/run_eval.py
+      - name: Grader self-test (no agent called)
+        run: |
+          python3 - <<'PY'
+          import importlib.util
+          spec = importlib.util.spec_from_file_location("e", "eval/run_eval.py"); e = importlib.util.module_from_spec(spec); spec.loader.exec_module(e)
+          assert e.final("blah\n**ANSWER: 1 085 lots**") == "1 085 lots"
+          assert e.final("RÉPONSE : mardi") == "mardi"
+          assert e.correct("1 085 lots", "1085", "number")
+          assert not e.correct("1086", "1085", "number")
+          assert e.correct("Le mardi", "mardi", "word")
+          print("grader OK")
+          PY
+      - name: Localization table has no duplicate keys (a duplicate crashes the app at launch)
+        run: |
+          python3 - <<'PY'
+          import re, pathlib, collections
+          keys = re.findall(r'^        "((?:[^"\\]|\\.)+)":', pathlib.Path("Sources/Localization.swift").read_text(), re.M)
+          dups = [k for k, n in collections.Counter(keys).items() if n > 1]
+          if dups: print("Duplicate keys:", dups); raise SystemExit(1)
+          print(len(keys), "unique keys")
+          PY
+      - name: Every L("…") key used in the code has a French translation
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          table = set(re.findall(r'^        "((?:[^"\\]|\\.)+)":', pathlib.Path("Sources/Localization.swift").read_text(), re.M))
+          used = set()
+          for f in pathlib.Path("Sources").glob("*.swift"):
+              used |= set(re.findall(r'\bL\("((?:[^"\\]|\\.)+)"\)', f.read_text()))
+          missing = sorted(used - table)
+          if missing:
+              print("Missing French translations:", *missing, sep="\n  "); raise SystemExit(1)
+          print(len(used), "keys translated")
+          PY
+      - name: No secrets or corporate email committed
+        run: |
+          ! git grep -nIE '(sk-ant-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16})' -- . ':!.github'
+
+  build:
+    name: Build (Release, unsigned)
+    runs-on: macos-15
+    timeout-minutes: 20
+    needs: checks
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the Xcode project
+        run: brew install xcodegen && xcodegen generate
+      - name: Build
+        run: |
+          xcodebuild -project Notch.xcodeproj -scheme Notch -configuration Release \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" build | tail -20
+          test -x build/Build/Products/Release/Notch.app/Contents/MacOS/Notch

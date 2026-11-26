@@ -30,7 +30,7 @@ enum CodexAdapter {
         input.ttl = 1800
         input.actions = [fromTerminal
             ? ActivityAction(label: "Terminal", url: focus.url?.absoluteString ?? "notch://focus")
-            : ActivityAction(label: "Ouvrir", url: "notch://open-app?bundle=com.openai.codex")]
+            : ActivityAction(label: L("Open"), url: "notch://open-app?bundle=com.openai.codex")]
         store.upsert(id: "codex-" + thread, input)
     }
 }

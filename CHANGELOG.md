@@ -5,11 +5,21 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 ## [Unreleased]
 
 ### Added
+- Dynamic Island behaviour: click an activity to open its app or terminal; progress ring in the folded island; progress bar in rows.
+- App notifications mirrored from Notification Center (Full Disk Access, read-only, event-driven), one entry per app.
+- Media player: artwork, progress, controls, live audio spectrum (Core Audio process tap, macOS 14.2+), `notch media` command.
+- Lock screen: Notch sleeps while the Mac is locked and relays important events as macOS notifications.
+- Chat: Markdown renderer (headings, lists, tables, code blocks with language and copy), model and duration under each answer, copy, regenerate, second opinion and stop buttons, "Local CLIs · no API key" badge.
+- English interface with a French translation (menu > Language); agents answer in the language of the question.
+- `notch open [seconds]` and `/open` route to open the island from scripts.
+- Continuous integration: build, Swift and script checks, localization keys, eval harness self-test.
 - Web access in the chat (Claude Code `WebSearch`/`WebFetch`, Codex `--search`), off by default, with a "searching the web" indicator and sources requested.
 - History button in the chat header, explicit Keep/Kept label, and a notice telling where a kept conversation can be found.
 
 ### Changed
 - Chat header on two rows so every control stays readable.
+- Verified, Debate and Second opinion use at least Claude Sonnet (high effort) and Codex GPT-6.2-Sol (high); demanding questions use Claude Opus and xhigh; the synthesis uses Claude Opus (xhigh). Agents end with `ANSWER:`.
+- Media commands are sent through a process spawned as its own responsible process (macOS ignored them when attributed to Notch).
 
 ## [0.2.0] - 2026-11-26
 

@@ -136,6 +136,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return .init(status: 200, json: ["ok": true])
         case ("POST", "media", 2):
             let commands: [String: NowPlayingService.Command] = ["toggle": .toggle, "play": .play, "pause": .pause, "next": .next, "previous": .previous]
+            if parts[1] == "hide" || parts[1] == "show" {      // demos: hide the player card temporarily
+                NowPlayingService.shared.enabled = parts[1] == "show"
+                return .init(status: 200, json: ["ok": true])
+            }
             guard let c = commands[parts[1]] else { return .init(status: 404, json: ["error": "unknown command"]) }
             NowPlayingService.shared.send(c)
             return .init(status: 200, json: ["ok": true])

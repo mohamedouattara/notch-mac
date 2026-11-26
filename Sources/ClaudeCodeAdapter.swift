@@ -36,7 +36,7 @@ enum ClaudeCodeAdapter {
         switch event {
         case "UserPromptSubmit":
             let prompt = (payload["prompt"] as? String ?? "").replacingOccurrences(of: "\n", with: " ")
-            publish(.working, "agent.working", prompt.isEmpty ? "Claude travaille" : "Claude travaille · " + String(prompt.prefix(70)))
+            publish(.working, "agent.working", prompt.isEmpty ? L("Claude is working") : L("Claude is working") + " · " + String(prompt.prefix(70)))
         case "Notification" where pending[session] != nil:
             break   // la demande d'autorisation est déjà affichée avec ses boutons
         case "Notification":
@@ -46,10 +46,10 @@ enum ClaudeCodeAdapter {
         case "PostToolUse", "PostToolUseFailure" where pending[session] != nil:
             // L'outil a tourné : l'autorisation a été accordée dans le terminal.
             release(session, decision: nil)
-            publish(.working, "agent.working", "Claude travaille")
+            publish(.working, "agent.working", L("Claude is working"))
         case "PostToolUse", "PostToolUseFailure":
             // Une autorisation vient d'être accordée : l'agent reprend.
-            if current?.status == .waiting { publish(.working, "agent.working", "Claude travaille") }
+            if current?.status == .waiting { publish(.working, "agent.working", L("Claude is working")) }
         case "Stop":
             release(session, decision: nil)
             let elapsed = current.map { Date().timeIntervalSince($0.since) } ?? 0
@@ -111,8 +111,8 @@ enum ClaudeCodeAdapter {
         activity.peek = true
         activity.subtitle = subtitle
         activity.actions = [
-            ActivityAction(label: "Autoriser", url: "notch://permission?session=\(session)&decision=allow", style: "primary"),
-            ActivityAction(label: "Refuser", url: "notch://permission?session=\(session)&decision=deny", style: "destructive"),
+            ActivityAction(label: L("Allow"), url: "notch://permission?session=\(session)&decision=allow", style: "primary"),
+            ActivityAction(label: L("Deny"), url: "notch://permission?session=\(session)&decision=deny", style: "destructive"),
             ActivityAction(label: "Terminal", url: focusURL(session: session, cwd: cwd)),
         ]
         store.upsert(id: "claude-" + session, activity)
@@ -138,7 +138,7 @@ enum ClaudeCodeAdapter {
         entry.timeout.cancel()
         guard let allow = decision else { return entry.respond(.init(status: 200, json: [:])) }
         var decisionBody: [String: Any] = ["behavior": allow ? "allow" : "deny"]
-        if !allow { decisionBody["message"] = "Refusé par l'utilisateur depuis l'encoche Notch." }
+        if !allow { decisionBody["message"] = "Denied by the user from the Notch island." }
         entry.respond(.init(status: 200, json: ["hookSpecificOutput": ["hookEventName": "PermissionRequest",
                                                                         "decision": decisionBody]]))
     }

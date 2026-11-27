@@ -25,6 +25,11 @@ struct ToolTrace: Codable, Equatable {
         case "Edit", "Write", "MultiEdit": return ToolTrace(summary: "Changed file: " + s("file_path"))
         case "Read": return ToolTrace(summary: "Read file: " + s("file_path"))
         case "Glob", "Grep": return ToolTrace(summary: "Searched files: " + s("pattern"))
+        case let browser where browser.hasPrefix("mcp__claude-in-chrome__"):
+            let action = String(browser.dropFirst("mcp__claude-in-chrome__".count))
+            let detail = [input["action"] as? String, input["url"] as? String, (input["text"] ?? input["value"]).map { "“\($0)”" }]
+                .compactMap { $0 }.joined(separator: " ")
+            return ToolTrace(summary: "Browser: " + action + (detail.isEmpty ? "" : " " + clip(detail, 300)))
         default: return ToolTrace(summary: "Tool: " + name)
         }
     }

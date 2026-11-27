@@ -130,6 +130,11 @@ final class ChatSession: ObservableObject {
     @Published var terminalAccess = UserDefaults.standard.bool(forKey: "chatTerminalAccess") {
         didSet { UserDefaults.standard.set(terminalAccess, forKey: "chatTerminalAccess") }
     }
+    /// The agent can use the web browser (Claude in Chrome; Codex's browser and computer use). Reading pages runs
+    /// freely; clicking, typing, sending forms and scripts wait for the user's approval in the chat.
+    @Published var browserAccess = UserDefaults.standard.bool(forKey: "chatBrowserAccess") {
+        didSet { UserDefaults.standard.set(browserAccess, forKey: "chatBrowserAccess") }
+    }
     /// Commands waiting for the user's answer, oldest first.
     @Published private(set) var approvals: [ToolApproval] = []
     /// "Allow for this chat": later calls of the conversation run without asking. Reset with each conversation.
@@ -146,6 +151,7 @@ final class ChatSession: ObservableObject {
     private var runningModel: String?
     private var runningWeb: Bool?
     private var runningTerminal: Bool?
+    private var runningBrowser: Bool?
     private var runningEffort: ChatEffort?
     /// Profondeur des prochaines réponses : Rapide (un agent), Vérifié (relu par l'autre), Débat.
     @Published var depth: AnswerDepth = .quick
@@ -163,6 +169,7 @@ final class ChatSession: ObservableObject {
         var tried: Set<AIAgent> = []
         /// Text the previous agent had already written when it hit its usage limit: the next one continues it.
         var partial = ""
+        var browser = false
     }
     /// Agents out of usage until this date (shared by all conversations of this session).
     private var limitedUntil: [AIAgent: Date] = [:]
@@ -560,6 +567,13 @@ final class ChatSession: ObservableObject {
                        : L("Web off."))
     }
 
+    func toggleBrowser() {
+        browserAccess.toggle()
+        if !browserAccess && !terminalAccess { allowAllTools = false }
+        show(browserAccess ? L("Browser on: the agent reads pages freely and asks you before clicking, typing or sending anything.")
+                           : L("Browser off."))
+    }
+
     /// Turns terminal access on or off. The running session restarts at the next message, context kept (--resume).
     func toggleTerminal() {
         terminalAccess.toggle()
@@ -642,6 +656,7 @@ final class ChatSession: ObservableObject {
         messages.append(user)
         messages.append(ChatMessage(role: .assistant, text: ""))
         turn = Turn(prompt: prompt, web: web, terminal: terminal, image: createImage, attachments: images.map(\.url))
+        turn?.browser = quickAction == nil && !createImage && browserAccess
         state = .waiting
         turnStart = Date()
         firstTextAt = nil
@@ -872,7 +887,10 @@ final class ChatSession: ObservableObject {
              You can act on the user's Mac (macOS, zsh) by running shell commands. The user approves every command in the notch before it runs, and may deny it: then do not retry it, say what you could not do. Your working directory is a scratch folder; the user's home is \(home), so use absolute paths. Say in one short sentence what you are about to do, then run one command at a time. Prefer safe, reversible commands. Never use sudo, never delete or overwrite data, and never change system settings unless the user explicitly asked for it. When done, report the result briefly.
             """
         }
-        if !web && !terminal { prompt += " Do not use any tool." }
+        if turn?.browser == true {
+            prompt += " You can use the user's web browser with your browser tools: open and read pages, and when the user asks, click, type and fill forms. Reading runs freely; every action that clicks, types, sends or runs a script waits for the user's approval in the notch, and may be denied: then do not retry it. Say in one short sentence what you are about to do. Never enter passwords or payment details, never confirm a purchase, a payment, a deletion or a message to someone without the user's explicit instruction in this conversation; stop and ask instead. When done, report what you did and what you found, with the page links."
+        }
+        if !web && !terminal && turn?.browser != true { prompt += " Do not use any tool." }
         return prompt
     }
 
@@ -880,7 +898,7 @@ final class ChatSession: ObservableObject {
         claudeUsage = ClaudeUsageStream()
         // Modèle changé (niveau relevé) : la session repart avec le nouveau modèle, contexte conservé (--resume).
         if process?.isRunning == true, runningModel != model || runningWeb != web
-            || runningTerminal != terminal || runningEffort != effort {
+            || runningTerminal != terminal || runningEffort != effort || runningBrowser != (turn?.browser == true) {
             stopProcess(immediately: true)
         }
         if process == nil || process?.isRunning != true { startClaude(web: web, terminal: terminal) }
@@ -909,11 +927,17 @@ final class ChatSession: ObservableObject {
         var denied = ["NotebookEdit", "Task", "Agent"]
         // ToolSearch : Claude Code s'en sert pour charger les outils web, différés par défaut.
         if web { args += ["--allowedTools", "WebSearch WebFetch ToolSearch"] } else { denied += ["WebFetch", "WebSearch"] }
-        if terminal {
+        let browser = turn?.browser == true
+        if browser {
+            // Claude in Chrome: reading tools run freely, actions come to the chat for approval.
+            args += ["--chrome", "--allowedTools", Self.browserReadTools.map { "mcp__claude-in-chrome__" + $0 }.joined(separator: " ")]
+        }
+        if terminal || browser {
             // Each permission prompt comes to Notch as a `can_use_tool` control request on stdout (answered on stdin).
             // Manual mode: nothing that changes the Mac runs without the user's click.
             args += ["--permission-mode", "manual", "--permission-prompt-tool", "stdio"]
-        } else {
+        }
+        if !terminal {
             denied = ["Bash", "Edit", "Write", "Read", "Glob", "Grep"] + denied
         }
         args += ["--disallowedTools", denied.joined(separator: " ")]
@@ -963,6 +987,7 @@ final class ChatSession: ObservableObject {
         runningModel = model
         runningWeb = web
         runningTerminal = terminal
+        runningBrowser = turn?.browser == true
         runningEffort = effort
         input = inp.fileHandleForWriting
     }
@@ -996,6 +1021,12 @@ final class ChatSession: ObservableObject {
             case "control_cancel_request":
                 if let id = event["request_id"] as? String { dropApproval(id) }
             case "stream_event":
+                // Text after a tool call starts a new paragraph (otherwise "…the page.I clicked…").
+                if let e = event["event"] as? [String: Any], e["type"] as? String == "content_block_start",
+                   (e["content_block"] as? [String: Any])?["type"] as? String == "text" {
+                    let written = (messages.last?.text ?? "") + pending
+                    if !written.isEmpty, !written.hasSuffix("\n") { appendText("\n\n") }
+                }
                 if let e = event["event"] as? [String: Any], e["type"] as? String == "content_block_start",
                    let block = e["content_block"] as? [String: Any], block["type"] as? String == "tool_use" {
                     switch block["name"] as? String {
@@ -1003,6 +1034,7 @@ final class ChatSession: ObservableObject {
                     case "WebFetch": activity = L("Reading a web page…")
                     case "Bash": activity = L("Preparing a command…")
                     case "Edit", "Write": activity = L("Preparing a file change…")
+                    case let name? where name.hasPrefix("mcp__claude-in-chrome__"): activity = L("Using the browser…")
                     default: break
                     }
                 }
@@ -1027,7 +1059,7 @@ final class ChatSession: ObservableObject {
 
     private func sendCodex(_ text: String, web: Bool, terminal: Bool, attachments: [URL] = []) {
         guard let id = attemptID else { return }
-        if terminal, !FileManager.default.isExecutableFile(atPath: CLIRunner.codexApprovalHook.path) {
+        if terminal || turn?.browser == true, !FileManager.default.isExecutableFile(atPath: CLIRunner.codexApprovalHook.path) {
             return fail(L("Terminal with Codex needs Notch's approval hook: run ./install.sh again."))
         }
         let conversation = conversationID
@@ -1049,7 +1081,8 @@ final class ChatSession: ObservableObject {
         let runner = CLIRunner()
         codexRunner = runner
         runner.runCodexChat(text: prompt, model: model, resume: sessionID, web: folder == nil && web,
-                            terminal: folder == nil && terminal, effort: effort.argument, imageFolder: folder, images: attachments,
+                            terminal: folder == nil && terminal, browser: folder == nil && turn?.browser == true,
+                            effort: effort.argument, imageFolder: folder, images: attachments,
                             onThread: { [weak self] thread in DispatchQueue.main.async {
                                 guard let self, self.attemptID == id else { return }
                                 self.sessionID = thread
@@ -1127,8 +1160,8 @@ final class ChatSession: ObservableObject {
 
     private func requestApproval(id: String = UUID().uuidString, agent: AIAgent, tool: String, input: [String: Any],
                                  respond: @escaping (Bool) -> Void) {
-        guard state == .waiting, turn?.terminal == true, self.agent == agent else { return respond(false) }
-        if allowAllTools { return respond(true) }
+        guard state == .waiting, turn?.terminal == true || turn?.browser == true, self.agent == agent else { return respond(false) }
+        if allowAllTools || Self.isPassiveBrowserCall(tool: tool, input: input) { return respond(true) }
         approvals.append(ToolApproval(id: id, agent: agent, tool: tool, detail: Self.describe(tool: tool, input: input), respond: respond))
         let timeout = DispatchWorkItem { [weak self] in self?.decide(id, allow: false) }
         approvalTimeouts[id] = timeout
@@ -1161,10 +1194,38 @@ final class ChatSession: ObservableObject {
         approvals.map(\.id).forEach { decide($0, allow: false) }
     }
 
+    /// Claude in Chrome tools that only look: no approval needed.
+    static let browserReadTools = ["tabs_context_mcp", "tabs_create_mcp", "navigate", "read_page", "get_page_text", "find",
+                                   "list_connected_browsers", "select_browser", "switch_browser", "read_console_messages",
+                                   "read_network_requests", "resize_window"]
+
+    /// Screenshots, scrolling, waiting and zooming change nothing: they run without asking.
+    static func isPassiveBrowserCall(tool: String, input: [String: Any]) -> Bool {
+        if tool.hasPrefix("mcp__claude-in-chrome__"), browserReadTools.contains(String(tool.dropFirst("mcp__claude-in-chrome__".count))) { return true }
+        // Codex's browser runs JavaScript against the page: opening, reading and screenshots run freely, any
+        // script that clicks, types, fills, presses, uploads or evaluates code in the page asks first.
+        if tool.hasPrefix("mcp__cua_repl"), let code = input["code"] as? String {
+            let acting = #/(?i)\.(click|dblclick|type|fill|press|keyboard|mouse|selectOption|check|uncheck|upload|setInputFiles|evaluate|dispatchEvent|drag|tap|submit|focus|setValue|clear|goBack|goForward|close)\b/#
+            return code.firstMatch(of: acting) == nil
+        }
+        guard tool == "mcp__claude-in-chrome__computer", let action = input["action"] as? String else { return false }
+        return ["screenshot", "scroll", "scroll_to", "wait", "zoom", "hover", "mouse_move"].contains(action)
+    }
+
     /// Text shown for approval: exactly what would run, capped for display.
     static func describe(tool: String, input: [String: Any]) -> String {
         var text: String
-        if let command = input["command"] as? String {
+        if tool.hasPrefix("mcp__cua_repl"), let code = input["code"] as? String {
+            text = (input["title"] as? String).map { $0 + "\n\n" } ?? ""
+            text += code
+        } else if tool.hasPrefix("mcp__claude-in-chrome__") {
+            // Browser action in plain words: what, where, and the text that would be typed.
+            let name = String(tool.dropFirst("mcp__claude-in-chrome__".count))
+            let parts: [String?] = [input["action"] as? String ?? name, input["url"] as? String, input["ref"].map { "element \($0)" },
+                                    (input["coordinate"] as? [Any]).map { "at " + $0.map { "\($0)" }.joined(separator: ", ") },
+                                    (input["text"] ?? input["value"]).map { "“\($0)”" }, input["code"] as? String ?? input["script"] as? String]
+            text = parts.compactMap { $0 }.joined(separator: " · ")
+        } else if let command = input["command"] as? String {
             text = command
         } else if let path = input["file_path"] as? String {
             text = path
@@ -1435,6 +1496,7 @@ final class ChatSession: ObservableObject {
         runningModel = nil
         runningWeb = nil
         runningTerminal = nil
+        runningBrowser = nil
         runningEffort = nil
     }
 

@@ -92,6 +92,8 @@ struct ChatView: View {
         .onChange(of: draft) { _, _ in selection = slashCommands.isEmpty ? nil : 0 }
         .onChange(of: isHome) { _, _ in selection = nil; focused = true }
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: chat.approvals.first?.id)
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: chat.activity)
+        .animation(.easeInOut(duration: 0.25), value: chat.notice)
         .padding(.vertical, 8)
         .padding(.bottom, 12)
         .overlay(alignment: .bottomTrailing) {
@@ -152,15 +154,16 @@ struct ChatView: View {
 
     @ViewBuilder private var statusViews: some View {
             if let activity = chat.activity {
-                HStack(spacing: 6) {
-                    if chat.depth != .quick || chat.engineRunning {
+                if chat.depth != .quick || chat.engineRunning {
+                    HStack(spacing: 6) {
                         AgentPair(active: chat.state == .waiting)
-                    } else {
-                        let shell = !chat.approvals.isEmpty || (chat.terminalAccess && !chat.webAccess)
-                        Image(systemName: shell ? "terminal" : "globe")
-                            .foregroundStyle(Color(nsColor: shell ? .systemOrange : .systemBlue))
+                        ShimmerText(text: activity, size: 12).id(activity)
                     }
-                    Text(activity).font(.system(size: 11)).foregroundStyle(.ink.opacity(0.8))
+                    .animation(.spring(response: 0.45, dampingFraction: 0.85), value: activity)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                } else {
+                    ActivityIndicator(text: activity, kind: activityKind(activity), size: 12.5)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             if let notice = chat.notice {
@@ -176,6 +179,19 @@ struct ChatView: View {
                 ApprovalCard(approval: approval, waiting: chat.approvals.count - 1, chat: chat)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+    }
+
+    /// Kind of work shown by the status capsule, from the pending request or the step's wording.
+    private func activityKind(_ activity: String) -> ActivityIndicator.Kind {
+        if let request = chat.approvals.first {
+            _ = request
+            return .approval
+        }
+        if activity == L("Using the browser…") { return .browser }
+        if activity == L("Searching the web…") || activity == L("Reading a web page…") { return .web }
+        if activity == L("Preparing a command…") || activity == L("Running…") || activity == L("Preparing a file change…") { return .terminal }
+        if chat.browserAccess && !chat.terminalAccess && !chat.webAccess { return .browser }
+        return chat.webAccess ? .web : .thinking
     }
 
     /// One line: the model (menu), then the utilities. Everything about the message is in the composer.
@@ -400,6 +416,9 @@ struct ChatView: View {
                     tool("terminal", chat.terminalAccess ? L("Terminal on: the agent can run commands on this Mac, each one approved by you")
                                                          : L("Let the agent run commands on this Mac (you approve each one)"),
                          on: chat.terminalAccess, tint: .systemOrange) { chat.toggleTerminal() }
+                    tool("macwindow.and.cursorarrow", chat.browserAccess ? L("Browser on: the agent reads pages freely and asks you before clicking, typing or sending anything")
+                                                                         : L("Let the agent use your web browser (you approve every click and entry)"),
+                         on: chat.browserAccess, tint: .systemTeal) { chat.toggleBrowser() }
                     tool("notch.ephemeral", chat.kept ? L("Saved in history · click to make this conversation ephemeral")
                                                 : L("Ephemeral: not saved, erased when closed · click to save it"),
                          on: !chat.kept, tint: .systemPurple) { chat.toggleEphemeral() }
@@ -573,6 +592,7 @@ struct ChatView: View {
         case .new: chat.newConversation()
         case .web: if rest.isEmpty || !chat.webAccess { chat.toggleWeb() }
         case .terminal: if rest.isEmpty || !chat.terminalAccess { chat.toggleTerminal() }
+        case .browser: if rest.isEmpty || !chat.browserAccess { chat.toggleBrowser() }
         case .quick: chat.selectDepth(.quick)
         case .verified: chat.selectDepth(.verified)
         case .debate: chat.selectDepth(.debate)

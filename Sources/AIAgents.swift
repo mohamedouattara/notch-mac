@@ -174,12 +174,12 @@ final class CLIRunner {
     }
 
     /// Conversation avec Codex : un appel par message, en reprenant la session (`codex exec resume`).
-    func runCodexChat(text: String, model: String, resume: String?, web: Bool = false, terminal: Bool = false,
+    func runCodexChat(text: String, model: String, resume: String?, web: Bool = false, terminal: Bool = false, browser: Bool = false,
                       effort: String? = nil, imageFolder: URL? = nil, images: [URL] = [],
                       onThread: @escaping (String) -> Void,
                       onText: @escaping (String) -> Void, onTool: ((ToolTrace) -> Void)? = nil,
                       onFinish: @escaping (String?) -> Void) {
-        run(agent: .codex, model: model, instructions: "", input: text, web: web, terminal: terminal, effort: effort,
+        run(agent: .codex, model: model, instructions: "", input: text, web: web, terminal: terminal, browser: browser, effort: effort,
             codexResume: resume, onThread: onThread, imageFolder: imageFolder, images: images, onText: onText,
             onTool: onTool, onFinish: onFinish)
     }
@@ -189,7 +189,7 @@ final class CLIRunner {
     /// `terminal` (Codex chat only) lets the agent run commands on the Mac, each one approved by the user in the chat
     /// through a `PreToolUse` hook (`tools/codex-approval`), which denies when Notch gives no answer.
     func run(agent: AIAgent, model: String, instructions: String, input: String, web: Bool = false, terminal: Bool = false,
-             effort: String? = nil,
+             browser: Bool = false, effort: String? = nil,
              codexResume: String? = nil,
              onThread: ((String) -> Void)? = nil,
              imageFolder: URL? = nil, images: [URL] = [], trackUsage: Bool = true,
@@ -223,7 +223,7 @@ final class CLIRunner {
                          "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true"]
             }
             if let codexResume { args += ["resume", codexResume] }
-            if shell {
+            if shell || browser {
                 // Only Notch's hook decides: every tool call waits for the user's answer in the chat.
                 // The hook command goes through a shell: single quotes keep "Application Support" in one piece.
                 let hook = "'" + Self.codexApprovalHook.path + "'"
@@ -236,7 +236,8 @@ final class CLIRunner {
                      "-c", "model_reasoning_effort=\"\(effort ?? "low")\""]
             if !chat { args += ["--ephemeral"] }
             args += ["-c", web ? "web_search=\"live\"" : "web_search=\"disabled\""]
-            args += CodexConfig.lightweightOverrides()
+            // Browser: Codex's browser and computer use plugins stay on; otherwise they are off for a faster start.
+            if !browser { args += CodexConfig.lightweightOverrides() }
             if !model.isEmpty { args += ["-m", model] }
             for image in images { args += ["-i", image.path] }   // images to analyze, attached to the prompt
             args.append("-")

@@ -10,15 +10,19 @@ struct UsageGauge: View {
         let windows = usage.windows(agent)
         let short = windows.first(where: \.isShort)
         let weekly = windows.first(where: \.isWeekly)
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             if short == nil && weekly == nil {
                 Image(systemName: "chart.bar.xaxis").font(.system(size: 14, weight: .semibold))
             } else {
-                if let short { bar(L("5 h"), short) }
-                if let weekly { bar(L("Week"), weekly) }
+                if let short { meter(L("5 h"), short) }
+                if short != nil && weekly != nil {
+                    Rectangle().fill(.ink.opacity(0.12)).frame(width: 1, height: 16)
+                }
+                if let weekly { meter(L("Week"), weekly) }
             }
         }
         .foregroundStyle(.ink.opacity(0.75))
+        .fixedSize()
         .padding(.horizontal, 10).frame(height: 30)
         .background(Capsule().fill(.ink.opacity(0.07)))
         .help(help(short: short, weekly: weekly))
@@ -26,18 +30,26 @@ struct UsageGauge: View {
         .accessibilityLabel(help(short: short, weekly: weekly))
     }
 
-    private func bar(_ title: String, _ limit: ModelUsage.Limit) -> some View {
+    /// Ring in the color of the level (green, orange from 70 %, red from 90 %), the share, then the window.
+    private func meter(_ title: String, _ limit: ModelUsage.Limit) -> some View {
         let fraction = limit.reached ? 1 : (limit.fraction ?? 0)
-        return HStack(spacing: 4) {
-            Text(title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.ink.opacity(0.55))
-            ZStack(alignment: .leading) {
-                Capsule().fill(.ink.opacity(0.15))
-                Capsule().fill(Self.color(fraction)).frame(width: max(3, 30 * fraction))
+        let color = Self.color(fraction)
+        let known = limit.fraction != nil || limit.reached
+        return HStack(spacing: 5) {
+            ZStack {
+                Circle().stroke(.ink.opacity(0.14), lineWidth: 3)
+                Circle().trim(from: 0, to: max(0.02, fraction))
+                    .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
             }
-            .frame(width: 30, height: 6)
-            Text(limit.fraction == nil && !limit.reached ? "—" : "\(Int((fraction * 100).rounded())) %")
-                .font(.system(size: 11.5, weight: .medium)).monospacedDigit()
+            .frame(width: 15, height: 15)
+            .animation(.easeOut(duration: 0.4), value: fraction)
+            Text(known ? "\(Int((fraction * 100).rounded())) %" : "—")
+                .font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(fraction >= 0.7 ? color : .ink.opacity(0.85))
+            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.ink.opacity(0.5))
         }
+        .lineLimit(1).fixedSize()
     }
 
     static func color(_ fraction: Double) -> Color {

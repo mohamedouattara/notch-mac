@@ -155,6 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let requestedDepth { chat.depth = requestedDepth }
             if let web = value("web") { chat.webAccess = web == "1" }
             if let terminal = value("terminal") { chat.terminalAccess = terminal == "1" }
+            if let browser = value("browser") { chat.browserAccess = browser == "1" }
             chat.send(text, attachClipboard: false)
             return .init(status: 200, json: ["ok": true])
         case ("POST", "chat", 2) where parts[1] == "organize":
@@ -173,7 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let chat = island?.chat else { return .init(status: 404, json: [:]) }
             var data: [String: Any] = ["label": chat.label, "state": chat.state == .waiting ? "waiting" : "idle",
                                        "agent": chat.agent.rawValue, "model": chat.model, "effort": chat.effort.rawValue,
-                                       "depth": chat.depth.rawValue, "web": chat.webAccess, "terminal": chat.terminalAccess,
+                                       "depth": chat.depth.rawValue, "web": chat.webAccess, "terminal": chat.terminalAccess, "browser": chat.browserAccess,
                                        "approvals": chat.approvals.map { ["agent": $0.agent.rawValue, "tool": $0.tool, "detail": $0.detail] },
                                        "messages": chat.messages.map { ["role": $0.role.rawValue, "text": $0.text] }]
             if let reason = chat.multiAgentUnavailable { data["multiAgentUnavailable"] = reason }

@@ -4,7 +4,7 @@ import AppKit
 /// Commands typed after "/" in the chat field: toggles, answer depth and quick actions, without the mouse.
 /// French and English names are both accepted, accents optional (`/débat`, `/debat`, `/debate`).
 enum SlashCommand: String, CaseIterable, Identifiable {
-    case new, web, terminal, quick, verified, debate, ephemeral, image, summarize, rephrase, translate, explain
+    case new, web, terminal, browser, quick, verified, debate, ephemeral, image, summarize, rephrase, translate, explain
 
     var id: String { rawValue }
 
@@ -13,6 +13,7 @@ enum SlashCommand: String, CaseIterable, Identifiable {
         case .new: "nouveau"
         case .web: "web"
         case .terminal: "terminal"
+        case .browser: "navigateur"
         case .quick: "rapide"
         case .verified: "verifie"
         case .debate: "debat"
@@ -31,6 +32,7 @@ enum SlashCommand: String, CaseIterable, Identifiable {
         case .ephemeral: names += ["private", "prive", "privee"]
         case .summarize: names += ["resume"]
         case .terminal: names += ["term", "shell"]
+        case .browser: names += ["chrome", "computer", "ordinateur"]
         default: break
         }
         return names
@@ -44,6 +46,7 @@ enum SlashCommand: String, CaseIterable, Identifiable {
         case .new: L("New conversation")
         case .web: L("Web on or off")
         case .terminal: L("Terminal on or off")
+        case .browser: L("Browser on or off")
         case .quick: L("Quick answer")
         case .verified: L("Verified answer")
         case .debate: L("Debate between Claude and Codex")
@@ -58,6 +61,7 @@ enum SlashCommand: String, CaseIterable, Identifiable {
         case .new: "square.and.pencil"
         case .web: "globe"
         case .terminal: "terminal"
+        case .browser: "macwindow.and.cursorarrow"
         case .quick: "hare"
         case .verified: "checkmark.seal"
         case .debate: "person.2.wave.2"
@@ -280,14 +284,19 @@ struct HomePalette: View {
         Group {
             switch item {
             case .ask(let text):
-                line(symbol: "return", title: String(format: L("Ask “%@”"), text), detail: nil, trailing: "↩", selected: selected)
+                line(symbol: "return", title: String(format: L("Ask “%@”"), text), detail: nil, trailing: "↩", selected: selected,
+                     hover: hovered == item.id)
                     .onTapGesture { onActivate(item) }
             case .command(let command):
-                line(symbol: command.symbol, title: command.name, detail: command.title, trailing: nil, selected: selected)
+                line(symbol: command.symbol, title: command.name, detail: command.title, trailing: nil, selected: selected,
+                     hover: hovered == item.id)
                     .onTapGesture { onActivate(item) }
             case .conversation(let c, let excerpt):
                 conversationRow(c, excerpt: excerpt, selected: selected)
             }
+        }
+        .onHover { inside in
+            if inside { hovered = item.id } else if hovered == item.id { hovered = nil }
         }
         .id(item.id)
     }
@@ -315,7 +324,8 @@ struct HomePalette: View {
                 .onAppear { renameFocused = true }
         } else {
             line(symbol: c.pinned == true ? "pin.fill" : "bubble.left", title: c.title, detail: excerpt,
-                 trailing: hovered == c.id.uuidString ? nil : Self.time(c.date), selected: selected) {
+                 trailing: hovered == c.id.uuidString ? nil : Self.time(c.date), selected: selected,
+                 hover: hovered == c.id.uuidString) {
                 if hovered == c.id.uuidString {
                     HStack(spacing: 8) {
                         smallButton(c.pinned == true ? "pin.slash" : "pin", c.pinned == true ? L("Unpin") : L("Pin")) { chat.togglePin(c.id) }
@@ -343,7 +353,7 @@ struct HomePalette: View {
         }
     }
 
-    private func line(symbol: String, title: String, detail: String?, trailing: String?, selected: Bool,
+    private func line(symbol: String, title: String, detail: String?, trailing: String?, selected: Bool, hover: Bool = false,
                       @ViewBuilder accessory: () -> some View = { EmptyView() }) -> some View {
         HStack(spacing: 8) {
             ChatIcon(name: symbol, size: 12).frame(width: 16).foregroundStyle(.ink.opacity(0.6))
@@ -361,7 +371,10 @@ struct HomePalette: View {
         }
         .font(.system(size: 12))
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 7).fill(.ink.opacity(selected ? 0.16 : 0.0001)))
+        // Hover as in the Claude and ChatGPT sidebars: a soft highlight that fades in and out.
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(.ink.opacity(selected ? 0.16 : hover ? 0.08 : 0.0001)))
+        .animation(.easeOut(duration: Motion.reduced ? 0 : 0.15), value: hover)
         .contentShape(Rectangle())
         .padding(.horizontal, 8)
     }

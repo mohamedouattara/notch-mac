@@ -427,6 +427,11 @@ final class IslandController {
             return true
         }
         guard modifiers == .command || modifiers == [.command, .shift] else { return false }
+        // ⌘N new conversation, ⌘K home (search and history): the current conversation stays in history.
+        if modifiers == .command, event.keyCode == UInt16(kVK_ANSI_N) || event.keyCode == UInt16(kVK_ANSI_K) {
+            chat.newConversation()
+            return true
+        }
         let keys = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3]
         guard let index = keys.firstIndex(of: Int(event.keyCode)) else { return false }
         chat.selectDepth(AnswerDepth.allCases[index])
@@ -450,10 +455,13 @@ final class IslandController {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
-    func openChat(resume conversation: SavedConversation? = nil) {
+    /// `fresh`: always a new conversation (menu "New conversation"); otherwise the last one comes back if recent.
+    func openChat(resume conversation: SavedConversation? = nil, fresh: Bool = false) {
         if isHidden { setHidden(false) }
         LatencyBench.shared.refreshIfNeeded()          // au plus toutes les 6 h, sur secteur seulement
         if let conversation { chat.resume(conversation) }
+        else if chat.open, fresh { chat.newConversation() }
+        else if !chat.open, !fresh, let recent = chat.resumable { chat.resume(recent) }
         else if !chat.open {
             let r = ai.resolved
             chat.start(agent: r.agent, model: r.model, auto: ai.auto)

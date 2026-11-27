@@ -13,18 +13,74 @@ struct ChatView: View {
     @State private var fileError: String?
     @State private var createImage = false
     @State private var showUsage = false
+    /// Row chosen with ↑↓ in the palette or the "/" suggestions (nil: Return sends the draft).
+    @State private var selection: Int?
     @FocusState private var focused: Bool
+
+    /// No message yet: the chat shows its home (search, history, commands) under the field.
+    private var isHome: Bool { chat.messages.isEmpty }
+
+    /// "/te" without a space yet: matching commands.
+    private var slashCommands: [SlashCommand] {
+        let text = draft.trimmingCharacters(in: .whitespaces)
+        guard text.hasPrefix("/"), !text.contains(where: \.isWhitespace) else { return [] }
+        return SlashCommand.matching(String(text.dropFirst()))
+    }
+
+    /// Rows reachable with the keyboard, in display order.
+    private var paletteItems: [PaletteItem] {
+        let commands = slashCommands
+        if !commands.isEmpty || draft.hasPrefix("/") { return commands.map { .command($0) } }
+        guard isHome else { return [] }
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return HistorySections.group(chat.saved).flatMap(\.items).map { .conversation($0, excerpt: nil) } }
+        return [.ask(text)] + chat.search(text).prefix(30).map { .conversation($0.conversation, excerpt: $0.excerpt) }
+    }
 
     var body: some View {
         VStack(spacing: 8) {
             header
+            if isHome {
+                // Home: the field first, as in Spotlight; history and commands below, filtered as you type.
+                inputBar
+                statusViews
+                HomePalette(chat: chat, query: draft.trimmingCharacters(in: .whitespacesAndNewlines), items: paletteItems,
+                            selection: selection, onActivate: activate, onCommand: { run($0, rest: "") })
+            } else {
+                messageList
+                statusViews
+                if !slashCommands.isEmpty {
+                    SlashSuggestions(commands: slashCommands, selection: selection) { run($0, rest: "") }
+                }
+                inputBar
+            }
+        }
+        .onChange(of: draft) { _, _ in selection = slashCommands.isEmpty ? nil : 0 }
+        .onChange(of: isHome) { _, _ in selection = nil; focused = true }
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: chat.approvals.first?.id)
+        .padding(.vertical, 8)
+        .padding(.bottom, 12)
+        .overlay(alignment: .bottomTrailing) {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.5))
+                .frame(width: 28, height: 20)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .onChanged { _ in onResize(.drag(NSEvent.mouseLocation)) }
+                    .onEnded { _ in onResize(.endDrag) })
+                .help(L("Drag to resize the chat"))
+                .accessibilityHidden(true)
+        }
+        .onAppear { focused = true }
+        .onChange(of: chat.open) { _, open in if open { focused = true } }
+        .onExitCommand { chat.close() }
+    }
+
+    private var messageList: some View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
-                        if chat.messages.isEmpty {
-                            EmptyChat()
-                            recentChats
-                        }
                         ForEach(chat.messages) { message in
                             let isLast = message.id == chat.messages.last?.id
                             VStack(alignment: .leading, spacing: 4) {
@@ -50,6 +106,9 @@ struct ChatView: View {
                     withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
             }
+    }
+
+    @ViewBuilder private var statusViews: some View {
             if let activity = chat.activity {
                 HStack(spacing: 6) {
                     if chat.depth != .quick || chat.engineRunning {
@@ -75,26 +134,6 @@ struct ChatView: View {
                 ApprovalCard(approval: approval, waiting: chat.approvals.count - 1, chat: chat)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            inputBar
-        }
-        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: chat.approvals.first?.id)
-        .padding(.vertical, 8)
-        .padding(.bottom, 12)
-        .overlay(alignment: .bottomTrailing) {
-            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.5))
-                .frame(width: 28, height: 20)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                    .onChanged { _ in onResize(.drag(NSEvent.mouseLocation)) }
-                    .onEnded { _ in onResize(.endDrag) })
-                .help(L("Drag to resize the chat"))
-                .accessibilityHidden(true)
-        }
-        .onAppear { focused = true }
-        .onChange(of: chat.open) { _, open in if open { focused = true } }
-        .onExitCommand { chat.close() }
     }
 
     /// En-tête sur deux lignes : modèle utilisé et fermeture, puis les commandes de la conversation.
@@ -119,10 +158,15 @@ struct ChatView: View {
                             help: chat.terminalAccess ? L("Terminal on: the agent can run commands on this Mac, each one approved by you")
                                                       : L("Let the agent run commands on this Mac (you approve each one)"),
                             tint: chat.terminalAccess ? Color(nsColor: .systemOrange) : nil) { chat.toggleTerminal() }
-                labelButton(chat.kept ? "bookmark.fill" : "bookmark", chat.kept ? L("Saved") : L("Save"),
-                            help: chat.kept ? L("Conversation saved in history (click to remove)") : L("Save this conversation in history"),
-                            tint: chat.kept ? Color(nsColor: .systemYellow) : nil) { chat.toggleKeep() }
-                historyMenu
+                labelButton(chat.kept ? "eye" : "eye.slash", L("Ephemeral"),
+                            help: chat.kept ? L("Saved in history · click to make this conversation ephemeral")
+                                            : L("Ephemeral: not saved, erased when closed · click to save it"),
+                            tint: chat.kept ? nil : Color(nsColor: .systemPurple)) { chat.toggleEphemeral() }
+                if !isHome {
+                    labelButton("square.and.pencil", L("New"), help: L("New conversation · history and search (⌘N)")) {
+                        chat.newConversation()
+                    }
+                }
                 Spacer(minLength: 0)
                 labelButton("doc.on.doc", L("Copy"), help: L("Copy the last answer")) { chat.copyLast() }
             }
@@ -247,7 +291,7 @@ struct ChatView: View {
             iconButton("photo.badge.plus", createImage ? L("Image creation on · Codex") : L("Create an image with Codex"),
                        tint: createImage ? Color(nsColor: .controlAccentColor) : nil) { createImage.toggle() }
                 .disabled(chat.state == .waiting)
-            TextField(L("Ask…"), text: $draft, axis: .vertical)
+            TextField(isHome ? L("Ask, search your chats or type /…") : L("Ask… or type /"), text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .foregroundStyle(.white)
@@ -256,7 +300,25 @@ struct ChatView: View {
                 .onSubmit(send)
                 .onKeyPress(keys: [.return], phases: .down) { press in
                     if press.modifiers.contains(.option) || press.modifiers.contains(.shift) { return .ignored }
-                    send()
+                    if let selection, paletteItems.indices.contains(selection) { activate(paletteItems[selection]) }
+                    else { send() }
+                    return .handled
+                }
+                .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
+                    let items = paletteItems
+                    guard !items.isEmpty, !draft.contains("\n") else { return .ignored }
+                    let down = press.key == .downArrow
+                    switch selection {
+                    case nil: selection = down ? 0 : nil
+                    case let i?: selection = down ? min(i + 1, items.count - 1) : (i == 0 ? nil : i - 1)
+                    }
+                    return .handled
+                }
+                .onKeyPress(keys: [.tab], phases: .down) { _ in
+                    // Tab completes the "/" command so that text can follow.
+                    let commands = slashCommands
+                    guard !commands.isEmpty else { return .ignored }
+                    draft = commands[min(selection ?? 0, commands.count - 1)].name + " "
                     return .handled
                 }
                 .padding(.horizontal, 10).padding(.vertical, 7)
@@ -274,34 +336,6 @@ struct ChatView: View {
             .help(chat.state == .waiting ? L("Stop") : L("Send"))
             .accessibilityLabel(chat.state == .waiting ? L("Stop") : L("Send"))
         }
-        }
-    }
-
-    @ViewBuilder private var recentChats: some View {
-        if !chat.saved.isEmpty {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(L("Recent saved chats"))
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
-                ForEach(chat.saved.prefix(5)) { conversation in
-                    Button {
-                        chat.resume(conversation)
-                        focused = true
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "bookmark")
-                            Text(conversation.title).lineLimit(1)
-                            Spacer(minLength: 8)
-                            Text(conversation.date.formatted(date: .abbreviated, time: .omitted))
-                                .font(.system(size: 10)).foregroundStyle(.white.opacity(0.55))
-                        }
-                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.9))
-                        .padding(.horizontal, 9).padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.08)))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 14).padding(.top, 8)
         }
     }
 
@@ -363,28 +397,6 @@ struct ChatView: View {
         }
     }
 
-    /// Historique : conversations gardées (reprise avec leur contexte) et dossier où elles sont enregistrées.
-    private var historyMenu: some View {
-        Menu {
-            if chat.saved.isEmpty {
-                Text(L("No saved conversations"))
-            } else {
-                ForEach(chat.saved.prefix(15)) { c in
-                    Button(c.title) { chat.resume(c) }
-                }
-            }
-            Divider()
-            Button(L("Show folder in Finder")) {
-                NSWorkspace.shared.activateFileViewerSelecting([ChatSession.storeFolder.appendingPathComponent("conversations.json")])
-            }
-        } label: {
-            Label(L("History"), systemImage: "clock.arrow.circlepath").font(.system(size: 11, weight: .semibold))
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help(L("Saved conversations"))
-    }
-
     private func labelButton(_ symbol: String, _ title: String, help: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: symbol).font(.system(size: 11, weight: .semibold))
@@ -398,7 +410,48 @@ struct ChatView: View {
         .accessibilityLabel(help)
     }
 
+    /// Return on a palette row: ask, reopen a conversation, or run a command.
+    private func activate(_ item: PaletteItem) {
+        switch item {
+        case .ask: send()
+        case .conversation(let c, _):
+            draft = ""
+            chat.resume(c)
+        case .command(let command): run(command, rest: "")
+        }
+        selection = nil
+        focused = true
+    }
+
+    /// Runs a "/" command. Text after it is sent (toggles, depth) or transformed (quick actions; clipboard when empty).
+    private func run(_ command: SlashCommand, rest: String) {
+        draft = ""
+        selection = nil
+        focused = true
+        if let action = command.action {
+            return chat.apply(action, to: rest.isEmpty ? NSPasteboard.general.string(forType: .string) ?? "" : rest)
+        }
+        switch command {
+        case .new: chat.newConversation()
+        case .web: if rest.isEmpty || !chat.webAccess { chat.toggleWeb() }
+        case .terminal: if rest.isEmpty || !chat.terminalAccess { chat.toggleTerminal() }
+        case .quick: chat.selectDepth(.quick)
+        case .verified: chat.selectDepth(.verified)
+        case .debate: chat.selectDepth(.debate)
+        case .ephemeral: chat.toggleEphemeral()
+        case .image: createImage = true
+        default: break
+        }
+        if !rest.isEmpty {
+            chat.send(rest, attachClipboard: attach, document: document, image: createImage)
+            attach = false; document = nil; createImage = false
+        }
+    }
+
     private func send() {
+        if let parsed = SlashCommand.parse(draft.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            return run(parsed.command, rest: parsed.rest)
+        }
         let text = draft
         guard chat.state != .waiting, !fileLoading,
               document != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -590,7 +643,7 @@ struct EmptyChat: View {
             Text(L("Ask anything")).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
             Text(L("Claude Code and Codex, through the CLIs on this Mac. Quick, Verified or Debate. Markdown, web, English or French."))
                 .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)).multilineTextAlignment(.center)
-            Text(L("⌥↩ new line · ⌘1 ⌘2 ⌘3 depth · Esc close"))
+            Text(L("↑↓ choose · / commands · ⌘N new · ⌘1 ⌘2 ⌘3 depth · Esc close"))
                 .font(.system(size: 10)).foregroundStyle(.white.opacity(0.35))
         }
         .frame(maxWidth: .infinity).padding(.top, 24).padding(.horizontal, 20)

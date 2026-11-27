@@ -6,6 +6,10 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 
 ### Attention and chat
 
+- Save chats by default, as in ChatGPT or Claude, with an Ephemeral switch per conversation. Control–Option–Space brings back the last conversation when it was closed less than 30 minutes ago; Command–N or Command–K starts a new one.
+- Open the chat on a home palette: one field asks, searches titles and messages of saved chats (accents ignored), and lists history by day with pin, rename and delete. Arrow keys choose a row.
+- Type `/` for commands in French or English (`/terminal`, `/web`, `/debat`, `/ephemere`, `/traduire`…). Text after a command is sent or transformed; Tab completes.
+- Alert for agent requests when the terminal is minimized or hidden.
 - Add a Terminal option to the chat, next to Web: Claude Code or Codex can run commands on the Mac, and each command is shown in full for approval in the chat. Unanswered requests are denied.
 - Open chat directly from the idle notch. See the five most recently saved conversations and resume one with a click.
 - Attach text, CSV, code and text-based PDFs for analysis, or create images and animated GIFs with Codex and preview them in the conversation.

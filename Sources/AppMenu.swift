@@ -238,7 +238,7 @@ final class AppMenu: NSObject, NSMenuDelegate {
         }
     }
 
-    @objc private func newChat() { island.openChat() }
+    @objc private func newChat() { island.openChat(fresh: true) }
 
     @objc private func openActivities() { island.openActivities(keyboard: true) }
 

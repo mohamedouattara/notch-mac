@@ -53,6 +53,10 @@ struct SavedConversation: Identifiable, Codable {
     var sessionID: String?
     var messages: [ChatMessage]
     var effort: ChatEffort? = nil
+    /// Pinned conversations stay at the top of the home list.
+    var pinned: Bool? = nil
+    /// Title chosen by the user: no longer replaced by the first message.
+    var renamed: Bool? = nil
 }
 
 enum ChatEffort: String, CaseIterable, Identifiable, Codable {
@@ -84,7 +88,8 @@ final class ChatSession: ObservableObject {
     @Published private(set) var messages: [ChatMessage] = []
     @Published private(set) var state: State = .idle
     @Published private(set) var label = ""
-    @Published private(set) var kept = false
+    /// Saved in history. True by default, as in ChatGPT or Claude; false = ephemeral conversation, erased when closed.
+    @Published private(set) var kept = true
     @Published var open = false
     @Published private(set) var saved: [SavedConversation] = []
     /// Mode automatique : niveau évalué à chaque message (il ne fait que monter), modèle le plus rapide parmi les adaptés.
@@ -177,7 +182,7 @@ final class ChatSession: ObservableObject {
 
     /// Ouvre une nouvelle conversation avec l'agent et le modèle choisis (ou les plus rapides en mode automatique).
     func start(agent: AIAgent, model: String, auto: Bool = false) {
-        if !messages.isEmpty { close() }
+        if !messages.isEmpty { endConversation() }
         self.auto = auto
         allowAllTools = false
         tier = nil
@@ -191,7 +196,7 @@ final class ChatSession: ObservableObject {
         conversationID = UUID()
         sessionID = nil
         needsHistory = false
-        kept = false
+        kept = true
         messages = []
         state = .idle
         label = auto ? L("Auto · the model adapts to each message")
@@ -201,7 +206,7 @@ final class ChatSession: ObservableObject {
 
     /// Reprend une conversation gardée : l'agent retrouve sa session et son contexte.
     func resume(_ c: SavedConversation) {
-        if !messages.isEmpty { close() }
+        if !messages.isEmpty { endConversation() }
         agent = AIAgent(rawValue: c.agent) ?? .claudeCode
         model = c.model
         conversationID = c.id
@@ -222,8 +227,27 @@ final class ChatSession: ObservableObject {
         open = true
     }
 
-    /// Ferme la conversation. Non gardée : rien n'est conservé (trace de l'agent comprise).
+    /// Ferme la conversation. Éphémère : rien n'est conservé (trace de l'agent comprise).
     func close() {
+        endConversation()
+        open = false
+    }
+
+    /// New conversation in the open chat (⌘N, /new): the current one stays in history unless it is ephemeral.
+    func newConversation() {
+        guard state != .waiting else { return }
+        start(agent: agent, model: model, auto: auto)
+    }
+
+    /// Last conversation closed less than 30 minutes ago: ⌃⌥Space brings it back instead of an empty chat.
+    var resumable: SavedConversation? {
+        guard let last = lastClosed, Date().timeIntervalSince(last.date) < 30 * 60 else { return nil }
+        return saved.first { $0.id == last.id }
+    }
+    private var lastClosed: (id: UUID, date: Date)?
+
+    private func endConversation() {
+        if kept && !messages.isEmpty { lastClosed = (conversationID, Date()) }
         denyPendingApprovals()
         allowAllTools = false
         cancelDebate()
@@ -245,7 +269,6 @@ final class ChatSession: ObservableObject {
         state = .idle
         notice = nil
         activity = nil
-        open = false
     }
 
     func selectModel(agent: AIAgent, model: String) {
@@ -300,15 +323,49 @@ final class ChatSession: ObservableObject {
         needsHistory = !messages.isEmpty
     }
 
-    func toggleKeep() {
+    /// Ephemeral conversation: removed from history now, erased with the agent's trace when closed.
+    func toggleEphemeral() {
         kept.toggle()
         if kept {
             persist()
-            show(L("Conversation saved. Find it with the History button, or in the Notch menu > Saved conversations."))
+            show(L("Conversation saved in history."))
         } else {
             saved.removeAll { $0.id == conversationID }
             writeSaved()
-            show(L("Conversation removed from history: it will be deleted when closed."))
+            show(L("Ephemeral conversation: not saved, erased when closed."))
+        }
+    }
+
+    func togglePin(_ id: UUID) {
+        guard let i = saved.firstIndex(where: { $0.id == id }) else { return }
+        saved[i].pinned = saved[i].pinned == true ? nil : true
+        writeSaved()
+    }
+
+    func rename(_ id: UUID, to title: String) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, let i = saved.firstIndex(where: { $0.id == id }) else { return }
+        saved[i].title = String(title.prefix(80))
+        saved[i].renamed = true
+        writeSaved()
+    }
+
+    /// Saved conversations matching `query` in their title or messages (case and accents ignored), most recent first,
+    /// with an excerpt around the first match in the messages.
+    func search(_ query: String) -> [(conversation: SavedConversation, excerpt: String?)] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return [] }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        return saved.compactMap { c in
+            for m in c.messages {
+                guard let r = m.text.range(of: q, options: options) else { continue }
+                let start = m.text.index(r.lowerBound, offsetBy: -40, limitedBy: m.text.startIndex) ?? m.text.startIndex
+                let end = m.text.index(r.upperBound, offsetBy: 80, limitedBy: m.text.endIndex) ?? m.text.endIndex
+                let excerpt = (start > m.text.startIndex ? "…" : "") + m.text[start..<end]
+                    .replacingOccurrences(of: "\n", with: " ") + (end < m.text.endIndex ? "…" : "")
+                return (c, excerpt)
+            }
+            return c.title.range(of: q, options: options) != nil ? (c, nil) : nil
         }
     }
 
@@ -341,7 +398,7 @@ final class ChatSession: ObservableObject {
             Self.deleteAgentTrace(sessionID: s, agent: AIAgent(rawValue: c.agent) ?? .claudeCode)
         }
         saved.removeAll { $0.id == id }
-        if id == conversationID, open { kept = false }
+        if id == conversationID, open { kept = false }   // the open conversation becomes ephemeral
         else { ChatImage.remove(id) }
         writeSaved()
     }
@@ -978,16 +1035,21 @@ final class ChatSession: ObservableObject {
     // MARK: Historique
 
     private func persist() {
-        let title = messages.first { $0.role == .user }.map { String($0.text.prefix(60)) } ?? "Conversation"
-        let c = SavedConversation(id: conversationID, title: title, date: Date(), agent: agent.rawValue, model: model,
+        guard !messages.isEmpty else { return }
+        let previous = saved.first { $0.id == conversationID }
+        let first = messages.first { $0.role == .user }.map { $0.text.replacingOccurrences(of: "\n", with: " ") }
+        let title = previous?.renamed == true ? previous!.title : first.map { String($0.prefix(60)) } ?? "Conversation"
+        var c = SavedConversation(id: conversationID, title: title, date: Date(), agent: agent.rawValue, model: model,
                                   sessionID: sessionID, messages: messages, effort: effort)
+        c.pinned = previous?.pinned
+        c.renamed = previous?.renamed
         saved.removeAll { $0.id == conversationID }
         saved.insert(c, at: 0)
         writeSaved()
     }
 
     private func writeSaved() {
-        if let data = try? JSONEncoder().encode(Array(saved.prefix(50))) { try? data.write(to: storeURL, options: .atomic) }
+        if let data = try? JSONEncoder().encode(Array(saved.prefix(500))) { try? data.write(to: storeURL, options: .atomic) }
     }
 
     /// Efface la trace qu'un agent garde d'une session (fichier de transcription nommé d'après son identifiant).

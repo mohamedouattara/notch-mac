@@ -67,7 +67,9 @@ final class IslandModel: ObservableObject {
     static let maxRows = 6
     static let aiBarHeight: CGFloat = 40
     static let aiResultHeight: CGFloat = 280
-    static let defaultChatSize = CGSize(width: expandedWidth, height: 380)
+    /// Wide enough for a 15 pt reading column, as in the Claude and ChatGPT apps.
+    static let defaultChatSize = CGSize(width: 680, height: 600)
+    private static let minimumChatWidth: CGFloat = expandedWidth
     static let panelSidePadding: CGFloat = 80
     private static let minimumChatHeight: CGFloat = 300
     @Published var chatSize = IslandModel.defaultChatSize
@@ -92,7 +94,7 @@ final class IslandModel: ObservableObject {
 
     func fittingChatSize(_ size: CGSize) -> CGSize {
         let limit = maximumChatSize
-        return CGSize(width: min(max(Self.defaultChatSize.width, size.width), limit.width),
+        return CGSize(width: min(max(Self.minimumChatWidth, size.width), limit.width),
                       height: min(max(Self.minimumChatHeight, size.height), limit.height))
     }
 
@@ -147,6 +149,7 @@ final class IslandController {
     private var pendingClose: DispatchWorkItem?
     private var keyboardOpen = false
     private static let chatSizeKey = "chatWindowSize"
+    private static let legacyChatWidth: CGFloat = 470
     private var preferredChatSize = IslandModel.defaultChatSize
     private var resizeStart: (cursor: CGPoint, size: CGSize)?
     /// Île masquée depuis le menu (le bus continue de recevoir les activités).
@@ -190,6 +193,11 @@ final class IslandController {
         if let saved = UserDefaults.standard.array(forKey: Self.chatSizeKey) as? [Double], saved.count == 2,
            saved[0].isFinite, saved[1].isFinite, saved[0] > 0, saved[1] > 0 {
             preferredChatSize = CGSize(width: saved[0], height: saved[1])
+            // Size saved by Notch ≤ 0.3 at the old 12.5 pt text: move to the new reading size once.
+            if !UserDefaults.standard.bool(forKey: "chatReadingSizeMigrated") {
+                UserDefaults.standard.set(true, forKey: "chatReadingSizeMigrated")
+                if saved[0] <= Self.legacyChatWidth { preferredChatSize = IslandModel.defaultChatSize }
+            }
         }
 
         let view = IslandView(model: model, store: store, ai: ai, chat: chat, media: NowPlayingService.shared,
@@ -434,6 +442,13 @@ final class IslandController {
             return true
         }
         guard modifiers == .command || modifiers == [.command, .shift] else { return false }
+        // ⌘+ ⌘− ⌘0: text size, as in browsers and the Claude and ChatGPT apps (⌘= and ⇧⌘= count as ⌘+).
+        switch Int(event.keyCode) {
+        case kVK_ANSI_Equal, kVK_ANSI_KeypadPlus: ChatTypography.step(1); return true
+        case kVK_ANSI_Minus, kVK_ANSI_KeypadMinus: ChatTypography.step(-1); return true
+        case kVK_ANSI_0 where modifiers == .command: ChatTypography.reset(); return true
+        default: break
+        }
         // ⌘N new conversation, ⌘K home (search and history): the current conversation stays in history.
         if modifiers == .command, event.keyCode == UInt16(kVK_ANSI_N) || event.keyCode == UInt16(kVK_ANSI_K) {
             chat.newConversation()

@@ -7,11 +7,16 @@ import UniformTypeIdentifiers
 /// `code`, links) is handled by `AttributedString`. The text is parsed again only when it changes.
 struct MarkdownView: View {
     let text: String
-    var size: CGFloat = 12.5
+    /// Body size; nil follows the chat setting (⌘+ ⌘− ⌘0).
+    var size: CGFloat? = nil
     var highlightCode = true
+    @Environment(\.chatTextSize) private var chatTextSize
+
+    private var base: CGFloat { size ?? chatTextSize }
+    private var lineSpacing: CGFloat { ChatTypography.lineSpacing(base) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: (base * 0.85).rounded()) {
             ForEach(Array(MarkdownBlock.parse(text).enumerated()), id: \.offset) { _, block in
                 view(for: block)
             }
@@ -22,27 +27,29 @@ struct MarkdownView: View {
     @ViewBuilder private func view(for block: MarkdownBlock) -> some View {
         switch block {
         case .heading(let level, let s):
-            inline(s).font(.system(size: size + CGFloat(max(0, 4 - level)) * 1.5 + 1, weight: .bold))
-                .padding(.top, level <= 2 ? 3 : 1)
+            inline(s).font(.system(size: (base * ([1.45, 1.25, 1.1][safe: level - 1] ?? 1)).rounded(),
+                                   weight: level <= 2 ? .bold : .semibold))
+                .padding(.top, level <= 2 ? base * 0.5 : base * 0.2)
         case .paragraph(let s):
             inline(s)
         case .bullets(let items):
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: (base * 0.4).rounded()) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: base * 0.5) {
                         Text(item.indent > 0 ? "◦" : "•").foregroundStyle(.white.opacity(0.6))
                         inline(item.text)
                     }
-                    .padding(.leading, CGFloat(item.indent) * 14)
+                    .padding(.leading, CGFloat(item.indent) * base * 1.2 + base * 0.3)
                 }
             }
         case .numbered(let items):
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: (base * 0.4).rounded()) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: base * 0.4) {
                         Text(item.number + ".").monospacedDigit().foregroundStyle(.white.opacity(0.6))
                         inline(item.text)
                     }
+                    .padding(.leading, base * 0.3)
                 }
             }
         case .quote(let s):
@@ -52,18 +59,25 @@ struct MarkdownView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         case .code(let language, let code):
-            CodeBlock(language: language, code: code, highlight: highlightCode)
+            CodeBlock(language: language, code: code, highlight: highlightCode, size: base)
         case .table(let header, let rows):
-            TableBlock(header: header, rows: rows, size: size)
+            TableBlock(header: header, rows: rows, size: base)
         case .rule:
             Rectangle().fill(.white.opacity(0.15)).frame(height: 1).padding(.vertical, 2)
         }
     }
 
-    private func inline(_ s: String) -> Text {
+    private func inline(_ s: String) -> some View {
         Text((try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
              ?? AttributedString(s))
+            .font(.system(size: base))
+            .lineSpacing(lineSpacing)
+            .fixedSize(horizontal: false, vertical: true)
     }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }
 
 enum MarkdownBlock {
@@ -174,6 +188,7 @@ struct CodeBlock: View {
     let language: String
     let code: String
     let highlight: Bool
+    var size: CGFloat = CGFloat(ChatTypography.standard)
     @State private var copied = false
     @State private var colored: AttributedString?
     /// SVG blocks of a finished answer are drawn; the source stays one click away.
@@ -201,7 +216,7 @@ struct CodeBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(language.isEmpty ? "code" : language).font(.system(size: 10, weight: .semibold, design: .monospaced))
+                Text(language.isEmpty ? "code" : language).font(.system(size: max(11, size - 3.5), weight: .medium, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.55))
                 Spacer()
                 if drawing != nil {
@@ -217,12 +232,12 @@ struct CodeBlock: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                 } label: {
                     Label(copied ? L("Copied") : L("Copy"), systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+                        .font(.system(size: max(11, size - 3.5), weight: .semibold)).foregroundStyle(.white.opacity(0.6))
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 9).padding(.vertical, 5)
+            .padding(.horizontal, 12).padding(.vertical, 7)
             .background(.white.opacity(0.06))
             if let drawing, !showSource {
                 // In the chat's vertical scroll, the height comes from the width and the drawing's proportions.
@@ -237,14 +252,16 @@ struct CodeBlock: View {
                     .accessibilityLabel(L("SVG preview"))
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    Text(colored ?? AttributedString(code)).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                    Text(colored ?? AttributedString(code)).font(.system(size: (size * 0.87).rounded(), design: .monospaced))
+                        .lineSpacing((size * 0.25).rounded())
+                        .textSelection(.enabled)
                         .fixedSize(horizontal: true, vertical: false)
-                        .padding(9)
+                        .padding(12)
                 }
             }
         }
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.black.opacity(0.4)))
-        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.black.opacity(0.4)))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onChange(of: highlightRequest, initial: true) { _, request in
             colored = request.map { CodeHighlighting.render($0.code, language: $0.language) }
         }
@@ -258,7 +275,7 @@ struct CodeBlock: View {
     private func headerButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: symbol)
-                .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+                .font(.system(size: max(11, size - 3.5), weight: .semibold)).foregroundStyle(.white.opacity(0.6))
         }
         .buttonStyle(.plain)
         .padding(.trailing, 8)
@@ -292,7 +309,7 @@ struct TableBlock: View {
 
     var body: some View {
         // Cells wrap inside the width of the chat: nothing is cut off at the right edge.
-        Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 5) {
+        Grid(alignment: .topLeading, horizontalSpacing: size, verticalSpacing: (size * 0.5).rounded()) {
             GridRow { ForEach(Array(header.enumerated()), id: \.offset) { _, h in cell(h).fontWeight(.semibold) } }
             Divider().overlay(.white.opacity(0.25))
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
@@ -301,13 +318,13 @@ struct TableBlock: View {
                 }
             }
         }
-        .padding(9)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.white.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.06)))
     }
 
     private func cell(_ s: String) -> some View {
-        Text((try? AttributedString(markdown: s)) ?? AttributedString(s)).font(.system(size: size - 1))
+        Text((try? AttributedString(markdown: s)) ?? AttributedString(s)).font(.system(size: size - 1)).lineSpacing(ChatTypography.lineSpacing(size - 1) / 2)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

@@ -20,6 +20,9 @@ struct ChatView: View {
     /// Row chosen with ↑↓ in the palette or the "/" suggestions (nil: Return sends the draft).
     @State private var selection: Int?
     @FocusState private var focused: Bool
+    /// Body size of the chat (⌘+ ⌘− ⌘0), 15 pt as in the Claude and ChatGPT apps.
+    @AppStorage(ChatTypography.key) private var textSizeSetting = ChatTypography.standard
+    private var textSize: CGFloat { CGFloat(ChatTypography.clamp(textSizeSetting)) }
 
     /// No message yet: the chat shows its home (search, history, commands) under the field.
     private var isHome: Bool { chat.messages.isEmpty }
@@ -59,6 +62,7 @@ struct ChatView: View {
                 inputBar
             }
         }
+        .environment(\.chatTextSize, textSize)
         .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted, perform: drop)
         .overlay {
             if dropTargeted {
@@ -103,7 +107,7 @@ struct ChatView: View {
     private var messageList: some View {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
+                    LazyVStack(alignment: .leading, spacing: (textSize * 1.3).rounded()) {
                         ForEach(chat.messages) { message in
                             let isLast = message.id == chat.messages.last?.id
                             VStack(alignment: .leading, spacing: 4) {
@@ -116,7 +120,11 @@ struct ChatView: View {
                             .id(message.id)
                         }
                     }
-                    .padding(.vertical, 4)
+                    // Centered reading column, as in the Claude and ChatGPT apps.
+                    .frame(maxWidth: ChatTypography.columnWidth(textSize))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity)
                 }
                 .onChange(of: chat.messages.last?.text) { _, _ in
                     // Réponse issue d'un débat : on se place au début (badge, réponse), sinon on suit la fin du texte.
@@ -189,6 +197,10 @@ struct ChatView: View {
             Divider()
             Button(L("Maximize chat")) { onResize(.maximize) }
             Button(L("Reset chat size")) { onResize(.reset) }
+            Divider()
+            Button(L("Larger text (⌘+)")) { ChatTypography.step(1) }
+            Button(L("Smaller text (⌘−)")) { ChatTypography.step(-1) }
+            Button(L("Default text size (⌘0)")) { ChatTypography.reset() }
         } label: {
             Image(systemName: "rectangle.expand.vertical")
                 .font(.system(size: 12, weight: .semibold))
@@ -299,9 +311,10 @@ struct ChatView: View {
                 HStack(alignment: .bottom, spacing: 8) {
                     TextField(isHome ? L("Ask, search your chats or type /…") : L("Ask… or type /"), text: $draft, axis: .vertical)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 13))
+                        .font(.system(size: textSize))
+                        .lineSpacing(ChatTypography.lineSpacing(textSize) / 2)
                         .foregroundStyle(.white)
-                        .lineLimit(1...4)
+                        .lineLimit(1...10)
                         .focused($focused)
                         .onSubmit(send)
                         .onKeyPress(keys: [.return], phases: .down) { press in
@@ -654,6 +667,7 @@ struct AttachmentThumbnail: View {
 struct Bubble: View {
     let message: ChatMessage
     let typing: Bool
+    @Environment(\.chatTextSize) private var size
 
     var body: some View {
         if message.role == .user {
@@ -672,13 +686,14 @@ struct Bubble: View {
                         }
                     }
                     Text(message.text + (message.clipboard != nil ? "\n📋 " + L("clipboard attached") : ""))
-                        .font(.system(size: 12.5))
+                        .font(.system(size: size))
+                        .lineSpacing(ChatTypography.lineSpacing(size))
                         .lineLimit(message.quickAction == nil ? nil : 3)
                         .textSelection(.enabled)
                 }
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 11).padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .controlAccentColor)))
+                    .padding(.horizontal, (size * 0.95).rounded()).padding(.vertical, (size * 0.6).rounded())
+                    .background(RoundedRectangle(cornerRadius: size * 1.25, style: .continuous).fill(.white.opacity(0.13)))
             }
         } else if message.text.isEmpty && typing {
             Image(systemName: "ellipsis").symbolEffect(.variableColor.iterative, options: .repeating, isActive: !Motion.reduced)
@@ -690,10 +705,9 @@ struct Bubble: View {
                 ForEach(message.images ?? []) { image in ChatImagePreview(artifact: image) }
                 if let debate = message.debate { DebateDetails(result: debate) }
             }
-            .font(.system(size: 12.5))
-            .foregroundStyle(.white)
+            .font(.system(size: size))
+            .foregroundStyle(.white.opacity(0.95))
             .textSelection(.enabled)
-            .padding(.trailing, 6)
         }
     }
 }
@@ -880,6 +894,7 @@ struct DebateBadge: View {
 struct DebateDetails: View {
     let result: DebateResult
     @State private var expanded = false
+    @Environment(\.chatTextSize) private var size
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let d = result.disagreements, !d.isEmpty, !result.agreement {
@@ -895,7 +910,7 @@ struct DebateDetails: View {
                                 if let model = step.model { Text(model).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)) }
                             }
                             .foregroundStyle(.white.opacity(0.6))
-                            MarkdownView(text: step.text, size: 11).foregroundStyle(.white.opacity(0.8))
+                            MarkdownView(text: step.text, size: max(12, size - 2)).foregroundStyle(.white.opacity(0.8))
                         }
                     }
                 }

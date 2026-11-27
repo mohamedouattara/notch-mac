@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 /// Markdown block renderer for chat answers: headings, paragraphs, bullet and numbered lists, quotes,
 /// tables, rules and fenced code blocks (language label and copy button). Inline syntax (bold, italic,
@@ -175,6 +176,17 @@ struct CodeBlock: View {
     let highlight: Bool
     @State private var copied = false
     @State private var colored: AttributedString?
+    /// SVG blocks of a finished answer are drawn; the source stays one click away.
+    @State private var drawing: NSImage?
+    @State private var showSource = false
+
+    private var svgSource: String? {
+        guard highlight else { return nil }
+        let lang = language.lowercased()
+        let start = code.drop { $0.isWhitespace }
+        let isSVG = lang == "svg" || ((lang == "xml" || lang == "html" || lang.isEmpty) && start.hasPrefix("<svg"))
+        return isSVG ? code : nil
+    }
 
     private struct HighlightRequest: Equatable {
         let language: String
@@ -192,6 +204,12 @@ struct CodeBlock: View {
                 Text(language.isEmpty ? "code" : language).font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.55))
                 Spacer()
+                if drawing != nil {
+                    headerButton(showSource ? L("Preview") : L("Source"), symbol: showSource ? "photo" : "chevron.left.forwardslash.chevron.right") {
+                        showSource.toggle()
+                    }
+                    headerButton(L("Save SVG"), symbol: "arrow.down.to.line", action: saveSVG)
+                }
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(code, forType: .string)
@@ -206,10 +224,23 @@ struct CodeBlock: View {
             }
             .padding(.horizontal, 9).padding(.vertical, 5)
             .background(.white.opacity(0.06))
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(colored ?? AttributedString(code)).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(9)
+            if let drawing, !showSource {
+                // In the chat's vertical scroll, the height comes from the width and the drawing's proportions.
+                Color.clear
+                    .aspectRatio(max(drawing.size.width / max(drawing.size.height, 1), 1.6), contentMode: .fit)
+                    .frame(maxWidth: .infinity, maxHeight: 280)
+                    .overlay(Image(nsImage: drawing).resizable().interpolation(.high).scaledToFit())
+                    .padding(8)
+                    .background(.white)
+                    .onTapGesture(count: 2, perform: openSVG)
+                    .help(L("Double-click to open in Preview"))
+                    .accessibilityLabel(L("SVG preview"))
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Text(colored ?? AttributedString(code)).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(9)
+                }
             }
         }
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.black.opacity(0.4)))
@@ -217,6 +248,39 @@ struct CodeBlock: View {
         .onChange(of: highlightRequest, initial: true) { _, request in
             colored = request.map { CodeHighlighting.render($0.code, language: $0.language) }
         }
+        .onChange(of: svgSource, initial: true) { _, source in
+            drawing = source.flatMap { ChatImage.svg(Data($0.utf8)) }
+                .flatMap { ChatImage.rasterize($0, maxPixel: 1600, opaque: true) }
+                .map { NSImage(cgImage: $0, size: .zero) }
+        }
+    }
+
+    private func headerButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, 8)
+    }
+
+    private func saveSVG() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "image.svg"
+        panel.allowedContentTypes = [.svg]
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        let data = Data(code.utf8)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// Opens the drawing in the default SVG viewer from a temporary copy.
+    private func openSVG() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("notch-\(abs(code.hashValue)).svg")
+        guard (try? Data(code.utf8).write(to: url, options: .atomic)) != nil else { return }
+        NSWorkspace.shared.open(url)
     }
 }
 

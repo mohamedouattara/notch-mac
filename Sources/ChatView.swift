@@ -644,12 +644,7 @@ struct AttachmentThumbnail: View {
         .help(url.lastPathComponent)
         .task(id: url) {
             image = await Task.detached(priority: .utility) { () -> NSImage? in
-                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                      let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                          kCGImageSourceCreateThumbnailFromImageAlways: true,
-                          kCGImageSourceCreateThumbnailWithTransform: true,
-                          kCGImageSourceThumbnailMaxPixelSize: 192,
-                      ] as CFDictionary) else { return nil }
+                guard let cg = ChatImage.thumbnail(url, maxPixel: 192) else { return nil }
                 return NSImage(cgImage: cg, size: .zero)
             }.value
         }

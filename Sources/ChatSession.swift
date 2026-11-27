@@ -701,7 +701,7 @@ final class ChatSession: ObservableObject {
             activity = L("Creating an image with Codex…")
             prompt = Self.basePrompt + """
 
-            Create the requested image. Use the built-in image generation tool if available for still images and local tools to render animated GIFs. Write the final PNG, JPEG or GIF directly in the current working directory. If a tool returns its image elsewhere, copy the actual file here. Keep other assets in a subdirectory. Confirm the final file exists and is non-empty before announcing success. If you cannot produce a file, explain why.
+            Create the requested image. Use the built-in image generation tool if available for still images and local tools to render animated GIFs. Write the final PNG, JPEG or GIF directly in the current working directory. When the user asks for an SVG or a vector drawing, write a self-contained .svg file instead (no external fonts, images or scripts). If a tool returns its image elsewhere, copy the actual file here. Keep other assets in a subdirectory. Confirm the final file exists and is non-empty before announcing success. If you cannot produce a file, explain why.
 
             """ + text
         } else {

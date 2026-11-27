@@ -141,8 +141,15 @@ private struct ChatImageView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSImageView {
         let image = NSImageView()
-        image.imageScaling = .scaleProportionallyDown
-        image.image = NSImage(contentsOf: url)
+        // A vector image has a small nominal size: let it fill the frame.
+        let vector = ChatImage.isSVG(url)
+        image.imageScaling = vector ? .scaleProportionallyUpOrDown : .scaleProportionallyDown
+        image.image = vector ? ChatImage.thumbnail(url, maxPixel: 1600, opaque: true).map { NSImage(cgImage: $0, size: .zero) }
+                             : NSImage(contentsOf: url)
+        if vector {
+            image.wantsLayer = true
+            image.layer?.backgroundColor = NSColor.white.cgColor   // SVG drawings assume a white page
+        }
         image.animates = url.pathExtension.lowercased() == "gif" && !Motion.reduced
         return image
     }

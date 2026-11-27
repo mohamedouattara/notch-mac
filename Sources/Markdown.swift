@@ -36,7 +36,7 @@ struct MarkdownView: View {
             VStack(alignment: .leading, spacing: (base * 0.4).rounded()) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: base * 0.5) {
-                        Text(item.indent > 0 ? "◦" : "•").foregroundStyle(.white.opacity(0.6))
+                        Text(item.indent > 0 ? "◦" : "•").foregroundStyle(.ink.opacity(0.6))
                         inline(item.text)
                     }
                     .padding(.leading, CGFloat(item.indent) * base * 1.2 + base * 0.3)
@@ -46,7 +46,7 @@ struct MarkdownView: View {
             VStack(alignment: .leading, spacing: (base * 0.4).rounded()) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: base * 0.4) {
-                        Text(item.number + ".").monospacedDigit().foregroundStyle(.white.opacity(0.6))
+                        Text(item.number + ".").monospacedDigit().foregroundStyle(.ink.opacity(0.6))
                         inline(item.text)
                     }
                     .padding(.leading, base * 0.3)
@@ -54,8 +54,8 @@ struct MarkdownView: View {
             }
         case .quote(let s):
             HStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 1.5).fill(.white.opacity(0.35)).frame(width: 3)
-                inline(s).foregroundStyle(.white.opacity(0.75))
+                RoundedRectangle(cornerRadius: 1.5).fill(.ink.opacity(0.35)).frame(width: 3)
+                inline(s).foregroundStyle(.ink.opacity(0.75))
             }
             .fixedSize(horizontal: false, vertical: true)
         case .code(let language, let code):
@@ -63,7 +63,7 @@ struct MarkdownView: View {
         case .table(let header, let rows):
             TableBlock(header: header, rows: rows, size: base)
         case .rule:
-            Rectangle().fill(.white.opacity(0.15)).frame(height: 1).padding(.vertical, 2)
+            Rectangle().fill(.ink.opacity(0.15)).frame(height: 1).padding(.vertical, 2)
         }
     }
 
@@ -217,7 +217,7 @@ struct CodeBlock: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(language.isEmpty ? "code" : language).font(.system(size: max(11, size - 3.5), weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(.ink.opacity(0.55))
                 Spacer()
                 if drawing != nil {
                     headerButton(showSource ? L("Preview") : L("Source"), symbol: showSource ? "photo" : "chevron.left.forwardslash.chevron.right") {
@@ -232,13 +232,13 @@ struct CodeBlock: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                 } label: {
                     Label(copied ? L("Copied") : L("Copy"), systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: max(11, size - 3.5), weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+                        .font(.system(size: max(11, size - 3.5), weight: .semibold)).foregroundStyle(.ink.opacity(0.6))
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(.white.opacity(0.06))
+            .background(.ink.opacity(0.06))
             if let drawing, !showSource {
                 // In the chat's vertical scroll, the height comes from the width and the drawing's proportions.
                 Color.clear
@@ -260,7 +260,7 @@ struct CodeBlock: View {
                 }
             }
         }
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.black.opacity(0.4)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.inset))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onChange(of: highlightRequest, initial: true) { _, request in
             colored = request.map { CodeHighlighting.render($0.code, language: $0.language) }
@@ -275,7 +275,7 @@ struct CodeBlock: View {
     private func headerButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: symbol)
-                .font(.system(size: max(11, size - 3.5), weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+                .font(.system(size: max(11, size - 3.5), weight: .semibold)).foregroundStyle(.ink.opacity(0.6))
         }
         .buttonStyle(.plain)
         .padding(.trailing, 8)
@@ -311,7 +311,7 @@ struct TableBlock: View {
         // Cells wrap inside the width of the chat: nothing is cut off at the right edge.
         Grid(alignment: .topLeading, horizontalSpacing: size, verticalSpacing: (size * 0.5).rounded()) {
             GridRow { ForEach(Array(header.enumerated()), id: \.offset) { _, h in cell(h).fontWeight(.semibold) } }
-            Divider().overlay(.white.opacity(0.25))
+            Divider().overlay(.ink.opacity(0.25))
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 GridRow {
                     ForEach(0..<header.count, id: \.self) { c in cell(c < row.count ? row[c] : "") }
@@ -320,7 +320,7 @@ struct TableBlock: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.ink.opacity(0.06)))
     }
 
     private func cell(_ s: String) -> some View {

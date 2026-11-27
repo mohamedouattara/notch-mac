@@ -10,7 +10,7 @@ extension ActivityStatus {
         case .done: Color(nsColor: .systemGreen)
         case .warning: Color(nsColor: .systemYellow)
         case .error: Color(nsColor: .systemRed)
-        case .info: .white.opacity(0.75)
+        case .info: .ink.opacity(0.75)
         }
     }
 }
@@ -30,6 +30,9 @@ struct IslandView: View {
     @ObservedObject var chat: ChatSession
     @ObservedObject var media: NowPlayingService
     let onAction: (URL) -> Void
+    /// System appearance, read outside the island's own color scheme.
+    @Environment(\.colorScheme) private var systemScheme
+    @AppStorage(IslandAppearance.key) private var appearance = IslandAppearance.system
     let onDismiss: (String) -> Void
     let onChat: () -> Void
     let onChatResize: (ChatResize) -> Void
@@ -64,11 +67,11 @@ struct IslandView: View {
         }
         .padding(.horizontal, top)                 // le contenu reste entre les raccords concaves
         .frame(width: size.width + top * 2, height: size.height, alignment: .top)
-        .background(shape.fill(.black))
+        .background(shape.fill(.islandBackground))
         .clipShape(shape)                          // le contenu est révélé par la forme qui grandit
         .shadow(color: .black.opacity(model.expanded ? 0.45 : 0), radius: 22, y: 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, model.expanded ? appearance.scheme(system: systemScheme) : .dark)
     }
 
     // MARK: Replié : deux ailes autour de l'encoche
@@ -93,7 +96,7 @@ struct IslandView: View {
                     Artwork(info: info, size: 16)
                 } else if let top, let progress = top.progress {
                     ZStack {
-                        Circle().stroke(.white.opacity(0.2), lineWidth: 2.2)
+                        Circle().stroke(.ink.opacity(0.2), lineWidth: 2.2)
                         Circle().trim(from: 0, to: min(max(progress, 0), 1))
                             .stroke(top.style.color, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
                             .rotationEffect(.degrees(-90))
@@ -151,7 +154,7 @@ struct IslandView: View {
             if list.isEmpty && mediaInfo == nil {
                 Text(L("Ask a question or analyze a file"))
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.62))
+                    .foregroundStyle(.ink.opacity(0.62))
                     .frame(height: IslandModel.rowHeight)
             } else {
                 VStack(spacing: 0) {
@@ -197,15 +200,15 @@ struct RequestDetail: View {
                 ScrollView(.vertical, showsIndicators: true) {
                     Text(text)
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.9))
+                        .foregroundStyle(.ink.opacity(0.9))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
                 }
                 .frame(height: IslandModel.detailHeight(activity) - 22)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.ink.opacity(0.08)))
                 Text(canDecide ? L("⌃⌥A to focus · ⌘↩ Allow · ⌘⌫ Deny") : "")
-                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
+                    .font(.system(size: 10)).foregroundStyle(.ink.opacity(0.45))
                     .frame(height: 14)
             }
             .padding(.bottom, 4)
@@ -227,13 +230,13 @@ struct ActivityRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(activity.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                    Text(activity.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.ink).lineLimit(1)
                     if activity.actions.count < 3 { TimelineView(.everyMinute) { _ in
-                        Text(elapsed(activity.since)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45)).monospacedDigit()
+                        Text(elapsed(activity.since)).font(.system(size: 11)).foregroundStyle(.ink.opacity(0.45)).monospacedDigit()
                     } }
                 }
                 if let subtitle = activity.subtitle {
-                    Text(subtitle).font(.system(size: 11.5)).foregroundStyle(activity.status == .waiting ? activity.style.color : .white.opacity(0.62))
+                    Text(subtitle).font(.system(size: 11.5)).foregroundStyle(activity.status == .waiting ? activity.style.color : .ink.opacity(0.62))
                         .lineLimit(1)
                 }
                 if let progress = activity.progress {
@@ -247,8 +250,8 @@ struct ActivityRow: View {
                 if let url = URL(string: action.url) { ActionButton(action: action, highlighted: hovering) { onAction(url) } }
             }
             Button { onDismiss(activity.id) } label: {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white.opacity(0.5))
-                    .frame(width: 18, height: 18).background(Circle().fill(.white.opacity(hovering ? 0.12 : 0)))
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.ink.opacity(0.5))
+                    .frame(width: 18, height: 18).background(Circle().fill(.ink.opacity(hovering ? 0.12 : 0)))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L("Hide"))
@@ -286,11 +289,11 @@ struct ActivityGlyph: View {
                         Circle().fill(style.color)
                         Image(systemName: style.symbol)
                             .font(.system(size: size * 0.27, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.ink)
                             .modifier(StatusEffects(status: activity.status, enabled: animated))
                     }
                     .frame(width: size * 0.5, height: size * 0.5)
-                    .overlay(Circle().stroke(.black, lineWidth: size > 20 ? 2 : 1.2))
+                    .overlay(Circle().stroke(.islandBackground, lineWidth: size > 20 ? 2 : 1.2))
                     .offset(x: size * 0.12, y: size * 0.12)
                 }
         } else {
@@ -338,9 +341,9 @@ struct ActionButton: View {
                 }
             }
                 .padding(.horizontal, 10).padding(.vertical, 5)
-                .foregroundStyle(action.style == "destructive" ? Color(nsColor: .systemRed) : .white)
+                .foregroundStyle(action.style == "destructive" ? Color(nsColor: .systemRed) : .ink)
                 .background(Capsule().fill(action.style == "primary" ? Color(nsColor: .controlAccentColor)
-                                           : .white.opacity(highlighted ? 0.2 : 0.13)))
+                                           : .ink.opacity(highlighted ? 0.2 : 0.13)))
         }
         .buttonStyle(.plain)
         .help(action.label)
@@ -358,7 +361,7 @@ struct AIBar: View {
             Button(action: onChat) {
                 Label(L("Open chat"), systemImage: "bubble.left.and.text.bubble.right.fill")
                     .font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
-                    .foregroundStyle(.white).padding(.horizontal, 11).padding(.vertical, 6)
+                    .foregroundStyle(.ink).padding(.horizontal, 11).padding(.vertical, 6)
                     .background(Capsule().fill(Color(nsColor: .systemPurple).opacity(0.68)))
             }
             .buttonStyle(.plain)
@@ -373,11 +376,11 @@ struct AIBar: View {
                         Image(nsImage: icon).resizable().frame(width: 16, height: 16)
                     }
                     Text(ai.chipLabel).font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.5))
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(.ink.opacity(0.5))
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(.ink)
                 .padding(.horizontal, 7).padding(.vertical, 4)
-                .background(Capsule().fill(.white.opacity(0.16)))
+                .background(Capsule().fill(.ink.opacity(0.16)))
             }
             .buttonStyle(.plain)
             .help(L("Automatic (fastest) → Claude Code → Codex. Click to change."))
@@ -403,8 +406,8 @@ struct AIResultView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: ai.action?.symbol ?? "sparkles").foregroundStyle(Color(nsColor: .systemPurple))
-                Text(ai.action?.title ?? "").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                Text(ai.runLabel).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                Text(ai.action?.title ?? "").font(.system(size: 13, weight: .semibold)).foregroundStyle(.ink)
+                Text(ai.runLabel).font(.system(size: 11)).foregroundStyle(.ink.opacity(0.45)).lineLimit(1)
                 Spacer()
                 if ai.state == .running { ProgressView().controlSize(.small) }
             }
@@ -414,7 +417,7 @@ struct AIResultView: View {
                         Text(message).foregroundStyle(Color(nsColor: .systemRed))
                     } else {
                         MarkdownView(text: ai.text, highlightCode: ai.state != .running)
-                            .foregroundStyle(.white.opacity(0.92))
+                            .foregroundStyle(.ink.opacity(0.92))
                     }
                 }
                 .font(.system(size: 12.5))

@@ -53,10 +53,10 @@ struct Artwork: View {
                 Image(nsImage: art).resizable().aspectRatio(contentMode: .fill)
             } else if let icon = AppIcons.icon(info.app) {
                 Image(nsImage: icon).resizable().padding(size * 0.12)
-                    .background(.white.opacity(0.08))
+                    .background(.ink.opacity(0.08))
             } else {
-                Image(systemName: "music.note").font(.system(size: size * 0.45)).foregroundStyle(.white.opacity(0.7))
-                    .frame(width: size, height: size).background(.white.opacity(0.1))
+                Image(systemName: "music.note").font(.system(size: size * 0.45)).foregroundStyle(.ink.opacity(0.7))
+                    .frame(width: size, height: size).background(.ink.opacity(0.1))
             }
         }
         .frame(width: size, height: size)
@@ -104,7 +104,7 @@ struct NowPlayingCard: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(info.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                         Text([info.artist, info.album].filter { !$0.isEmpty }.joined(separator: " — "))
-                            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                            .font(.system(size: 11)).foregroundStyle(.ink.opacity(0.6)).lineLimit(1)
                     }
                     Spacer(minLength: 8)
                     Visualizer(count: 12, playing: info.playing, tint: MediaTint.color(for: info), spacing: 2)
@@ -119,7 +119,7 @@ struct NowPlayingCard: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.ink)
         .padding(.vertical, 6)
     }
 
@@ -153,8 +153,8 @@ struct ProgressLine: View {
                 Text(Self.clock(elapsed)).frame(width: 34, alignment: .trailing)
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(.white.opacity(0.18))
-                        Capsule().fill(.white.opacity(0.85))
+                        Capsule().fill(.ink.opacity(0.18))
+                        Capsule().fill(.ink.opacity(0.85))
                             .frame(width: info.duration > 0 ? geo.size.width * CGFloat(elapsed / info.duration) : 0)
                     }
                 }
@@ -162,7 +162,7 @@ struct ProgressLine: View {
                 Text(info.duration > 0 ? "-" + Self.clock(info.duration - elapsed) : "").frame(width: 38, alignment: .leading)
             }
             .font(.system(size: 9.5, weight: .medium).monospacedDigit())
-            .foregroundStyle(.white.opacity(0.55))
+            .foregroundStyle(.ink.opacity(0.55))
     }
 
     static func clock(_ s: Double) -> String {

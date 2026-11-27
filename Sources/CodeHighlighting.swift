@@ -80,12 +80,18 @@ enum CodeHighlighting {
         language.regex.map { (language, $0) }
     })
 
+    private static func tone(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, light: (CGFloat, CGFloat, CGFloat)) -> Color {
+        Color(nsColor: .adaptive(light: NSColor(srgbRed: light.0, green: light.1, blue: light.2, alpha: 1),
+                                 dark: NSColor(srgbRed: r, green: g, blue: b, alpha: 1)))
+    }
+
     private static let colors: [Color] = [
-        Color(red: 0.64, green: 0.70, blue: 0.78), // comments
-        Color(red: 0.56, green: 0.88, blue: 0.70), // strings
-        Color(red: 0.86, green: 0.68, blue: 0.99), // keywords
-        Color(red: 1.00, green: 0.78, blue: 0.52), // numbers
-        Color(red: 0.56, green: 0.80, blue: 0.99), // constants and identifiers
+        // Pastels on the dark island, deeper tones on the light one (same hues).
+        tone(0.64, 0.70, 0.78, light: (0.42, 0.46, 0.52)), // comments
+        tone(0.56, 0.88, 0.70, light: (0.07, 0.50, 0.25)), // strings
+        tone(0.86, 0.68, 0.99, light: (0.55, 0.20, 0.75)), // keywords
+        tone(1.00, 0.78, 0.52, light: (0.70, 0.38, 0.00)), // numbers
+        tone(0.56, 0.80, 0.99, light: (0.05, 0.38, 0.70)), // constants and identifiers
     ]
 
     static func render(_ text: String, language: String) -> AttributedString {

@@ -164,7 +164,7 @@ struct HomePalette: View {
                         }
                     } else if items.isEmpty {
                         Text(L("No matching conversation or command"))
-                            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)).padding(.horizontal, 14)
+                            .font(.system(size: 11)).foregroundStyle(.ink.opacity(0.5)).padding(.horizontal, 14)
                     } else {
                         ForEach(Array(items.enumerated()), id: \.element.id) { i, item in row(item, index: i) }
                     }
@@ -189,7 +189,7 @@ struct HomePalette: View {
 
     private func sectionHeader(_ title: String) -> some View {
         Text(title.uppercased())
-            .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.45))
+            .font(.system(size: 10, weight: .semibold)).foregroundStyle(.ink.opacity(0.45))
             .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 2)
     }
 
@@ -213,12 +213,12 @@ struct HomePalette: View {
     @ViewBuilder private func conversationRow(_ c: SavedConversation, excerpt: String?, selected: Bool) -> some View {
         if renaming == c.id {
             TextField(L("Title"), text: $renameText)
-                .textFieldStyle(.plain).font(.system(size: 12)).foregroundStyle(.white)
+                .textFieldStyle(.plain).font(.system(size: 12)).foregroundStyle(.ink)
                 .focused($renameFocused)
                 .onSubmit { chat.rename(c.id, to: renameText); renaming = nil }
                 .onExitCommand { renaming = nil }
                 .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.14)))
+                .background(RoundedRectangle(cornerRadius: 7).fill(.ink.opacity(0.14)))
                 .padding(.horizontal, 8)
                 .onAppear { renameFocused = true }
         } else {
@@ -246,29 +246,29 @@ struct HomePalette: View {
     private func line(symbol: String, title: String, detail: String?, trailing: String?, selected: Bool,
                       @ViewBuilder accessory: () -> some View = { EmptyView() }) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: symbol).frame(width: 16).foregroundStyle(.white.opacity(0.6))
+            Image(systemName: symbol).frame(width: 16).foregroundStyle(.ink.opacity(0.6))
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).lineLimit(1).foregroundStyle(.white.opacity(0.92))
+                Text(title).lineLimit(1).foregroundStyle(.ink.opacity(0.92))
                 if let detail {
-                    Text(detail).lineLimit(2).font(.system(size: 10)).foregroundStyle(.white.opacity(0.5))
+                    Text(detail).lineLimit(2).font(.system(size: 10)).foregroundStyle(.ink.opacity(0.5))
                 }
             }
             Spacer(minLength: 6)
             accessory()
             if let trailing {
-                Text(trailing).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
+                Text(trailing).font(.system(size: 10)).foregroundStyle(.ink.opacity(0.45))
             }
         }
         .font(.system(size: 12))
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(selected ? 0.16 : 0.0001)))
+        .background(RoundedRectangle(cornerRadius: 7).fill(.ink.opacity(selected ? 0.16 : 0.0001)))
         .contentShape(Rectangle())
         .padding(.horizontal, 8)
     }
 
     private func smallButton(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 11)) }
-            .buttonStyle(.plain).foregroundStyle(.white.opacity(0.7))
+            .buttonStyle(.plain).foregroundStyle(.ink.opacity(0.7))
             .help(help).accessibilityLabel(help)
     }
 
@@ -289,20 +289,20 @@ struct SlashSuggestions: View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(commands.enumerated()), id: \.element.id) { i, command in
                 HStack(spacing: 8) {
-                    Image(systemName: command.symbol).frame(width: 16).foregroundStyle(.white.opacity(0.6))
-                    Text(command.name).foregroundStyle(.white.opacity(0.92))
-                    Text(command.title).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
+                    Image(systemName: command.symbol).frame(width: 16).foregroundStyle(.ink.opacity(0.6))
+                    Text(command.name).foregroundStyle(.ink.opacity(0.92))
+                    Text(command.title).foregroundStyle(.ink.opacity(0.5)).lineLimit(1)
                     Spacer(minLength: 0)
                 }
                 .font(.system(size: 11))
                 .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(selection == i ? 0.16 : 0.0001)))
+                .background(RoundedRectangle(cornerRadius: 6).fill(.ink.opacity(selection == i ? 0.16 : 0.0001)))
                 .contentShape(Rectangle())
                 .onTapGesture { onPick(command) }
             }
         }
         .padding(6)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.35)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(.inset))
         .padding(.horizontal, 12)
     }
 }

@@ -26,6 +26,7 @@ struct ChatView: View {
     @AppStorage(ChatTypography.fontKey) private var font = ChatFont.system
     @AppStorage(ChatTypography.widthKey) private var columnWidth = ChatWidth.standard
     @AppStorage(ChatTypography.bubbleKey) private var bubbleStyle = ChatBubbleStyle.neutral
+    @AppStorage(IslandAppearance.key) private var appearance = IslandAppearance.system
 
     /// No message yet: the chat shows its home (search, history, commands) under the field.
     private var isHome: Bool { chat.messages.isEmpty }
@@ -72,10 +73,10 @@ struct ChatView: View {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .strokeBorder(Color(nsColor: .controlAccentColor), style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.black.opacity(0.55)))
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.islandBackground.opacity(0.85)))
                     .overlay {
                         Label(L("Drop to analyze"), systemImage: "arrow.down.doc")
-                            .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                            .font(.system(size: 14, weight: .semibold)).foregroundStyle(.ink)
                     }
                     .padding(6)
                     .allowsHitTesting(false)
@@ -94,7 +95,7 @@ struct ChatView: View {
         .overlay(alignment: .bottomTrailing) {
             Image(systemName: "arrow.up.left.and.arrow.down.right")
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(.ink.opacity(0.5))
                 .frame(width: 28, height: 20)
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
@@ -153,12 +154,12 @@ struct ChatView: View {
                         Image(systemName: shell ? "terminal" : "globe")
                             .foregroundStyle(Color(nsColor: shell ? .systemOrange : .systemBlue))
                     }
-                    Text(activity).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
+                    Text(activity).font(.system(size: 11)).foregroundStyle(.ink.opacity(0.8))
                 }
             }
             if let notice = chat.notice {
                 Label(notice, systemImage: "info.circle")
-                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
+                    .font(.system(size: 11)).foregroundStyle(.ink.opacity(0.7)).lineLimit(2)
                     .transition(.opacity)
             }
             if case .failed(let message) = chat.state {
@@ -209,6 +210,7 @@ struct ChatView: View {
             Picker(L("Font"), selection: $font) { ForEach(ChatFont.allCases) { Text($0.title).tag($0) } }
             Picker(L("Reading width"), selection: $columnWidth) { ForEach(ChatWidth.allCases) { Text($0.title).tag($0) } }
             Picker(L("Your messages"), selection: $bubbleStyle) { ForEach(ChatBubbleStyle.allCases) { Text($0.title).tag($0) } }
+            Picker(L("Appearance"), selection: $appearance) { ForEach(IslandAppearance.allCases) { Text($0.title).tag($0) } }
         } label: {
             Image(systemName: "textformat.size")
                 .font(.system(size: 12, weight: .semibold))
@@ -256,7 +258,7 @@ struct ChatView: View {
             }
         } label: {
             Text(chat.label).lineLimit(1).truncationMode(.middle)
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.88))
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.ink.opacity(0.88))
         }
         .menuStyle(.borderlessButton)
         .frame(maxWidth: 260, alignment: .leading)
@@ -278,7 +280,7 @@ struct ChatView: View {
         } label: {
             Text(chat.depth.title)
                 .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(chat.depth == .quick ? .white.opacity(0.7) : Color(nsColor: .systemPurple))
+            .foregroundStyle(chat.depth == .quick ? .ink.opacity(0.7) : Color(nsColor: .systemPurple))
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -291,7 +293,7 @@ struct ChatView: View {
                       action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 12, weight: .medium))
-                .foregroundStyle(on ? Color(nsColor: tint) : .white.opacity(0.55))
+                .foregroundStyle(on ? Color(nsColor: tint) : .ink.opacity(0.55))
                 .frame(width: 26, height: 22)
                 .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color(nsColor: tint).opacity(0.18) : .clear))
                 .contentShape(Rectangle())
@@ -321,7 +323,7 @@ struct ChatView: View {
                         .textFieldStyle(.plain)
                         .font(.system(size: textSize))
                         .lineSpacing(ChatTypography.lineSpacing(textSize) / 2)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.ink)
                         .lineLimit(1...10)
                         .focused($focused)
                         .onSubmit(send)
@@ -354,8 +356,8 @@ struct ChatView: View {
                         Image(systemName: chat.state == .waiting ? "stop.circle.fill" : "arrow.up.circle.fill")
                             .font(.system(size: 22))
                             .contentTransition(.symbolEffect(.replace))
-                            .foregroundStyle(chat.state == .waiting ? .white.opacity(0.85)
-                                             : draft.isEmpty ? .white.opacity(0.3) : Color(nsColor: .controlAccentColor))
+                            .foregroundStyle(chat.state == .waiting ? .ink.opacity(0.85)
+                                             : draft.isEmpty ? .ink.opacity(0.3) : Color(nsColor: .controlAccentColor))
                     }
                     .buttonStyle(.plain)
                     .disabled((draft.isEmpty && document == nil && pendingImages.isEmpty && chat.state != .waiting) || fileLoading)
@@ -389,8 +391,8 @@ struct ChatView: View {
                 }
             }
             .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 6)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(0.08)))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.1), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.ink.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.ink.opacity(0.1), lineWidth: 1))
         }
     }
 
@@ -476,9 +478,9 @@ struct ChatView: View {
                         Button { self.document = nil } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.plain).accessibilityLabel(L("Remove file"))
                     }
-                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
+                    .font(.system(size: 11)).foregroundStyle(.ink.opacity(0.8))
                     .padding(.horizontal, 8).padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.08)))
+                    .background(RoundedRectangle(cornerRadius: 8).fill(.ink.opacity(0.08)))
                 }
             }
             .padding(.top, 4).padding(.trailing, 4)
@@ -496,7 +498,7 @@ struct ChatView: View {
             Menu(L("Clipboard")) { quickActions { NSPasteboard.general.string(forType: .string) ?? "" } }
         } label: {
             Image(systemName: "bolt")
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.55))
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(.ink.opacity(0.55))
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -519,9 +521,9 @@ struct ChatView: View {
         Button(action: action) {
             Label(title, systemImage: symbol).font(.system(size: 11, weight: .semibold))
                 .lineLimit(1).fixedSize()
-                .foregroundStyle(tint ?? .white.opacity(0.75))
+                .foregroundStyle(tint ?? .ink.opacity(0.75))
                 .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(Capsule().fill(.white.opacity(0.08)))
+                .background(Capsule().fill(.ink.opacity(0.08)))
         }
         .buttonStyle(.plain)
         .help(help)
@@ -587,9 +589,9 @@ struct ChatView: View {
     private func iconButton(_ symbol: String, _ help: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(tint ?? .white.opacity(0.7))
+                .foregroundStyle(tint ?? .ink.opacity(0.7))
                 .frame(width: 24, height: 24)
-                .background(Circle().fill(.white.opacity(0.08)))
+                .background(Circle().fill(.ink.opacity(0.08)))
         }
         .buttonStyle(.plain)
         .help(help)
@@ -611,23 +613,23 @@ struct ApprovalCard: View {
             HStack(spacing: 6) {
                 Image(systemName: "terminal.fill").foregroundStyle(Color(nsColor: .systemOrange))
                 Text(String(format: L("%@ wants to run · %@"), approval.agent.title, approval.tool))
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(.ink.opacity(0.9))
                 Spacer(minLength: 4)
                 if waiting > 0 {
                     Text(String(format: L("+%d waiting"), waiting))
-                        .font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(.ink.opacity(0.6))
                 }
             }
             ScrollView {
                 Text(approval.detail)
-                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.9))
+                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(.ink.opacity(0.9))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 110)
             .fixedSize(horizontal: false, vertical: true)
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.35)))
+            .background(RoundedRectangle(cornerRadius: 8).fill(.inset))
             HStack(spacing: 8) {
                 Button(L("Deny")) { chat.decide(approval.id, allow: false) }
                 Spacer(minLength: 4)
@@ -640,7 +642,7 @@ struct ApprovalCard: View {
             .controlSize(.small)
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: 12).fill(.ink.opacity(0.08)))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .systemOrange).opacity(0.5), lineWidth: 1))
         .padding(.horizontal, 12)
         .accessibilityElement(children: .contain)
@@ -657,10 +659,10 @@ struct AttachmentThumbnail: View {
     var body: some View {
         Group {
             if let image { Image(nsImage: image).resizable().scaledToFill() }
-            else { Image(systemName: "photo").foregroundStyle(.white.opacity(0.5)) }
+            else { Image(systemName: "photo").foregroundStyle(.ink.opacity(0.5)) }
         }
         .frame(width: size, height: size)
-        .background(.white.opacity(0.08))
+        .background(.ink.opacity(0.08))
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .help(url.lastPathComponent)
         .task(id: url) {
@@ -700,13 +702,13 @@ struct Bubble: View {
                         .lineLimit(message.quickAction == nil ? nil : 3)
                         .textSelection(.enabled)
                 }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(bubbleStyle == .accent ? Color.white : Color.ink)
                     .padding(.horizontal, (size * 0.95).rounded()).padding(.vertical, (size * 0.6).rounded())
                     .background(RoundedRectangle(cornerRadius: size * 1.25, style: .continuous).fill(bubbleStyle.fill))
             }
         } else if message.text.isEmpty && typing {
             Image(systemName: "ellipsis").symbolEffect(.variableColor.iterative, options: .repeating, isActive: !Motion.reduced)
-                .font(.system(size: 14, weight: .bold)).foregroundStyle(.white.opacity(0.7)).padding(.vertical, 4)
+                .font(.system(size: 14, weight: .bold)).foregroundStyle(.ink.opacity(0.7)).padding(.vertical, 4)
         } else {
             VStack(alignment: .leading, spacing: 7) {
                 if let notice = message.switchNotice { SwitchNotice(text: notice) }
@@ -716,7 +718,7 @@ struct Bubble: View {
                 if let debate = message.debate { DebateDetails(result: debate) }
             }
             .font(.system(size: size))
-            .foregroundStyle(.white.opacity(0.95))
+            .foregroundStyle(.ink.opacity(0.95))
             .textSelection(.enabled)
         }
     }
@@ -774,7 +776,7 @@ struct MessageFooter: View {
 
     private func action(_ symbol: String, _ help: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.55))
+            Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.ink.opacity(0.55))
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 20, height: 20)
         }
@@ -792,16 +794,16 @@ struct ModelChip: View {
     var body: some View {
         HStack(spacing: 5) {
             ForEach(Array(names.enumerated()), id: \.offset) { index, name in
-                if index > 0 { Text("+").foregroundStyle(.white.opacity(0.35)) }
+                if index > 0 { Text("+").foregroundStyle(.ink.opacity(0.35)) }
                 if let icon = AppIcons.icon(name.hasPrefix("Claude") ? "com.anthropic.claudefordesktop" : "com.openai.codex") {
                     Image(nsImage: icon).resizable().frame(width: 12, height: 12)
                 }
                 Text(name).lineLimit(1)
             }
-            if let seconds { Text(String(format: "· %.1f s", seconds)).foregroundStyle(.white.opacity(0.4)) }
+            if let seconds { Text(String(format: "· %.1f s", seconds)).foregroundStyle(.ink.opacity(0.4)) }
         }
         .font(.system(size: 10, weight: .medium))
-        .foregroundStyle(.white.opacity(0.55))
+        .foregroundStyle(.ink.opacity(0.55))
     }
 }
 
@@ -810,11 +812,11 @@ struct EmptyChat: View {
     var body: some View {
         VStack(spacing: 8) {
             AgentPair(active: false).scaleEffect(1.4).padding(.bottom, 4)
-            Text(L("Ask anything")).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
+            Text(L("Ask anything")).font(.system(size: 15, weight: .semibold)).foregroundStyle(.ink.opacity(0.9))
             Text(L("Claude Code and Codex, through the CLIs on this Mac. Quick, Verified or Debate. Markdown, web, English or French."))
-                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)).multilineTextAlignment(.center)
+                .font(.system(size: 11)).foregroundStyle(.ink.opacity(0.5)).multilineTextAlignment(.center)
             Text(L("↑↓ choose · / commands · ⌘N new · ⌘1 ⌘2 ⌘3 depth · Esc close"))
-                .font(.system(size: 10)).foregroundStyle(.white.opacity(0.35))
+                .font(.system(size: 10)).foregroundStyle(.ink.opacity(0.35))
         }
         .frame(maxWidth: .infinity).padding(.top, 24).padding(.horizontal, 20)
     }
@@ -911,7 +913,7 @@ struct DebateBadge: View {
             Image(systemName: result.agreement ? "checkmark.seal.fill" : "exclamationmark.bubble.fill")
             Text(result.agreement ? L("Agreement") : L("Disagreement"))
             Text("· " + String(format: L("%.0f s · %d calls"), result.seconds, result.calls))
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(.ink.opacity(0.55))
         }
         .font(.system(size: 10.5, weight: .semibold))
         .foregroundStyle(result.agreement ? Color(nsColor: .systemGreen) : Color(nsColor: .systemOrange))
@@ -935,16 +937,16 @@ struct DebateDetails: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 5) {
                                 Text("\(step.agent) · \(L(step.phase))").font(.system(size: 10.5, weight: .bold))
-                                if let model = step.model { Text(model).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)) }
+                                if let model = step.model { Text(model).font(.system(size: 10)).foregroundStyle(.ink.opacity(0.45)) }
                             }
-                            .foregroundStyle(.white.opacity(0.6))
-                            MarkdownView(text: step.text, size: max(12, size - 2)).foregroundStyle(.white.opacity(0.8))
+                            .foregroundStyle(.ink.opacity(0.6))
+                            MarkdownView(text: step.text, size: max(12, size - 2)).foregroundStyle(.ink.opacity(0.8))
                         }
                     }
                 }
                 .padding(.top, 4)
             } label: {
-                Text(L("View the debate")).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+                Text(L("View the debate")).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.ink.opacity(0.6))
             }
         }
     }

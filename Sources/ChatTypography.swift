@@ -49,7 +49,7 @@ enum ChatWidth: String, CaseIterable, Identifiable {
 enum ChatBubbleStyle: String, CaseIterable, Identifiable {
     case neutral, accent
     var id: String { rawValue }
-    var fill: Color { self == .accent ? Color(nsColor: .controlAccentColor) : .white.opacity(0.13) }
+    var fill: Color { self == .accent ? Color(nsColor: .controlAccentColor) : .ink.opacity(0.13) }
     var title: String { self == .accent ? L("Accent-colored messages") : L("Gray messages") }
 }
 

@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 struct ChatView: View {
     @ObservedObject var chat: ChatSession
     let onResize: (ChatResize) -> Void
+    /// In its own window: no resize handle, and the header offers to attach it to the notch again.
+    var detached = false
     @State private var draft = ""
     @State private var attach = false
     @State private var document: ChatDocument?
@@ -93,6 +95,14 @@ struct ChatView: View {
         .padding(.vertical, 8)
         .padding(.bottom, 12)
         .overlay(alignment: .bottomTrailing) {
+            if !detached { resizeHandle }
+        }
+        .onAppear { focused = true; ModelUsage.shared.refreshFromDisk() }
+        .onChange(of: chat.open) { _, open in if open { focused = true; ModelUsage.shared.refreshFromDisk() } }
+        .onExitCommand { chat.close() }
+    }
+
+    private var resizeHandle: some View {
             Image(systemName: "arrow.up.left.and.arrow.down.right")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.ink.opacity(0.5))
@@ -103,10 +113,6 @@ struct ChatView: View {
                     .onEnded { _ in onResize(.endDrag) })
                 .help(L("Drag to resize the chat"))
                 .accessibilityHidden(true)
-        }
-        .onAppear { focused = true; ModelUsage.shared.refreshFromDisk() }
-        .onChange(of: chat.open) { _, open in if open { focused = true; ModelUsage.shared.refreshFromDisk() } }
-        .onExitCommand { chat.close() }
     }
 
     private var messageList: some View {
@@ -192,17 +198,23 @@ struct ChatView: View {
                 .buttonStyle(.plain)
                 .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView(selected: chat.agent) }
             resizeMenu
+            iconButton(detached ? "pip.enter" : "pip.exit",
+                       detached ? L("Attach to the notch") : L("Detach into a window")) { chat.detached.toggle() }
             iconButton("xmark", L("Close (Esc)")) { chat.close() }
         }
     }
 
     private var resizeMenu: some View {
         Menu {
-            Button(L("Larger")) { onResize(.adjust(CGSize(width: 120, height: 80))) }
-            Button(L("Smaller")) { onResize(.adjust(CGSize(width: -120, height: -80))) }
-            Divider()
-            Button(L("Maximize chat")) { onResize(.maximize) }
-            Button(L("Reset chat size")) { onResize(.reset) }
+            if !detached {
+                Button(L("Larger")) { onResize(.adjust(CGSize(width: 120, height: 80))) }
+                Button(L("Smaller")) { onResize(.adjust(CGSize(width: -120, height: -80))) }
+                Divider()
+                Button(L("Maximize chat")) { onResize(.maximize) }
+                Button(L("Reset chat size")) { onResize(.reset) }
+                Divider()
+            }
+            Button(detached ? L("Attach to the notch") : L("Detach into a window")) { chat.detached.toggle() }
             Divider()
             Button(L("Larger text (⌘+)")) { ChatTypography.step(1) }
             Button(L("Smaller text (⌘−)")) { ChatTypography.step(-1) }

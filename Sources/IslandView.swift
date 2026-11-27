@@ -122,7 +122,7 @@ struct IslandView: View {
     private var expandedContent: some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: model.geometry.notch.height)   // zone de la caméra
-            if chat.open && model.peeking == nil {
+            if chat.open && !chat.detached && model.peeking == nil {
                 ChatView(chat: chat, onResize: onChatResize).frame(height: max(1, model.chatSize.height - 8))
             } else if ai.isShowing && model.peeking == nil {
                 AIResultView(ai: ai).frame(height: IslandModel.aiResultHeight)
@@ -134,7 +134,7 @@ struct IslandView: View {
             } else {
                 activities
             }
-            if model.peeking == nil && !ai.isShowing && !chat.open {
+            if model.peeking == nil && !ai.isShowing && !(chat.open && !chat.detached) {
                 AIBar(ai: ai, onChat: onChat).frame(height: IslandModel.aiBarHeight)
             }
         }

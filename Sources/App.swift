@@ -36,7 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // ⌃⌥Espace : ouvrir (ou refermer) la conversation, depuis n'importe quelle application.
         hotKey = GlobalHotKey { [weak island] in
             guard let island else { return }
-            if island.chat.open { island.chat.close() } else { island.openChat() }
+            // Detached chat behind another window: ⌃⌥Space brings it to the front instead of closing it.
+            if island.chat.open && (!island.chat.detached || island.chatWindowIsKey) { island.chat.close() } else { island.openChat() }
         }
         activitiesHotKey = GlobalHotKey(keyCode: UInt32(kVK_ANSI_A)) { [weak island] in
             island?.openActivities(keyboard: true)

@@ -140,6 +140,10 @@ final class IslandController {
     private let model = IslandModel()
     let ai = AISession()
     let chat = ChatSession()
+    private lazy var chatWindow = ChatWindowController(chat: chat)
+    /// Chat shown in the island (open and not detached in its own window).
+    private var chatInIsland: Bool { chat.open && !chat.detached }
+    var chatWindowIsKey: Bool { chat.detached && chatWindow.isKey }
     private let panel: NSPanel
     private let sensor: NSPanel
     private var cancellables: Set<AnyCancellable> = []
@@ -211,9 +215,10 @@ final class IslandController {
         panel.contentView = hosting
         (panel as? KeyablePanel)?.handleKey = { [weak self] event in
             guard let self else { return false }
-            return self.chat.open ? self.handleChatKey(event) : self.handleActivityKey(event)
+            return self.chatInIsland ? self.handleChatKey(event) : self.handleActivityKey(event)
         }
-        (panel as? KeyablePanel)?.chatEditingKeys = { [weak self] in self?.chat.open == true }
+        (panel as? KeyablePanel)?.chatEditingKeys = { [weak self] in self?.chatInIsland == true }
+        chatWindow.handleKey = { [weak self] event in self?.handleChatKey(event) ?? false }
         trackIsland = { [weak hosting] in hosting?.trackingRect = $0 }
 
         let sensorView = SensorView()
@@ -252,8 +257,13 @@ final class IslandController {
         NotificationCenter.default.addObserver(forName: .notchOpenChat, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.openChat() }
         }
-        chat.$open.sink { [weak self] open in
-            DispatchQueue.main.async { self?.chatChanged(open) }
+        chat.$open.combineLatest(chat.$detached).sink { [weak self] open, detached in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.chatChanged(open && !detached)
+                if open && detached { self.chatWindow.show() } else { self.chatWindow.hide() }
+                if open && !detached && !self.model.expanded { self.openChat() }
+            }
         }.store(in: &cancellables)
         store.$visible.sink { [weak self] _ in DispatchQueue.main.async { self?.refresh() } }.store(in: &cancellables)
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
@@ -368,7 +378,7 @@ final class IslandController {
     }
 
     func openActivities(keyboard: Bool = false) {
-        guard !isHidden, !LockScreen.shared.locked, !chat.open, !model.aiShowing else { return }
+        guard !isHidden, !LockScreen.shared.locked, !chatInIsland, !model.aiShowing else { return }
         if keyboard && keyboardOpen { closeActivities(); return }
         pending?.cancel()
         peekEnd?.cancel()
@@ -382,7 +392,7 @@ final class IslandController {
 
     func revealAgentRequest(_ id: String) {
         guard let request = store.activity(id), request.isAgentRequest else { return }
-        if chat.open || model.aiShowing {
+        if chatInIsland || model.aiShowing {
             if let url = request.defaultURL { perform(url) }
         } else if !keyboardOpen {
             if isHidden { setHidden(false) }
@@ -414,7 +424,7 @@ final class IslandController {
     }
 
     private func handleActivityKey(_ event: NSEvent) -> Bool {
-        guard keyboardOpen, !chat.open, !model.aiShowing else { return false }
+        guard keyboardOpen, !chatInIsland, !model.aiShowing else { return false }
         let command = event.modifierFlags.intersection([.command, .option, .shift, .control]) == .command
         // ⌘↩ allows and ⌘⌫ denies the pending request; the plain keys stay harmless (↩ opens the terminal).
         if command, event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 51 {
@@ -488,6 +498,7 @@ final class IslandController {
             let r = ai.resolved
             chat.start(agent: r.agent, model: r.model, auto: ai.auto)
         }
+        if chat.detached { chatWindow.show(); return }
         peekEnd?.cancel()
         model.peeking = nil
         setInteractive(true)
@@ -513,7 +524,7 @@ final class IslandController {
 
     private func resizeChat(_ change: ChatResize) {
         if case .endDrag = change { finishChatResize(); return }
-        guard chat.open, model.expanded else { return }
+        guard chatInIsland, model.expanded else { return }
         let size: CGSize
         switch change {
         case .drag(let cursor):

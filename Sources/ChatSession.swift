@@ -113,6 +113,10 @@ final class ChatSession: ObservableObject {
     /// Niveau imposé depuis l'en-tête (nil = évaluation automatique).
     @Published var forcedTier: TaskTier?
     /// Accès au web (recherche, lecture de pages) : désactivé par défaut pour garder des réponses rapides.
+    /// Chat in its own window instead of the notch (remembered: the next chat opens where you left it).
+    @Published var detached = UserDefaults.standard.bool(forKey: "chatDetached") {
+        didSet { UserDefaults.standard.set(detached, forKey: "chatDetached") }
+    }
     @Published var webAccess = UserDefaults.standard.bool(forKey: "chatWebAccess") {
         didSet { UserDefaults.standard.set(webAccess, forKey: "chatWebAccess") }
     }

@@ -435,10 +435,17 @@ final class ChatSession: ObservableObject {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Notch")
     }
 
-    func deleteSaved(_ id: UUID) {
+    /// Deletes a conversation and what it left: `footprint` (listed in the confirmation) is removed, `trash` (files
+    /// outside Notch ticked by the user) goes to the Trash.
+    func deleteSaved(_ id: UUID, footprint: ConversationFootprint? = nil, trash: [URL] = []) {
         if let c = saved.first(where: { $0.id == id }), let s = c.sessionID {
             Self.deleteAgentTrace(sessionID: s, agent: AIAgent(rawValue: c.agent) ?? .claudeCode)
         }
+        let isOpen = id == conversationID && open
+        for item in footprint?.items ?? [] where !item.outside && !isOpen {
+            for url in item.urls { try? FileManager.default.removeItem(at: url) }
+        }
+        for url in trash { try? FileManager.default.trashItem(at: url, resultingItemURL: nil) }
         saved.removeAll { $0.id == id }
         if id == conversationID, open { kept = false }   // the open conversation becomes ephemeral
         else { ChatImage.remove(id) }
@@ -1311,20 +1318,15 @@ final class ChatSession: ObservableObject {
 
     /// Efface la trace qu'un agent garde d'une session (fichier de transcription nommé d'après son identifiant).
     nonisolated static func deleteAgentTrace(sessionID: String, agent: AIAgent) {
-        let home = FileManager.default.homeDirectoryForCurrentUser
         DispatchQueue.global(qos: .utility).async {
-            // Claude Code : uniquement le dossier de l'espace de travail de Notch (jamais vos autres projets).
-            var root = home.appendingPathComponent(".codex/sessions")
-            if agent != .codex {
-                let projects = home.appendingPathComponent(".claude/projects")
-                guard let dir = (try? FileManager.default.contentsOfDirectory(atPath: projects.path))?
-                        .first(where: { $0.contains("Notch-workspace") }) else { return }
-                root = projects.appendingPathComponent(dir)
-            }
-            guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return }
-            for case let url as URL in files where url.lastPathComponent.contains(sessionID) {
-                try? FileManager.default.removeItem(at: url)
+            // Claude Code: only Notch's workspace projects (never your other projects); Codex: transcript and images.
+            for url in ConversationFootprint.traceFiles(session: sessionID, agent: agent) { try? FileManager.default.removeItem(at: url) }
+            if agent == .codex {
+                let images = FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent(".codex/generated_images").appendingPathComponent(sessionID)
+                try? FileManager.default.removeItem(at: images)
             }
         }
     }
+
 }

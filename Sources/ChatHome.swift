@@ -145,6 +145,8 @@ struct HomePalette: View {
     @State private var renameText = ""
     @State private var hovered: String?
     @FocusState private var renameFocused: Bool
+    /// Conversation whose deletion waits for confirmation (list of what it left on the Mac).
+    @State private var deleting: SavedConversation?
 
 
     var body: some View {
@@ -176,6 +178,19 @@ struct HomePalette: View {
                 withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(items[index].id) }
             }
         }
+        .overlay {
+            if let deleting {
+                ZStack {
+                    Rectangle().fill(.islandBackground.opacity(0.7)).onTapGesture { self.deleting = nil }
+                    DeleteConversationSheet(conversation: deleting, chat: chat) {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { self.deleting = nil }
+                    }
+                    .padding(16)
+                    .transition(.scale(scale: 0.96).combined(with: .opacity))
+                }
+            }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.9), value: deleting?.id)
     }
 
     /// Sections with the index of their first row, in the same order as the flat list used by the keyboard.
@@ -228,7 +243,7 @@ struct HomePalette: View {
                     HStack(spacing: 8) {
                         smallButton(c.pinned == true ? "pin.slash" : "pin", c.pinned == true ? L("Unpin") : L("Pin")) { chat.togglePin(c.id) }
                         smallButton("pencil", L("Rename")) { renameText = c.title; renaming = c.id }
-                        smallButton("trash", L("Delete")) { chat.deleteSaved(c.id) }
+                        smallButton("trash", L("Delete")) { deleting = c }
                     }
                 }
             }
@@ -238,7 +253,7 @@ struct HomePalette: View {
                 Button(c.pinned == true ? L("Unpin") : L("Pin")) { chat.togglePin(c.id) }
                 Button(L("Rename")) { renameText = c.title; renaming = c.id }
                 Divider()
-                Button(L("Delete"), role: .destructive) { chat.deleteSaved(c.id) }
+                Button(L("Delete…"), role: .destructive) { deleting = c }
             }
         }
     }

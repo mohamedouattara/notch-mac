@@ -259,7 +259,9 @@ final class AppMenu: NSObject, NSMenuDelegate {
         alert.addButton(withTitle: L("Clear"))
         alert.addButton(withTitle: L("Cancel"))
         NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn { island.chat.saved.map(\.id).forEach(island.chat.deleteSaved) }
+        if alert.runModal() == .alertFirstButtonReturn { island.chat.saved.forEach { c in
+            island.chat.deleteSaved(c.id, footprint: ConversationFootprint.scan(c))   // Notch's copies and traces; files outside Notch stay
+        }  }
     }
 
     @objc private func setAgentModel(_ sender: NSMenuItem) {

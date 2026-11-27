@@ -2,7 +2,7 @@
 # Demo scenario: two Claude Code sessions ask for a permission at the same time (counter in the wings),
 # one is allowed, the other denied, then both finish.
 SOCK="$HOME/Library/Application Support/Notch/bus.sock"; N="$HOME/Library/Application Support/Notch/bin/notch"
-hook() { echo "$2" | curl -s -m 1 --unix-socket "$SOCK" -H "X-Term: Apple_Terminal" --data-binary @- http://notch/hooks/claude-code >/dev/null; }
+hook() { echo "$2" | curl -s -m 1 --unix-socket "$SOCK" -H "X-Term: demo" --data-binary @- http://notch/hooks/claude-code >/dev/null; }
 ask() { echo "{\"session_id\":\"$1\",\"hook_event_name\":\"PermissionRequest\",\"cwd\":\"$2\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$3\"}}" \
   | curl -s -m 30 --unix-socket "$SOCK" --data-binary @- http://notch/hooks/claude-code/permission >/dev/null & }
 A="/Users/demo/Projects/sales-pipeline"; B="/Users/demo/Projects/web-app"

@@ -41,7 +41,11 @@ struct IslandView: View {
         return store.agentRequests + others.filter { visible.contains($0.id) } + others.filter { !visible.contains($0.id) }
     }
 
-    private var size: CGSize { model.islandSize(visibleCount: store.visible.count, totalCount: store.activities.count) }
+    private var detailActivity: Activity? { model.peeking.flatMap { store.activity($0.id) } ?? store.agentRequests.first }
+    private var size: CGSize {
+        model.islandSize(visibleCount: store.visible.count, totalCount: store.activities.count,
+                         detailHeight: IslandModel.detailHeight(detailActivity))
+    }
 
     var body: some View {
         let top = model.topRadius
@@ -120,7 +124,10 @@ struct IslandView: View {
             } else if ai.isShowing && model.peeking == nil {
                 AIResultView(ai: ai).frame(height: IslandModel.aiResultHeight)
             } else if let peek = model.peeking {
-                if let activity = store.activity(peek.id) { row(activity, quiet: false) }
+                if let activity = store.activity(peek.id) {
+                    row(activity, quiet: false)
+                    RequestDetail(activity: activity)
+                }
             } else {
                 activities
             }
@@ -148,7 +155,10 @@ struct IslandView: View {
                     .frame(height: IslandModel.rowHeight)
             } else {
                 VStack(spacing: 0) {
-                    if let pinned { row(pinned, quiet: false) }
+                    if let pinned {
+                        row(pinned, quiet: false)
+                        RequestDetail(activity: pinned)
+                    }
                     if let mediaInfo {
                         NowPlayingCard(info: mediaInfo, service: media).frame(height: IslandModel.mediaCardHeight)
                     }
@@ -172,6 +182,35 @@ struct IslandView: View {
         ActivityRow(activity: activity, onAction: onAction, onDismiss: onDismiss)
             .opacity(quiet ? 0.55 : 1)
             .frame(height: IslandModel.rowHeight)
+    }
+}
+
+/// The whole command behind a permission request, selectable and scrollable, so nobody has to open the terminal
+/// to know what they are about to allow. A hint lists the keyboard shortcuts.
+struct RequestDetail: View {
+    let activity: Activity
+
+    var body: some View {
+        if let text = activity.detail, !text.isEmpty {
+            let canDecide = activity.actions.contains { $0.url.hasPrefix("notch://permission") }
+            VStack(alignment: .leading, spacing: 4) {
+                ScrollView(.vertical, showsIndicators: true) {
+                    Text(text)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                }
+                .frame(height: IslandModel.detailHeight(activity) - 22)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.08)))
+                Text(canDecide ? L("⌃⌥A to focus · ⌘↩ Allow · ⌘⌫ Deny") : "")
+                    .font(.system(size: 10)).foregroundStyle(.white.opacity(0.45))
+                    .frame(height: 14)
+            }
+            .padding(.bottom, 4)
+            .accessibilityLabel(text)
+        }
     }
 }
 

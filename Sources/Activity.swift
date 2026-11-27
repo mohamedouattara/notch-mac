@@ -47,6 +47,8 @@ struct Activity: Identifiable, Equatable {
     var since: Date               // début de l'état actuel
     var updated: Date
     var expires: Date?
+    /// Full text behind the subtitle (the whole command of a permission request), shown unabridged when the island is open.
+    var detail: String? = nil
 
     @MainActor var style: ActivityStyle { ActivityStyle.of(self) }
 
@@ -99,6 +101,7 @@ struct ActivityInput: Decodable {
     var ttl: Double?              // secondes avant disparition automatique
     var peek: Bool?               // déplier brièvement l'île à l'arrivée
     var actions: [ActivityAction]?
+    var detail: String?           // texte complet (commande d'une demande d'autorisation)
 }
 
 /// Liste des activités, triée par importance. Aucune scrutation : une seule minuterie, armée pour la prochaine expiration.
@@ -154,7 +157,8 @@ final class ActivityStore: ObservableObject {
             actions: input.actions ?? previous?.actions ?? [],
             since: previous?.status == status ? previous!.since : now,
             updated: now,
-            expires: input.ttl.map { now.addingTimeInterval($0) })
+            expires: input.ttl.map { now.addingTimeInterval($0) },
+            detail: input.detail)
         if ["claude-code", "codex", "sysmon"].contains(activity.source) { latestIntegrationEvent[activity.source] = now }
         activities.removeAll { $0.id == id }
         activities.append(activity)

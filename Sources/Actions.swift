@@ -65,6 +65,34 @@ enum Actions {
         }
     }
 
+    static let quietWhenFocusedKey = "quietWhenTerminalFocused"
+    /// Notch stays silent about a session whose terminal is the window you are already looking at (default: on).
+    static var quietWhenFocused: Bool { UserDefaults.standard.object(forKey: quietWhenFocusedKey) as? Bool ?? true }
+
+    /// True when the terminal of a session is the frontmost window: the request is already in front of the user.
+    /// Checked once per event (no polling). Terminal and iTerm2 are matched down to the tab; other terminals by app only.
+    /// An unknown terminal counts as not focused, so the alert is never lost.
+    static func terminalIsFocused(term: String, tty: String) -> Bool {
+        guard quietWhenFocused else { return false }
+        let device = tty.isEmpty || tty == "??" ? "" : (tty.hasPrefix("/dev/") ? tty : "/dev/" + tty)
+        let bundles = ["Apple_Terminal": "com.apple.Terminal", "iTerm.app": "com.googlecode.iterm2",
+                       "vscode": "com.microsoft.VSCode", "ghostty": "com.mitchellh.ghostty",
+                       "WarpTerminal": "dev.warp.Warp-Stable"]
+        let name = term.isEmpty && !device.isEmpty ? "Apple_Terminal" : term
+        guard let bundle = bundles[name],
+              NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundle else { return false }
+        let script: String
+        switch name {
+        case "Apple_Terminal": script = "tell application \"Terminal\" to return tty of selected tab of front window"
+        case "iTerm.app": script = "tell application \"iTerm2\" to return tty of current session of current window"
+        default: return true
+        }
+        guard !device.isEmpty else { return true }
+        var error: NSDictionary?
+        guard let front = NSAppleScript(source: script)?.executeAndReturnError(&error).stringValue, error == nil else { return true }
+        return front == device
+    }
+
     private static func activate(_ bundleID: String) {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)

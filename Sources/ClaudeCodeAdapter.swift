@@ -18,6 +18,8 @@ enum ClaudeCodeAdapter {
         let tty = headers["x-tty"]?.trimmingCharacters(in: .whitespaces) ?? ""
         if !term.isEmpty || (!tty.isEmpty && tty != "??") { terminals[session] = (term, tty) }
         let current = store.activity(id)
+        // Evaluated lazily: only the events that would alert the user ask whether the terminal is already in front.
+        var focused: Bool { Actions.terminalIsFocused(term: term, tty: tty) }
 
         func publish(_ status: ActivityStatus, _ kind: String, _ subtitle: String, priority: ActivityPriority = .normal,
                      peek: Bool = false, ttl: Double? = nil) {
@@ -42,6 +44,7 @@ enum ClaudeCodeAdapter {
         case "Notification":
             let message = payload["message"] as? String ?? ""
             let kind = message.lowercased().contains("permission") ? "agent.permission" : "agent.question"
+            if focused { break }    // the question is already on screen in the terminal in front
             publish(.waiting, kind, translate(message), priority: .high, peek: true)
         case "PostToolUse" where pending[session] != nil, "PostToolUseFailure" where pending[session] != nil:
             // L'outil a tourné : l'autorisation a été accordée dans le terminal.
@@ -53,7 +56,7 @@ enum ClaudeCodeAdapter {
         case "Stop":
             release(session, decision: nil)
             let elapsed = current.map { Date().timeIntervalSince($0.since) } ?? 0
-            publish(.done, "agent.done", L("Answer ready") + (elapsed >= 60 ? " · " + duration(elapsed) : ""), peek: true, ttl: 1800)
+            publish(.done, "agent.done", L("Answer ready") + (elapsed >= 60 ? " · " + duration(elapsed) : ""), peek: !focused, ttl: 1800)
         case "SessionEnd":
             release(session, decision: nil)
             store.remove(id)
@@ -86,17 +89,25 @@ enum ClaudeCodeAdapter {
         let term = headers["x-term"]?.trimmingCharacters(in: .whitespaces) ?? ""
         let tty = headers["x-tty"]?.trimmingCharacters(in: .whitespaces) ?? ""
         if !term.isEmpty || (!tty.isEmpty && tty != "??") { terminals[session] = (term, tty) }
+        // The terminal asking is the window in front of the user: its own prompt is enough, Notch stays silent.
+        if Actions.terminalIsFocused(term: term, tty: tty) {
+            store.remove("claude-" + session)
+            return respond(.init(status: 200, json: [:]))
+        }
 
         let tool = payload["tool_name"] as? String ?? L("a tool")
         let input = payload["tool_input"] as? [String: Any] ?? [:]
         let detail = (input["command"] ?? input["file_path"] ?? input["url"] ?? input["pattern"]) as? String
         let subtitle = tool + (detail.map { " · " + $0.replacingOccurrences(of: "\n", with: " ").prefix(80) } ?? "")
 
+        // The user must see exactly what they allow: the whole command (capped for display), not the 80-character summary.
+        let full = detail.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(4000)) }
         let timeout = DispatchWorkItem {
             release(session, decision: nil)
             var input = ActivityInput(title: project)
             input.source = "claude-code"; input.kind = "agent.permission"; input.status = .waiting; input.priority = .high
             input.subtitle = L("Answer in the terminal") + " · " + subtitle
+            input.detail = full
             input.actions = [ActivityAction(label: "Terminal", url: focusURL(session: session, cwd: cwd))]
             store.upsert(id: "claude-" + session, input)
         }
@@ -110,6 +121,7 @@ enum ClaudeCodeAdapter {
         activity.priority = .urgent
         activity.peek = true
         activity.subtitle = subtitle
+        activity.detail = full
         activity.actions = [
             ActivityAction(label: L("Allow"), url: "notch://permission?session=\(session)&decision=allow", style: "primary"),
             ActivityAction(label: L("Deny"), url: "notch://permission?session=\(session)&decision=deny", style: "destructive"),

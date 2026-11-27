@@ -278,6 +278,7 @@ private let frenchStrings: [String: String] = [
         "Deny": "Refuser",
         "Notification": "Notification",
         "Volume": "Volume",
+        "⌃⌥A to focus · ⌘↩ Allow · ⌘⌫ Deny": "⌃⌥A pour cibler · ⌘↩ Autoriser · ⌘⌫ Refuser",
         "Open": "Ouvrir",
         "Click to open": "Cliquer pour ouvrir",
         "Notifications": "Notifications",

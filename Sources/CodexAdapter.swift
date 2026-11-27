@@ -32,6 +32,10 @@ enum CodexAdapter {
         let id = "codex-" + thread
         switch event {
         case "PermissionRequest":
+            // Codex's own prompt is already in front of the user: stay silent.
+            let term = headers["x-term"]?.trimmingCharacters(in: .whitespaces) ?? ""
+            let tty = headers["x-tty"]?.trimmingCharacters(in: .whitespaces) ?? ""
+            if Actions.terminalIsFocused(term: term, tty: tty) { return }
             let cwd = payload["cwd"] as? String ?? ""
             let project = cwd.isEmpty ? "Codex" : URL(fileURLWithPath: cwd).lastPathComponent
             let tool = payload["tool_name"] as? String

@@ -2,7 +2,7 @@
 # Demo scenario: a Claude Code session (working, permission, answer ready), a live activity with progress,
 # an app notification, then unplugging the Mac (SysMon event).
 SOCK="$HOME/Library/Application Support/Notch/bus.sock"; N="$HOME/Library/Application Support/Notch/bin/notch"
-hook() { echo "$1" | curl -s -m 1 --unix-socket "$SOCK" -H "X-Term: Apple_Terminal" --data-binary @- http://notch/hooks/claude-code >/dev/null; }
+hook() { echo "$1" | curl -s -m 1 --unix-socket "$SOCK" -H "X-Term: demo" --data-binary @- http://notch/hooks/claude-code >/dev/null; }
 CWD="/Users/demo/Projects/sales-pipeline"
 # Clean stage: hide the player card and any real session, restored at the end.
 "$N" media hide >/dev/null

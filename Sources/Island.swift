@@ -98,7 +98,14 @@ final class IslandModel: ObservableObject {
 
     /// Taille de l'île (hors raccords concaves). Repliée : ailes seulement s'il reste des notifications visibles ;
     /// ouverte : toutes les activités récentes (6 lignes au plus).
-    func islandSize(visibleCount: Int, totalCount: Int) -> CGSize {
+    /// Height of the box showing the whole text of a request (a permission's command): wrapped lines, 7 at most, then it scrolls.
+    static func detailHeight(_ activity: Activity?) -> CGFloat {
+        guard let text = activity?.detail, !text.isEmpty else { return 0 }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + max(1, ($1.count + 57) / 58) }
+        return CGFloat(min(lines, 7)) * 15 + 16 + 22      // text + padding + shortcut hint
+    }
+
+    func islandSize(visibleCount: Int, totalCount: Int, detailHeight: CGFloat = 0) -> CGSize {
         let g = geometry.notch
         if expanded {
             if chatShowing && peeking == nil {
@@ -111,7 +118,7 @@ final class IslandModel: ObservableObject {
             let rows = peeking != nil ? 1 : (media && totalCount == 0 ? 0 : max(min(totalCount, Self.rowLimit(media: media)), 1))
             let bar = peeking != nil ? 0 : IslandModel.aiBarHeight
             return CGSize(width: IslandModel.expandedWidth,
-                          height: g.height + CGFloat(rows) * IslandModel.rowHeight + (media ? IslandModel.mediaCardHeight : 0) + bar + 18)
+                          height: g.height + CGFloat(rows) * IslandModel.rowHeight + (media ? IslandModel.mediaCardHeight : 0) + bar + 18 + detailHeight)
         }
         let wings = visibleCount == 0 && !mediaWings ? 0 : IslandModel.wing * 2
         return CGSize(width: g.width + wings, height: g.height)
@@ -393,6 +400,16 @@ final class IslandController {
 
     private func handleActivityKey(_ event: NSEvent) -> Bool {
         guard keyboardOpen, !chat.open, !model.aiShowing else { return false }
+        let command = event.modifierFlags.intersection([.command, .option, .shift, .control]) == .command
+        // ⌘↩ allows and ⌘⌫ denies the pending request; the plain keys stay harmless (↩ opens the terminal).
+        if command, event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 51 {
+            let allow = event.keyCode != 51
+            guard let request = store.agentRequests.first,
+                  let action = request.actions.first(where: { $0.url.hasPrefix("notch://permission") && $0.url.hasSuffix(allow ? "allow" : "deny") }),
+                  let url = URL(string: action.url) else { return false }
+            perform(url)
+            return true
+        }
         switch event.keyCode {
         case 53: closeActivities()
         case 36, 76:
@@ -507,10 +524,16 @@ final class IslandController {
 
     // MARK: Position
 
+    /// The request whose full text is displayed: the one being peeked, otherwise the pinned agent request.
+    private var shownDetailActivity: Activity? {
+        model.peeking.flatMap { store.activity($0.id) } ?? store.agentRequests.first
+    }
+
     /// Rectangle de l'île visible, en coordonnées écran (raccords concaves compris).
     private func islandRect() -> CGRect {
         let g = model.geometry
-        let size = model.islandSize(visibleCount: store.visible.count, totalCount: store.activities.count)
+        let size = model.islandSize(visibleCount: store.visible.count, totalCount: store.activities.count,
+                                    detailHeight: IslandModel.detailHeight(shownDetailActivity))
         let width = size.width + model.topRadius * 2
         return CGRect(x: g.screenFrame.midX - width / 2, y: g.screenFrame.maxY - size.height, width: width, height: size.height)
     }
@@ -526,6 +549,7 @@ final class IslandController {
         let chatSize = model.chatShowing && model.expanded ? model.chatSize : .zero
         let width = min(g.screenFrame.width, max(IslandModel.expandedWidth, chatSize.width) + IslandModel.panelSidePadding)
         let activityHeight = CGFloat(IslandModel.maxRows) * IslandModel.rowHeight + IslandModel.aiBarHeight + 70
+            + IslandModel.detailHeight(shownDetailActivity)
         let height = min(g.screenFrame.height, g.notch.height + max(activityHeight, chatSize.height + 32))
         let frame = CGRect(x: g.screenFrame.midX - width / 2, y: g.screenFrame.maxY - height,
                            width: width, height: height)

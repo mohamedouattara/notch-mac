@@ -6,6 +6,7 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 
 ### Attention and chat
 
+- Add a Terminal option to the chat, next to Web: Claude Code or Codex can run commands on the Mac, and each command is shown in full for approval in the chat. Unanswered requests are denied.
 - Open chat directly from the idle notch. See the five most recently saved conversations and resume one with a click.
 - Attach text, CSV, code and text-based PDFs for analysis, or create images and animated GIFs with Codex and preview them in the conversation.
 - See input, output and cached tokens by model and the provider quota windows reported by the CLIs.

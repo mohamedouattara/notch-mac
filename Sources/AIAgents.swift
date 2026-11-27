@@ -145,6 +145,18 @@ final class CLIRunner {
     }
 
     /// Dossier de travail vide : l'agent n'a accès à aucun projet.
+    /// Hook script that asks Notch before Codex runs a tool in the chat (installed by `install.sh`).
+    static var codexApprovalHook: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Notch/bin/codex-approval")
+    }
+
+    /// True when `path` is Notch's own workspace: events of the chat's agents, not of the user's sessions.
+    static func isWorkspace(_ path: String?) -> Bool {
+        guard let path, !path.isEmpty else { return false }
+        return URL(fileURLWithPath: path).resolvingSymlinksInPath().path == workspace.resolvingSymlinksInPath().path
+    }
+
     static var workspace: URL {
         let url = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Notch/workspace")
@@ -162,16 +174,20 @@ final class CLIRunner {
     }
 
     /// Conversation avec Codex : un appel par message, en reprenant la session (`codex exec resume`).
-    func runCodexChat(text: String, model: String, resume: String?, web: Bool = false, effort: String? = nil, imageFolder: URL? = nil,
+    func runCodexChat(text: String, model: String, resume: String?, web: Bool = false, terminal: Bool = false,
+                      effort: String? = nil, imageFolder: URL? = nil,
                       onThread: @escaping (String) -> Void,
                       onText: @escaping (String) -> Void, onFinish: @escaping (String?) -> Void) {
-        run(agent: .codex, model: model, instructions: "", input: text, web: web, effort: effort, codexResume: resume, onThread: onThread,
-            imageFolder: imageFolder, onText: onText, onFinish: onFinish)
+        run(agent: .codex, model: model, instructions: "", input: text, web: web, terminal: terminal, effort: effort,
+            codexResume: resume, onThread: onThread, imageFolder: imageFolder, onText: onText, onFinish: onFinish)
     }
 
     /// `web` enables the provider's web tools for this request.
     /// `effort` : niveau de raisonnement (Claude Code `--effort`, Codex `model_reasoning_effort`) ; nil = réglage rapide.
-    func run(agent: AIAgent, model: String, instructions: String, input: String, web: Bool = false, effort: String? = nil,
+    /// `terminal` (Codex chat only) lets the agent run commands on the Mac, each one approved by the user in the chat
+    /// through a `PreToolUse` hook (`tools/codex-approval`), which denies when Notch gives no answer.
+    func run(agent: AIAgent, model: String, instructions: String, input: String, web: Bool = false, terminal: Bool = false,
+             effort: String? = nil,
              codexResume: String? = nil,
              onThread: ((String) -> Void)? = nil,
              imageFolder: URL? = nil, trackUsage: Bool = true,
@@ -192,7 +208,9 @@ final class CLIRunner {
             // Read-only for ordinary chat. An explicit image request gets its own writable directory.
             let chat = onThread != nil
             let directory = imageFolder ?? Self.workspace
-            var args = ["exec", "-C", directory.path, "-s", imageFolder == nil ? "read-only" : "workspace-write"]
+            let shell = terminal && imageFolder == nil
+            let sandbox = shell ? "danger-full-access" : (imageFolder == nil ? "read-only" : "workspace-write")
+            var args = ["exec", "-C", directory.path, "-s", sandbox]
             if let imageFolder {
                 p.currentDirectoryURL = imageFolder
                 p.environment?["TMPDIR"] = imageFolder.path
@@ -202,7 +220,16 @@ final class CLIRunner {
                          "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true"]
             }
             if let codexResume { args += ["resume", codexResume] }
-            args += ["--json", "--skip-git-repo-check", "--disable", "hooks", "-c", "notify=[]",
+            if shell {
+                // Only Notch's hook decides: every tool call waits for the user's answer in the chat.
+                // The hook command goes through a shell: single quotes keep "Application Support" in one piece.
+                let hook = "'" + Self.codexApprovalHook.path + "'"
+                args += ["-c", "hooks.PreToolUse=[{matcher=\"*\",hooks=[{type=\"command\",command=\"\(hook)\",timeout=900}]}]",
+                         "--dangerously-bypass-hook-trust"]
+            } else {
+                args += ["--disable", "hooks"]
+            }
+            args += ["--json", "--skip-git-repo-check", "-c", "notify=[]",
                      "-c", "model_reasoning_effort=\"\(effort ?? "low")\""]
             if !chat { args += ["--ephemeral"] }
             args += ["-c", web ? "web_search=\"live\"" : "web_search=\"disabled\""]

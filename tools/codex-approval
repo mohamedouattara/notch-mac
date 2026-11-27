@@ -1,0 +1,13 @@
+#!/bin/bash
+# Codex PreToolUse hook used by the Notch chat when Terminal is on.
+# Notch shows the command in the chat and answers once the user decides.
+# Fails closed: without a clear answer from Notch, the command is denied.
+socket="$HOME/Library/Application Support/Notch/bus.sock"
+deny='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Notch did not approve this command."}}'
+[ -S "$socket" ] || { printf '%s\n' "$deny"; exit 0; }
+answer=$(/usr/bin/curl -s --max-time 800 --unix-socket "$socket" --data-binary @- http://notch/chat/approval 2>/dev/null)
+case "$answer" in
+  *'"permissionDecision"'*) printf '%s\n' "$answer" ;;
+  *) printf '%s\n' "$deny" ;;
+esac
+exit 0

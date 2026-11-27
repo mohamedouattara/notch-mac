@@ -5,6 +5,8 @@ import Foundation
 @MainActor
 enum CodexAdapter {
     static func handle(_ payload: [String: Any], headers: [String: String], store: ActivityStore) {
+        // The Notch chat's own Codex session (Terminal on runs with hooks): its requests are shown in the chat.
+        if CLIRunner.isWorkspace(payload["cwd"] as? String) { return }
         if let event = payload["hook_event_name"] as? String {
             handleHook(event, payload: payload, headers: headers, store: store)
             return

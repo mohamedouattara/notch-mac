@@ -22,6 +22,7 @@ mkdir -p "$SUPPORT/bin"
 install -m 0755 tools/notch "$SUPPORT/bin/notch"
 install -m 0755 tools/codex-relay "$SUPPORT/bin/codex-relay"
 install -m 0755 tools/codex-attention "$SUPPORT/bin/codex-attention"
+install -m 0755 tools/codex-approval "$SUPPORT/bin/codex-approval"
 if command -v codex >/dev/null 2>&1 || [ -x "$HOME/.local/bin/codex" ]; then
   python3 tools/configure-codex-attention.py "${CODEX_HOME:-$HOME/.codex}/hooks.json" "$SUPPORT/bin/codex-attention" ||
     echo "Codex attention hooks need to be set up manually. See README.md." >&2

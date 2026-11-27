@@ -55,7 +55,9 @@ struct ChatView: View {
                     if chat.depth != .quick || chat.engineRunning {
                         AgentPair(active: chat.state == .waiting)
                     } else {
-                        Image(systemName: "globe").foregroundStyle(Color(nsColor: .systemBlue))
+                        let shell = !chat.approvals.isEmpty || (chat.terminalAccess && !chat.webAccess)
+                        Image(systemName: shell ? "terminal" : "globe")
+                            .foregroundStyle(Color(nsColor: shell ? .systemOrange : .systemBlue))
                     }
                     Text(activity).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
                 }
@@ -69,8 +71,13 @@ struct ChatView: View {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 11)).foregroundStyle(Color(nsColor: .systemRed)).lineLimit(2)
             }
+            if let approval = chat.approvals.first {
+                ApprovalCard(approval: approval, waiting: chat.approvals.count - 1, chat: chat)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             inputBar
         }
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: chat.approvals.first?.id)
         .padding(.vertical, 8)
         .padding(.bottom, 12)
         .overlay(alignment: .bottomTrailing) {
@@ -108,6 +115,10 @@ struct ChatView: View {
                 labelButton(chat.webAccess ? "globe.americas.fill" : "globe", "Web",
                             help: chat.webAccess ? L("Web on: the agent can search and read pages") : L("Give web access (slower answers)"),
                             tint: chat.webAccess ? Color(nsColor: .systemBlue) : nil) { chat.toggleWeb() }
+                labelButton(chat.terminalAccess ? "terminal.fill" : "terminal", "Terminal",
+                            help: chat.terminalAccess ? L("Terminal on: the agent can run commands on this Mac, each one approved by you")
+                                                      : L("Let the agent run commands on this Mac (you approve each one)"),
+                            tint: chat.terminalAccess ? Color(nsColor: .systemOrange) : nil) { chat.toggleTerminal() }
                 labelButton(chat.kept ? "bookmark.fill" : "bookmark", chat.kept ? L("Saved") : L("Save"),
                             help: chat.kept ? L("Conversation saved in history (click to remove)") : L("Save this conversation in history"),
                             tint: chat.kept ? Color(nsColor: .systemYellow) : nil) { chat.toggleKeep() }
@@ -415,6 +426,55 @@ struct ChatView: View {
 
 /// Message, as in current chat apps: your messages in a tinted bubble on the right; answers full width,
 /// without a bubble, rendered as Markdown (headings, lists, tables, code), with animated dots while waiting.
+/// Command the agent wants to run: shown in full, it runs only after "Allow".
+struct ApprovalCard: View {
+    let approval: ToolApproval
+    /// Other requests queued behind this one.
+    let waiting: Int
+    @ObservedObject var chat: ChatSession
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "terminal.fill").foregroundStyle(Color(nsColor: .systemOrange))
+                Text(String(format: L("%@ wants to run · %@"), approval.agent.title, approval.tool))
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
+                Spacer(minLength: 4)
+                if waiting > 0 {
+                    Text(String(format: L("+%d waiting"), waiting))
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+                }
+            }
+            ScrollView {
+                Text(approval.detail)
+                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.9))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 110)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.35)))
+            HStack(spacing: 8) {
+                Button(L("Deny")) { chat.decide(approval.id, allow: false) }
+                Spacer(minLength: 4)
+                Button(L("Allow for this chat")) { chat.decide(approval.id, allow: true, always: true) }
+                    .help(L("Run this command and the next ones of this conversation without asking"))
+                Button(L("Allow")) { chat.decide(approval.id, allow: true) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(nsColor: .systemOrange))
+            }
+            .controlSize(.small)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .systemOrange).opacity(0.5), lineWidth: 1))
+        .padding(.horizontal, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(String(format: L("%@ wants to run · %@"), approval.agent.title, approval.tool))
+    }
+}
+
 struct Bubble: View {
     let message: ChatMessage
     let typing: Bool

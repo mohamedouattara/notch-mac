@@ -33,6 +33,16 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     }
 }
 
+/// Tool call waiting for the user's decision in the chat (Terminal on): shell command, file edit…
+struct ToolApproval: Identifiable {
+    let id: String
+    let agent: AIAgent
+    let tool: String
+    /// What exactly would run: the whole command, or the file and its new content.
+    let detail: String
+    fileprivate let respond: (Bool) -> Void
+}
+
 /// Conversation gardée (historique) : messages affichés et identifiant de session de l'agent pour la reprendre.
 struct SavedConversation: Identifiable, Codable {
     var id: UUID
@@ -90,12 +100,24 @@ final class ChatSession: ObservableObject {
     @Published var webAccess = UserDefaults.standard.bool(forKey: "chatWebAccess") {
         didSet { UserDefaults.standard.set(webAccess, forKey: "chatWebAccess") }
     }
+    /// Terminal access: the agent may run commands on this Mac. Every call is approved by the user in the chat.
+    @Published var terminalAccess = UserDefaults.standard.bool(forKey: "chatTerminalAccess") {
+        didSet { UserDefaults.standard.set(terminalAccess, forKey: "chatTerminalAccess") }
+    }
+    /// Commands waiting for the user's answer, oldest first.
+    @Published private(set) var approvals: [ToolApproval] = []
+    /// "Allow for this chat": later calls of the conversation run without asking. Reset with each conversation.
+    @Published private(set) var allowAllTools = false
+    private var approvalTimeouts: [String: DispatchWorkItem] = [:]
+    /// Without an answer, a request is denied after this delay (the agent then carries on without it).
+    static let approvalWindow: TimeInterval = 600
     /// Ce que l'agent fait pendant l'attente (« Recherche sur le web… »).
     @Published private(set) var activity: String?
     /// Message passager (« Conversation gardée… »).
     @Published private(set) var notice: String?
     private var runningModel: String?
     private var runningWeb: Bool?
+    private var runningTerminal: Bool?
     private var runningEffort: ChatEffort?
     /// Profondeur des prochaines réponses : Rapide (un agent), Vérifié (relu par l'autre), Débat.
     @Published var depth: AnswerDepth = .quick
@@ -106,6 +128,7 @@ final class ChatSession: ObservableObject {
     private struct Turn {
         let prompt: String
         let web: Bool
+        let terminal: Bool
         let image: Bool
         var tried: Set<AIAgent> = []
     }
@@ -156,6 +179,7 @@ final class ChatSession: ObservableObject {
     func start(agent: AIAgent, model: String, auto: Bool = false) {
         if !messages.isEmpty { close() }
         self.auto = auto
+        allowAllTools = false
         tier = nil
         forcedTier = nil
         effort = .automatic
@@ -183,6 +207,7 @@ final class ChatSession: ObservableObject {
         conversationID = c.id
         sessionID = c.sessionID
         auto = false
+        allowAllTools = false
         tier = nil
         forcedTier = nil
         effort = c.effort ?? .automatic
@@ -199,6 +224,8 @@ final class ChatSession: ObservableObject {
 
     /// Ferme la conversation. Non gardée : rien n'est conservé (trace de l'agent comprise).
     func close() {
+        denyPendingApprovals()
+        allowAllTools = false
         cancelDebate()
         discardPendingText()
         attemptID = nil
@@ -263,6 +290,7 @@ final class ChatSession: ObservableObject {
     }
 
     private func retireSession() {
+        denyPendingApprovals()
         attemptID = nil
         stopProcess(immediately: true)
         codexRunner?.cancel()
@@ -289,6 +317,14 @@ final class ChatSession: ObservableObject {
         webAccess.toggle()
         show(webAccess ? L("Web on: the agent can search and read pages (slower answers, ≈ 10 to 15 s).")
                        : L("Web off."))
+    }
+
+    /// Turns terminal access on or off. The running session restarts at the next message, context kept (--resume).
+    func toggleTerminal() {
+        terminalAccess.toggle()
+        if !terminalAccess { allowAllTools = false }
+        show(terminalAccess ? L("Terminal on: the agent can run commands on this Mac. You approve each command here.")
+                            : L("Terminal off."))
     }
 
     private func show(_ text: String) {
@@ -346,9 +382,11 @@ final class ChatSession: ObservableObject {
                                document: document, imageRequest: createImage ? true : nil)
         let prompt = user.promptText
         let web = quickAction == nil && webAccess
+        // Terminal only in a plain one-agent answer: never for quick actions, images or two-agent modes.
+        let terminal = quickAction == nil && !createImage && terminalAccess
         messages.append(user)
         messages.append(ChatMessage(role: .assistant, text: ""))
-        turn = Turn(prompt: prompt, web: web, image: createImage)
+        turn = Turn(prompt: prompt, web: web, terminal: terminal, image: createImage)
         state = .waiting
         turnStart = Date()
         firstTextAt = nil
@@ -369,7 +407,8 @@ final class ChatSession: ObservableObject {
         if auto, !limitedAgents.contains(.claudeCode), !missingAgents.contains(.claudeCode) {
             // Niveau de la tâche (jamais redescendu dans la conversation), puis le plus rapide des modèles adaptés.
             // Avec le web, chercher et synthétiser des sources demande au moins le niveau standard.
-            let minimum = web ? max(tier ?? .standard, .standard) : tier
+            // Running commands on the Mac also needs at least the standard level.
+            let minimum = web || terminal ? max(tier ?? .standard, .standard) : tier
             let d = TaskRouter.decide(action: quickAction, text: quickAction == nil ? prompt : text, minimum: minimum, forced: forcedTier)
             tier = d.tier
             setRoute(agent: .claudeCode, model: d.model)
@@ -393,7 +432,8 @@ final class ChatSession: ObservableObject {
         turn?.tried.insert(agent)
         attemptID = UUID()
         let text = needsHistory ? contextualPrompt(request.prompt) : request.prompt
-        if agent == .codex { sendCodex(text, web: request.web) } else { sendClaude(text, web: request.web) }
+        if agent == .codex { sendCodex(text, web: request.web, terminal: request.terminal) }
+        else { sendClaude(text, web: request.web, terminal: request.terminal) }
     }
 
     private func availableAlternative(excluding excluded: Set<AIAgent>) -> AIAgent? {
@@ -419,20 +459,29 @@ final class ChatSession: ObservableObject {
     }
 
     private static let basePrompt = "You are a chat assistant built into the Mac's notch. Always answer in the language of the user's last message (French or English). Be brief and directly useful. Use Markdown when it helps: headings, lists, tables, code blocks with a language tag."
-    /// Consigne selon l'accès au web : sans web, aucun outil ; avec le web, recherche autorisée et sources citées.
-    private func systemPrompt(web: Bool) -> String {
-        Self.basePrompt + (web
-            ? " When the question is about recent or verifiable facts, search the web, then cite your sources as Markdown links."
-            : " Do not use any tool.")
+    /// Consigne selon les accès : sans web ni terminal, aucun outil ; avec le web, sources citées ;
+    /// avec le terminal, commandes sur le Mac, chacune approuvée par l'utilisateur.
+    private func systemPrompt(web: Bool, terminal: Bool) -> String {
+        var prompt = Self.basePrompt
+        if web { prompt += " When the question is about recent or verifiable facts, search the web, then cite your sources as Markdown links." }
+        if terminal {
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            prompt += """
+             You can act on the user's Mac (macOS, zsh) by running shell commands. The user approves every command in the notch before it runs, and may deny it: then do not retry it, say what you could not do. Your working directory is a scratch folder; the user's home is \(home), so use absolute paths. Say in one short sentence what you are about to do, then run one command at a time. Prefer safe, reversible commands. Never use sudo, never delete or overwrite data, and never change system settings unless the user explicitly asked for it. When done, report the result briefly.
+            """
+        }
+        if !web && !terminal { prompt += " Do not use any tool." }
+        return prompt
     }
 
-    private func sendClaude(_ text: String, web: Bool) {
+    private func sendClaude(_ text: String, web: Bool, terminal: Bool) {
         claudeUsage = ClaudeUsageStream()
         // Modèle changé (niveau relevé) : la session repart avec le nouveau modèle, contexte conservé (--resume).
-        if process?.isRunning == true, runningModel != model || runningWeb != web || runningEffort != effort {
+        if process?.isRunning == true, runningModel != model || runningWeb != web
+            || runningTerminal != terminal || runningEffort != effort {
             stopProcess(immediately: true)
         }
-        if process == nil || process?.isRunning != true { startClaude(web: web) }
+        if process == nil || process?.isRunning != true { startClaude(web: web, terminal: terminal) }
         let line: [String: Any] = ["type": "user", "message": ["role": "user", "content": [["type": "text", "text": text]]]]
         guard let input, let data = try? JSONSerialization.data(withJSONObject: line) else { return }
         do { try input.write(contentsOf: data + Data("\n".utf8)) }
@@ -440,7 +489,7 @@ final class ChatSession: ObservableObject {
         resetIdleTimer()
     }
 
-    private func startClaude(web: Bool) {
+    private func startClaude(web: Bool, terminal: Bool) {
         guard let path = CLIRunner.executable("claude") else { return fail(L("Claude Code is not installed.")) }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
@@ -448,13 +497,18 @@ final class ChatSession: ObservableObject {
         p.environment = CLIRunner.environment
         var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
                     "--verbose", "--settings", "{\"disableAllHooks\":true}",
-                    "--system-prompt", systemPrompt(web: web)]
-        if web {
-            // ToolSearch : Claude Code s'en sert pour charger les outils web, différés par défaut.
-            args += ["--allowedTools", "WebSearch WebFetch ToolSearch", "--disallowedTools", "Bash Edit Write Read Glob Grep NotebookEdit Task Agent"]
+                    "--system-prompt", systemPrompt(web: web, terminal: terminal)]
+        var denied = ["NotebookEdit", "Task", "Agent"]
+        // ToolSearch : Claude Code s'en sert pour charger les outils web, différés par défaut.
+        if web { args += ["--allowedTools", "WebSearch WebFetch ToolSearch"] } else { denied += ["WebFetch", "WebSearch"] }
+        if terminal {
+            // Each permission prompt comes to Notch as a `can_use_tool` control request on stdout (answered on stdin).
+            // Manual mode: nothing that changes the Mac runs without the user's click.
+            args += ["--permission-mode", "manual", "--permission-prompt-tool", "stdio"]
         } else {
-            args += ["--disallowedTools", "Bash Edit Write Read Glob Grep WebFetch WebSearch NotebookEdit Task Agent"]
+            denied = ["Bash", "Edit", "Write", "Read", "Glob", "Grep"] + denied
         }
+        args += ["--disallowedTools", denied.joined(separator: " ")]
         if !model.isEmpty { args += ["--model", model] }
         if let value = effort.argument { args += ["--effort", value] }
         if let sessionID { args += ["--resume", sessionID] }   // reprise d'une conversation gardée
@@ -500,6 +554,7 @@ final class ChatSession: ObservableObject {
         process = p
         runningModel = model
         runningWeb = web
+        runningTerminal = terminal
         runningEffort = effort
         input = inp.fileHandleForWriting
     }
@@ -515,12 +570,18 @@ final class ChatSession: ObservableObject {
             switch event["type"] as? String {
             case "system":
                 if let id = event["session_id"] as? String { sessionID = id }
+            case "control_request":
+                handleControlRequest(event)
+            case "control_cancel_request":
+                if let id = event["request_id"] as? String { dropApproval(id) }
             case "stream_event":
                 if let e = event["event"] as? [String: Any], e["type"] as? String == "content_block_start",
                    let block = e["content_block"] as? [String: Any], block["type"] as? String == "tool_use" {
                     switch block["name"] as? String {
                     case "WebSearch": activity = L("Searching the web…")
                     case "WebFetch": activity = L("Reading a web page…")
+                    case "Bash": activity = L("Preparing a command…")
+                    case "Edit", "Write": activity = L("Preparing a file change…")
                     default: break
                     }
                 }
@@ -543,8 +604,11 @@ final class ChatSession: ObservableObject {
         }
     }
 
-    private func sendCodex(_ text: String, web: Bool) {
+    private func sendCodex(_ text: String, web: Bool, terminal: Bool) {
         guard let id = attemptID else { return }
+        if terminal, !FileManager.default.isExecutableFile(atPath: CLIRunner.codexApprovalHook.path) {
+            return fail(L("Terminal with Codex needs Notch's approval hook: run ./install.sh again."))
+        }
         let conversation = conversationID
         let folder: URL?
         let prompt: String
@@ -559,11 +623,12 @@ final class ChatSession: ObservableObject {
             """ + text
         } else {
             folder = nil
-            prompt = systemPrompt(web: web) + "\n\n" + text
+            prompt = systemPrompt(web: web, terminal: terminal) + "\n\n" + text
         }
         let runner = CLIRunner()
         codexRunner = runner
-        runner.runCodexChat(text: prompt, model: model, resume: sessionID, web: folder == nil && web, effort: effort.argument, imageFolder: folder,
+        runner.runCodexChat(text: prompt, model: model, resume: sessionID, web: folder == nil && web,
+                            terminal: folder == nil && terminal, effort: effort.argument, imageFolder: folder,
                             onThread: { [weak self] thread in DispatchQueue.main.async {
                                 guard let self, self.attemptID == id else { return }
                                 self.sessionID = thread
@@ -594,6 +659,100 @@ final class ChatSession: ObservableObject {
                                     }
                                 }
                             })
+    }
+
+    // MARK: Terminal: approvals
+
+    /// Claude Code asks before a tool call (`--permission-prompt-tool stdio`): Notch answers on the session's stdin.
+    private func handleControlRequest(_ event: [String: Any]) {
+        guard let requestID = event["request_id"] as? String else { return }
+        let request = event["request"] as? [String: Any] ?? [:]
+        let session = process
+        let reply: ([String: Any]) -> Void = { [weak self] response in
+            guard let self, let session, self.process === session, let input = self.input else { return }
+            let line: [String: Any] = ["type": "control_response", "response": response]
+            guard let data = try? JSONSerialization.data(withJSONObject: line) else { return }
+            try? input.write(contentsOf: data + Data("\n".utf8))
+        }
+        guard request["subtype"] as? String == "can_use_tool" else {
+            return reply(["subtype": "error", "request_id": requestID, "error": "Unsupported request"])
+        }
+        let tool = request["tool_name"] as? String ?? "tool"
+        let toolInput = request["input"] as? [String: Any] ?? [:]
+        requestApproval(id: requestID, agent: .claudeCode, tool: tool, input: toolInput) { allow in
+            let decision: [String: Any] = allow
+                ? ["behavior": "allow", "updatedInput": toolInput]
+                : ["behavior": "deny", "message": "The user denied this from the Notch chat. Do not retry it."]
+            reply(["subtype": "success", "request_id": requestID, "response": decision])
+        }
+    }
+
+    /// Codex asks through its `PreToolUse` hook (`tools/codex-approval`, bus route `POST /chat/approval`).
+    /// Only the chat's own Codex session, running in Notch's workspace during a Terminal answer, may be approved.
+    func handleCodexHook(_ payload: [String: Any], respond: @escaping ([String: Any]) -> Void) {
+        let answer: (Bool) -> Void = { allow in
+            var output: [String: Any] = ["hookEventName": "PreToolUse", "permissionDecision": allow ? "allow" : "deny"]
+            if !allow { output["permissionDecisionReason"] = "The user denied this from the Notch chat. Do not retry it." }
+            respond(["hookSpecificOutput": output])
+        }
+        guard agent == .codex, CLIRunner.isWorkspace(payload["cwd"] as? String) else { return answer(false) }
+        let tool = payload["tool_name"] as? String ?? "tool"
+        requestApproval(agent: .codex, tool: tool, input: payload["tool_input"] as? [String: Any] ?? [:], respond: answer)
+    }
+
+    private func requestApproval(id: String = UUID().uuidString, agent: AIAgent, tool: String, input: [String: Any],
+                                 respond: @escaping (Bool) -> Void) {
+        guard state == .waiting, turn?.terminal == true, self.agent == agent else { return respond(false) }
+        if allowAllTools { return respond(true) }
+        approvals.append(ToolApproval(id: id, agent: agent, tool: tool, detail: Self.describe(tool: tool, input: input), respond: respond))
+        let timeout = DispatchWorkItem { [weak self] in self?.decide(id, allow: false) }
+        approvalTimeouts[id] = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.approvalWindow, execute: timeout)
+        activity = L("Waiting for your approval…")
+    }
+
+    /// The user's answer. `always`: the rest of this conversation runs without asking (pending requests included).
+    func decide(_ id: String, allow: Bool, always: Bool = false) {
+        guard let index = approvals.firstIndex(where: { $0.id == id }) else { return }
+        let approval = approvals.remove(at: index)
+        approvalTimeouts.removeValue(forKey: id)?.cancel()
+        approval.respond(allow)
+        if allow && always {
+            allowAllTools = true
+            approvals.map(\.id).forEach { decide($0, allow: true) }
+        }
+        if approvals.isEmpty, state == .waiting {
+            activity = allow ? L("Running…") : nil
+        }
+    }
+
+    /// The agent withdrew its request (answer stopped on its side).
+    private func dropApproval(_ id: String) {
+        approvalTimeouts.removeValue(forKey: id)?.cancel()
+        approvals.removeAll { $0.id == id }
+    }
+
+    private func denyPendingApprovals() {
+        approvals.map(\.id).forEach { decide($0, allow: false) }
+    }
+
+    /// Text shown for approval: exactly what would run, capped for display.
+    static func describe(tool: String, input: [String: Any]) -> String {
+        var text: String
+        if let command = input["command"] as? String {
+            text = command
+        } else if let path = input["file_path"] as? String {
+            text = path
+            if let content = (input["content"] ?? input["new_string"]) as? String { text += "\n\n" + content }
+        } else if let patch = (input["patch"] ?? input["input"]) as? String {
+            text = patch
+        } else if let data = try? JSONSerialization.data(withJSONObject: input, options: [.prettyPrinted, .sortedKeys]) {
+            text = String(decoding: data, as: UTF8.self)
+        } else {
+            text = tool
+        }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.count > 4000 ? String(text.prefix(4000)) + "\n…" : text
     }
 
     // MARK: Vérifié, Débat, Second avis
@@ -687,6 +846,7 @@ final class ChatSession: ObservableObject {
     /// Stops the answer being written (the text already received is kept).
     func stop() {
         guard state == .waiting else { return }
+        denyPendingApprovals()
         if engine != nil { cancelDebate(); store?.remove("notch-debate") }
         attemptID = nil
         codexRunner?.cancel()
@@ -760,6 +920,7 @@ final class ChatSession: ObservableObject {
     }
 
     private func finishTurn(usedNativeSession: Bool = true) {
+        denyPendingApprovals()
         activity = nil
         flush?.cancel()
         flushPending()
@@ -780,6 +941,7 @@ final class ChatSession: ObservableObject {
     }
 
     private func fail(_ message: String) {
+        denyPendingApprovals()
         flush?.cancel()
         flushPending()
         if messages.last?.role == .assistant, messages.last?.text.isEmpty == true { messages.removeLast() }
@@ -809,6 +971,7 @@ final class ChatSession: ObservableObject {
         process = nil
         runningModel = nil
         runningWeb = nil
+        runningTerminal = nil
         runningEffort = nil
     }
 

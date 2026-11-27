@@ -181,7 +181,12 @@ struct ChatView: View {
     /// One line: the model (menu), then the utilities. Everything about the message is in the composer.
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "bubble.left.and.text.bubble.right.fill").foregroundStyle(Color(nsColor: .systemPurple))
+            if isHome {
+                Image(systemName: "bubble.left.and.text.bubble.right.fill").foregroundStyle(Color(nsColor: .systemPurple))
+            } else {
+                // In a conversation: back to the chats (history, search, new chat), as in the Claude and ChatGPT apps.
+                iconButton("chevron.left", L("Back to chats (⌘N)")) { chat.newConversation() }
+            }
             routeMenu
             if !chat.kept {
                 Label(L("Ephemeral"), systemImage: "eye.slash")
@@ -191,9 +196,6 @@ struct ChatView: View {
                     .fixedSize()
             }
             Spacer(minLength: 4)
-            if !isHome {
-                iconButton("square.and.pencil", L("New conversation · history and search (⌘N)")) { chat.newConversation() }
-            }
             Button { showUsage.toggle() } label: { UsageGauge(agent: chat.agent) }
                 .buttonStyle(.plain)
                 .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView(selected: chat.agent) }

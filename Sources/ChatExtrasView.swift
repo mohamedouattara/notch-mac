@@ -68,7 +68,8 @@ struct ModelUsageView: View {
                                         .accessibilityLabel(window(limit.window))
                                 }
                                 if let reset = limit.resetsAt {
-                                    Text(String(format: L("Resets %@"), reset.formatted(date: .abbreviated, time: .shortened))
+                                    Text(String(format: L("Resets in %@ · %@"), UsageGauge.countdown(to: reset),
+                                                reset.formatted(date: .abbreviated, time: .shortened))
                                          + (limit.observedAt.map { " · " + String(format: L("updated %@"), $0.formatted(.relative(presentation: .named))) } ?? ""))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }

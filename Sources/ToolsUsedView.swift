@@ -82,13 +82,23 @@ struct ToolsUsedView: View {
         }
     }
 
+    /// "Command: git status" with the command colored; paths and addresses made clickable.
+    static func styled(_ summary: String) -> AttributedString {
+        if summary.hasPrefix("Command: ") {
+            var head = AttributedString("Command: ")
+            head.foregroundColor = .secondary
+            return head + CodeHighlighting.render(String(summary.dropFirst("Command: ".count)), language: "bash")
+        }
+        return InlineLinks.enrich(AttributedString(summary))
+    }
+
     private func step(_ i: Int, _ tool: ToolTrace) -> some View {
         let kind = Kind.of(tool)
         let expanded = shown.contains(i)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: kind.symbol).frame(width: 16).foregroundStyle(.ink.opacity(0.55))
-                Text(tool.summary).font(.system(size: max(11, size - 3))).foregroundStyle(.ink.opacity(0.8))
+                Text(Self.styled(tool.summary)).font(.system(size: max(11, size - 3))).foregroundStyle(.ink.opacity(0.8))
                     .lineLimit(expanded ? nil : 1).truncationMode(.middle).textSelection(.enabled)
                 Spacer(minLength: 4)
                 if tool.output != nil {

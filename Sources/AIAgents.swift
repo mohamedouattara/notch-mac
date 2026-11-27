@@ -195,10 +195,11 @@ final class CLIRunner {
                       effort: String? = nil, imageFolder: URL? = nil, images: [URL] = [],
                       onThread: @escaping (String) -> Void,
                       onText: @escaping (String) -> Void, onTool: ((ToolTrace) -> Void)? = nil,
+                      onThinking: ((String) -> Void)? = nil,
                       onFinish: @escaping (String?) -> Void) {
         run(agent: .codex, model: model, instructions: "", input: text, web: web, terminal: terminal, browser: browser, effort: effort,
             codexResume: resume, onThread: onThread, imageFolder: imageFolder, images: images, onText: onText,
-            onTool: onTool, onFinish: onFinish)
+            onTool: onTool, onThinking: onThinking, onFinish: onFinish)
     }
 
     /// `web` enables the provider's web tools for this request.
@@ -211,6 +212,7 @@ final class CLIRunner {
              onThread: ((String) -> Void)? = nil,
              imageFolder: URL? = nil, images: [URL] = [], trackUsage: Bool = true,
              onText: @escaping (String) -> Void, onTool: ((ToolTrace) -> Void)? = nil,
+             onThinking: ((String) -> Void)? = nil,
              onFinish: @escaping (String?) -> Void) {
         let name = agent.cliName
         guard let path = Self.executable(name) else {
@@ -249,6 +251,8 @@ final class CLIRunner {
             } else {
                 args += ["--disable", "hooks"]
             }
+            // Reasoning summaries for the chat's "Thinking" section.
+            if chat { args += ["-c", "model_reasoning_summary=\"detailed\""] }
             args += ["--json", "--skip-git-repo-check", "-c", "notify=[]",
                      "-c", "model_reasoning_effort=\"\(effort ?? "low")\""]
             if !chat { args += ["--ephemeral"] }
@@ -329,6 +333,9 @@ final class CLIRunner {
                               let message = item["message"] as? String, message.hasPrefix("model rerouted: "),
                               let target = message.components(separatedBy: " -> ").last?.split(separator: " ").first {
                         codexModel = String(target)
+                    } else if let item = event["item"] as? [String: Any], item["type"] as? String == "reasoning",
+                              let text = item["text"] as? String, !text.isEmpty {
+                        onThinking?(text)
                     } else if let item = event["item"] as? [String: Any], let trace = ToolTrace.codex(item) {
                         onTool?(trace)
                     }

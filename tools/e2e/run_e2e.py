@@ -54,10 +54,13 @@ def new_chat():
     time.sleep(0.8)
 
 
-def ask(text, **params):
+def ask(text, keep=False, **params):
+    """Sends a message. A new conversation is ephemeral (not saved) unless `keep`: only the tests of the history keep theirs."""
     global fresh
     if fresh:
         params["new"] = 1
+        if not keep:
+            params["ephemeral"] = 1
         fresh = False
     query = "&".join(f"{k}={v}" for k, v in params.items())
     status, data = bus("POST", "/chat" + ("?" + query if query else ""), text)
@@ -99,7 +102,7 @@ PLAIN = dict(web=0, terminal=0, browser=0)
 
 def test_quick_answer_and_title():
     new_chat()
-    ask("Réponds en une phrase : quelle est la capitale du Japon ?", **HAIKU, **PLAIN)
+    ask("Réponds en une phrase : quelle est la capitale du Japon ?", keep=True, **HAIKU, **PLAIN)
     s = answered()
     m = last(s)
     assert "tokyo" in m["text"].lower(), m["text"]
@@ -282,7 +285,7 @@ def test_delete_project_with_chats():
     ids = []
     for question in ("Réponds seulement : un.", "Réponds seulement : deux."):
         new_chat()
-        ask(question, **HAIKU, **PLAIN)
+        ask(question, keep=True, **HAIKU, **PLAIN)
         ids.append(answered()["conversation"])
     for conv in ids:
         status, _ = bus("POST", f"/chat/saved/{conv}/project", "Projet E2E")
@@ -298,12 +301,53 @@ def test_delete_project_with_chats():
     return "2 chats grouped, project deleted with both, nothing left in the history"
 
 
-def test_delete_cleans_up():
-    # Runs last: deletes one test conversation and checks that its traces are gone.
+def test_rejection_without_card_says_so():
+    """A tool request Notch cannot show (no answer in progress) must not be reported as the user's refusal."""
     new_chat()
-    convs = [c for c in bus("GET", "/chat/saved")[1]["conversations"] if c["id"] in created]
-    assert convs, "no test conversation to delete"
-    target = convs[0]["id"]
+    payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "echo test"},
+                          "cwd": os.path.expanduser("~/Library/Application Support/Notch/workspace")})
+    status, data = bus("POST", "/chat/approval", payload)
+    out = data.get("hookSpecificOutput", {})
+    reason = out.get("permissionDecisionReason", "")
+    assert status == 200 and out.get("permissionDecision") == "deny", data
+    assert "NOT asked" in reason and not reason.startswith("The user denied"), reason
+    return "denied with « " + reason[:90] + "… »"
+
+
+def test_thinking_is_shown():
+    new_chat()
+    ask("Réfléchis avant de répondre : quel est le plus petit entier n ≥ 0 tel que n² + n + 41 ne soit pas premier ? Réponse courte.",
+        **HAIKU, **PLAIN)
+    m = last(answered())
+    assert m["thinking"], "no reasoning recorded"
+    return f"Claude reasoning: {len(m['thinking'])} characters over {m['thinkingSeconds']:.0f} s · answer: {m['text'].strip()[:40]}"
+
+
+def test_codex_reasoning_is_shown():
+    new_chat()
+    ask("Trouve le plus petit entier n ≥ 0 tel que n² + n + 41 ne soit pas premier. Réponse courte.",
+        agent="codex", effort="high", **PLAIN)
+    m = last(answered())
+    assert m["thinking"], "no reasoning summary recorded"
+    return f"Codex reasoning: « {m['thinking'][:50]} »"
+
+
+def test_ephemeral_tests_leave_no_history():
+    new_chat()
+    ask("Réponds seulement : éphémère.", **HAIKU, **PLAIN)
+    conv = answered()["conversation"]
+    new_chat()
+    saved = [c for c in bus("GET", "/chat/saved")[1]["conversations"] if c["id"] == conv]
+    assert not saved, "an ephemeral test conversation was saved"
+    return "not in the history after closing"
+
+
+def test_delete_cleans_up():
+    # A saved conversation of its own, deleted with its traces.
+    new_chat()
+    ask("Réponds seulement : ok.", keep=True, **HAIKU, **PLAIN)
+    target = answered()["conversation"]
+    new_chat()
     status, data = bus("DELETE", f"/chat/saved/{target}")
     assert status == 200, (status, data)
     left = [p for p in data["removed"] if os.path.exists(p)]
@@ -316,7 +360,8 @@ def test_delete_cleans_up():
 TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mid_conversation, test_web_search_trace, test_browser_read_claude,
          test_browser_click_needs_approval, test_terminal_needs_approval, test_agent_switch_keeps_context,
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
-         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_delete_project_with_chats, test_delete_cleans_up]
+         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
+         test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_delete_cleans_up]
 
 
 def main():

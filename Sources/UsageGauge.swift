@@ -48,8 +48,31 @@ struct UsageGauge: View {
                 .font(.system(size: 12, weight: .semibold)).monospacedDigit()
                 .foregroundStyle(fraction >= 0.7 ? color : .ink.opacity(0.85))
             Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.ink.opacity(0.5))
+            if let reset = limit.resetsAt {
+                // Countdown to the reset, refreshed every minute while the chat is on screen (nothing runs otherwise).
+                TimelineView(.everyMinute) { context in
+                    HStack(spacing: 2) {
+                        Image(systemName: "arrow.counterclockwise").font(.system(size: 8.5, weight: .bold))
+                        Text(Self.countdown(to: reset, now: context.date)).monospacedDigit()
+                    }
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(fraction >= 0.9 ? color : .ink.opacity(0.45))
+                    .contentTransition(.numericText(countsDown: true))
+                    .animation(.easeOut(duration: 0.3), value: Self.countdown(to: reset, now: context.date))
+                }
+            }
         }
         .lineLimit(1).fixedSize()
+    }
+
+    /// "47 min", "2 h 14", "3 d 4 h": time left before a usage window resets.
+    static func countdown(to reset: Date, now: Date = Date()) -> String {
+        let minutes = max(0, Int(reset.timeIntervalSince(now) / 60))
+        if minutes < 1 { return L("< 1 min") }
+        if minutes < 60 { return "\(minutes) min" }
+        let hours = minutes / 60
+        if hours < 24 { return String(format: "%d h %02d", hours, minutes % 60) }
+        return String(format: L("%d d %d h"), hours / 24, hours % 24)
     }
 
     static func color(_ fraction: Double) -> Color {
@@ -60,7 +83,8 @@ struct UsageGauge: View {
         func line(_ name: String, _ l: ModelUsage.Limit?) -> String? {
             guard let l else { return nil }
             let share = l.reached ? L("Limit reached") : l.fraction.map { "\(Int(($0 * 100).rounded())) %" } ?? "—"
-            let reset = l.resetsAt.map { " · " + String(format: L("Resets %@"), $0.formatted(date: .abbreviated, time: .shortened)) } ?? ""
+            let reset = l.resetsAt.map { " · " + String(format: L("resets in %@ (%@)"), Self.countdown(to: $0),
+                                                                     $0.formatted(date: .abbreviated, time: .shortened)) } ?? ""
             return name + " : " + share + reset
         }
         let lines = [line(L("5-hour window"), short), line(L("Weekly window"), weekly)].compactMap { $0 }

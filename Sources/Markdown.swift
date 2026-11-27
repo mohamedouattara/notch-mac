@@ -68,8 +68,8 @@ struct MarkdownView: View {
     }
 
     private func inline(_ s: String) -> some View {
-        Text((try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-             ?? AttributedString(s))
+        Text(InlineLinks.enrich((try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+             ?? AttributedString(s)))
             .font(.system(size: base))
             .lineSpacing(lineSpacing)
             .fixedSize(horizontal: false, vertical: true)
@@ -208,15 +208,18 @@ struct CodeBlock: View {
         let code: String
     }
 
+    /// The fence label, or a guess from the code: every block is colored.
+    private var effectiveLanguage: String { language.isEmpty ? CodeHighlighting.guess(code) : language }
+
     private var highlightRequest: HighlightRequest? {
-        guard highlight, !language.isEmpty, code.utf8.count <= CodeHighlighting.maximumBytes else { return nil }
-        return HighlightRequest(language: language, code: code)
+        guard highlight, code.utf8.count <= CodeHighlighting.maximumBytes else { return nil }
+        return HighlightRequest(language: effectiveLanguage, code: code)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(language.isEmpty ? "code" : language).font(.system(size: max(11, size - 3.5), weight: .medium, design: .monospaced))
+                Text(language.isEmpty ? (highlight ? effectiveLanguage : "code") : language).font(.system(size: max(11, size - 3.5), weight: .medium, design: .monospaced))
                     .foregroundStyle(.ink.opacity(0.55))
                 Spacer()
                 if drawing != nil {
@@ -326,5 +329,78 @@ struct TableBlock: View {
     private func cell(_ s: String) -> some View {
         Text((try? AttributedString(markdown: s)) ?? AttributedString(s)).font(.system(size: size - 1)).lineSpacing(ChatTypography.lineSpacing(size - 1) / 2)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Inline text made actionable: `code` stands out, file paths open in the Finder, web addresses become short links.
+enum InlineLinks {
+    static let fileScheme = "notch-file"
+    private static let pathPattern = try! NSRegularExpression(
+        pattern: #"(?<![\w/:.])(?:~|/(?:Users|Applications|Library|System|Volumes|private|tmp|opt|usr|etc|var))(?:/[^\s`'"<>()\[\]{},;]+)+/?"#)
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    static func enrich(_ input: AttributedString) -> AttributedString {
+        var text = input
+        // Inline code: a distinct color, as in the Claude and ChatGPT apps.
+        for run in text.runs where run.inlinePresentationIntent?.contains(.code) == true {
+            text[run.range].foregroundColor = Color(nsColor: .adaptive(light: NSColor(srgbRed: 0.75, green: 0.20, blue: 0.35, alpha: 1),
+                                                                     dark: NSColor(srgbRed: 1.0, green: 0.55, blue: 0.62, alpha: 1)))
+        }
+        var plain = String(text.characters)
+        var ns = plain as NSString
+        // File paths → reveal in the Finder.
+        for match in pathPattern.matches(in: plain, range: NSRange(location: 0, length: ns.length)) {
+            let path = ns.substring(with: match.range).trimmingCharacters(in: CharacterSet(charactersIn: ".:"))
+            guard let range = Range(NSRange(location: match.range.location, length: (path as NSString).length), in: text),
+                  text[range].link == nil,
+                  let url = URL(string: fileScheme + "://reveal?path=" + (path.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))
+            else { continue }
+            text[range].link = url
+            text[range].underlineStyle = .single
+        }
+        // Links whose text is the address itself (autolinked by Markdown): shortened the same way.
+        for run in text.runs.reversed() {
+            guard let url = run.link, url.scheme == "http" || url.scheme == "https" else { continue }
+            let shown = String(text[run.range].characters)
+            guard shown == url.absoluteString || "https://" + shown == url.absoluteString || shown.hasPrefix("http") else { continue }
+            var link = AttributedString(short(url))
+            link.link = url
+            text.replaceSubrange(run.range, with: link)
+        }
+        plain = String(text.characters)
+        ns = plain as NSString
+        // Bare web addresses → links, long ones shortened to "domain/…/last".
+        let matches = detector?.matches(in: plain, range: NSRange(location: 0, length: ns.length)) ?? []
+        for match in matches.reversed() {
+            guard let url = match.url, url.scheme == "http" || url.scheme == "https",
+                  let range = Range(match.range, in: text), text[range].link == nil else { continue }
+            var link = AttributedString(short(url))
+            link.link = url
+            link.foregroundColor = text[range].foregroundColor
+            text.replaceSubrange(range, with: link)
+        }
+        return text
+    }
+
+    /// "example.com/…/page" for long addresses; short ones stay as they are (without the scheme).
+    static func short(_ url: URL) -> String {
+        let host = (url.host ?? url.absoluteString).replacingOccurrences(of: "www.", with: "")
+        let parts = url.path.split(separator: "/")
+        if parts.isEmpty { return host }
+        let full = host + "/" + parts.joined(separator: "/")
+        return full.count <= 42 ? full : host + "/…/" + String(parts.last!.prefix(28))
+    }
+
+    /// Handles the Finder links of the chat; other links open as usual.
+    static let openAction = OpenURLAction { url in
+        guard url.scheme == fileScheme,
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "path" })?.value
+        else { return .systemAction }
+        let expanded = (path as NSString).expandingTildeInPath
+        var target = URL(fileURLWithPath: expanded)
+        // A path that no longer exists: the closest existing folder.
+        while !FileManager.default.fileExists(atPath: target.path), target.path != "/" { target.deleteLastPathComponent() }
+        NSWorkspace.shared.activateFileViewerSelecting([target])
+        return .handled
     }
 }

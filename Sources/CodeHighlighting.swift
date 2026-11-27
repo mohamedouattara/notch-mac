@@ -94,6 +94,20 @@ enum CodeHighlighting {
         tone(0.56, 0.80, 0.99, light: (0.05, 0.38, 0.70)), // constants and identifiers
     ]
 
+    /// Language of a code block without a fence label, from its first lines: commands, JSON, SQL, Swift, Python…
+    static func guess(_ code: String) -> String {
+        let t = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let first = t.prefix(400).lowercased()
+        if t.hasPrefix("{") || t.hasPrefix("[") { return "json" }
+        if t.hasPrefix("<") { return "html" }
+        if first.range(of: #"^\s*(select|with|insert|update|delete|create|alter)\b"#, options: .regularExpression) != nil { return "sql" }
+        if first.contains("func ") || first.contains("import swiftui") || first.contains("let ") && first.contains(": ") { return "swift" }
+        if first.range(of: #"^\s*(def |import |from \w+ import|class \w+:|print\()"#, options: .regularExpression) != nil { return "python" }
+        if first.contains("function ") || first.contains("const ") || first.contains("=> ") { return "javascript" }
+        if first.range(of: #"^\s*[\w.-]+:\s"#, options: .regularExpression) != nil && !first.contains(";") { return "yaml" }
+        return "bash"   // commands and anything else: shell coloring (strings, comments, flags, numbers)
+    }
+
     static func render(_ text: String, language: String) -> AttributedString {
         guard text.utf8.count <= maximumBytes, let language = Language(fence: language), let lexer = lexers[language] else {
             return AttributedString(text)

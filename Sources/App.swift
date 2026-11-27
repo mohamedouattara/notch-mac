@@ -68,7 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let json = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any] ?? [:]
                 guard let chat = self.island?.chat else {
                     return respond(.init(status: 200, json: ["hookSpecificOutput": ["hookEventName": "PreToolUse",
-                                                                                    "permissionDecision": "deny"]]))
+                                                                                    "permissionDecision": "deny",
+                                                                                    "permissionDecisionReason": ApprovalOutcome.automatic("Notch's chat is not available.").agentMessage]]))
                 }
                 chat.handleCodexHook(json) { respond(.init(status: 200, json: $0)) }
                 return
@@ -156,6 +157,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let requestedDepth { chat.depth = requestedDepth }
             if let web = value("web") { chat.webAccess = web == "1" }
             if let terminal = value("terminal") { chat.terminalAccess = terminal == "1" }
+            // `ephemeral=1`: this conversation is not saved (tests, scripts).
+            if value("ephemeral") == "1", chat.kept { chat.toggleEphemeral() }
             if let browser = value("browser") { chat.browserAccess = browser == "1" }
             chat.send(text, attachClipboard: false)
             return .init(status: 200, json: ["ok": true])
@@ -222,7 +225,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                        "messages": chat.messages.map { m -> [String: Any] in
                                            ["role": m.role.rawValue, "text": m.text, "model": m.model ?? "", "provider": m.provider ?? "",
                                             "switchNotice": m.switchNotice ?? "", "tools": (m.tools ?? []).map(\.summary),
-                                            "images": (m.images ?? []).count]
+                                            "images": (m.images ?? []).count, "thinking": m.thinking ?? "",
+                                            "thinkingSeconds": m.thinkingSeconds ?? 0]
                                        }]
             if let reason = chat.multiAgentUnavailable { data["multiAgentUnavailable"] = reason }
             if case let .failed(error) = chat.state { data["error"] = error }

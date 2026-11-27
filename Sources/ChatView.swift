@@ -69,6 +69,7 @@ struct ChatView: View {
             }
         }
         .environment(\.chatTextSize, textSize)
+        .environment(\.openURL, InlineLinks.openAction)
         .fontDesign(font.design)
         .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted, perform: drop)
         .overlay {
@@ -659,8 +660,9 @@ struct ApprovalCard: View {
                 }
             }
             ScrollView {
-                Text(approval.detail)
-                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(.ink.opacity(0.9))
+                Text(approval.tool == "Bash" || approval.tool.hasPrefix("exec") || approval.tool == "shell"
+                     ? CodeHighlighting.render(approval.detail, language: "bash") : AttributedString(approval.detail))
+                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(.ink.opacity(0.9))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -744,12 +746,15 @@ struct Bubble: View {
                     .padding(.horizontal, (size * 0.95).rounded()).padding(.vertical, (size * 0.6).rounded())
                     .background(RoundedRectangle(cornerRadius: size * 1.25, style: .continuous).fill(bubbleStyle.fill))
             }
-        } else if message.text.isEmpty && typing {
+        } else if message.text.isEmpty && typing && (message.thinking ?? "").isEmpty {
             Image(systemName: "ellipsis").symbolEffect(.variableColor.iterative, options: .repeating, isActive: !Motion.reduced)
                 .font(.system(size: 14, weight: .bold)).foregroundStyle(.ink.opacity(0.7)).padding(.vertical, 4)
         } else {
             VStack(alignment: .leading, spacing: 7) {
                 if let notice = message.switchNotice { SwitchNotice(text: notice) }
+                if let thinking = message.thinking, !thinking.isEmpty {
+                    ThinkingView(text: thinking, seconds: message.thinkingSeconds, active: typing && message.text.isEmpty)
+                }
                 if let tools = message.tools, !tools.isEmpty { ToolsUsedView(tools: tools) }
                 if let debate = message.debate { DebateBadge(result: debate) }
                 MarkdownView(text: message.text, highlightCode: !typing)

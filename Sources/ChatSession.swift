@@ -23,6 +23,9 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var switchNotice: String? = nil
     /// Web searches, pages, commands and file changes behind this answer (carried over on a handoff).
     var tools: [ToolTrace]? = nil
+    /// The agent's reasoning (Claude's thinking, Codex's reasoning summaries), and how long it thought.
+    var thinking: String? = nil
+    var thinkingSeconds: Double? = nil
 
     var promptText: String {
         if let quickAction {
@@ -49,7 +52,35 @@ struct ToolApproval: Identifiable {
     let tool: String
     /// What exactly would run: the whole command, or the file and its new content.
     let detail: String
-    fileprivate let respond: (Bool) -> Void
+    fileprivate let respond: (ApprovalOutcome) -> Void
+}
+
+/// How a tool request ended. Only `.denied` is the user's refusal: the other cases are told as they are, to the
+/// agent (so it never says the user refused) and to the user (with what to do).
+enum ApprovalOutcome: Equatable {
+    case allowed
+    /// The user clicked Deny on the card.
+    case denied
+    /// The card stayed unanswered for 10 minutes.
+    case timedOut
+    /// The user closed the chat, stopped the answer or switched agent while the card was shown.
+    case withdrawn
+    /// Rejected by Notch without showing any card (the reason says why and what to do).
+    case automatic(String)
+
+    var isAllowed: Bool { self == .allowed }
+
+    /// Text the agent receives with the refusal.
+    var agentMessage: String {
+        switch self {
+        case .allowed: ""
+        case .denied: "The user denied this in the Notch chat. Do not retry it; say what you could not do."
+        case .timedOut: "No answer from the user in the Notch chat within 10 minutes: the request was withdrawn. Tell the user, and ask before trying again."
+        case .withdrawn: "The request was withdrawn before the user decided (chat closed, answer stopped or agent switched). Do not retry it."
+        case .automatic(let reason):
+            "Notch rejected this automatically: the user was NOT asked and saw no approval request. Reason: \(reason) Tell the user this reason in plain words and what to do; never say the user denied it, and do not ask them to approve a window that does not exist."
+        }
+    }
 }
 
 /// Conversation gardée (historique) : messages affichés et identifiant de session de l'agent pour la reprendre.
@@ -205,6 +236,7 @@ final class ChatSession: ObservableObject {
     private var idleTimer: Timer?
     private var turnStart = Date()
     private var firstTextAt: Double?
+    private var thinkingStart: Date?
     private var pending = ""
     private var flush: DispatchWorkItem?
     private var codexRunner: CLIRunner?
@@ -607,9 +639,9 @@ final class ChatSession: ObservableObject {
                             : L("Terminal off."))
     }
 
-    private func show(_ text: String) {
+    private func show(_ text: String, seconds: Double = 5) {
         notice = text
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in if self?.notice == text { self?.notice = nil } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in if self?.notice == text { self?.notice = nil } }
     }
 
     static var storeFolder: URL {
@@ -974,12 +1006,14 @@ final class ChatSession: ObservableObject {
         p.currentDirectoryURL = CLIRunner.workspace
         p.environment = CLIRunner.environment
         var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
-                    "--verbose", "--settings", "{\"disableAllHooks\":true}",
+                    "--verbose", "--settings", "{\"disableAllHooks\":true,\"alwaysThinkingEnabled\":true}",
                     "--system-prompt", systemPrompt(web: web, terminal: terminal)]
         var denied = ["NotebookEdit", "Task", "Agent"]
         // ToolSearch : Claude Code s'en sert pour charger les outils web, différés par défaut.
         if web { args += ["--allowedTools", "WebSearch WebFetch ToolSearch"] } else { denied += ["WebFetch", "WebSearch"] }
         let browser = turn?.browser == true
+        // Reasoning summaries for the chat's "Thinking" section (without it, the thinking text comes empty).
+        args += ["--thinking-display", "summarized"]
         if browser {
             // Claude in Chrome: reading tools run freely, actions come to the chat for approval.
             args += ["--chrome", "--allowedTools", Self.browserReadTools.map { "mcp__claude-in-chrome__" + $0 }.joined(separator: " ")]
@@ -1094,6 +1128,10 @@ final class ChatSession: ObservableObject {
                    let d = e["delta"] as? [String: Any], d["type"] as? String == "text_delta", let t = d["text"] as? String {
                     appendText(t)
                 }
+                if let e = event["event"] as? [String: Any], e["type"] as? String == "content_block_delta",
+                   let d = e["delta"] as? [String: Any], d["type"] as? String == "thinking_delta", let t = d["thinking"] as? String {
+                    appendThinking(t)
+                }
             case "result":
                 if let id = event["session_id"] as? String { sessionID = id }
                 guard state == .waiting, turn?.tried.contains(.claudeCode) == true else { continue }
@@ -1149,6 +1187,11 @@ final class ChatSession: ObservableObject {
                                 guard let self, self.attemptID == id, self.state == .waiting else { return }
                                 self.recordTool(trace)
                             } },
+                            onThinking: { [weak self] text in DispatchQueue.main.async {
+                                guard let self, self.attemptID == id, self.state == .waiting else { return }
+                                let current = self.messages.last?.thinking ?? ""
+                                self.appendThinking((current.isEmpty ? "" : "\n\n") + text)
+                            } },
                             onFinish: { [weak self] error in
                                 let images = folder.map { ChatImage.find(in: $0, conversation: conversation, turn: id) }
                                 DispatchQueue.main.async {
@@ -1191,10 +1234,10 @@ final class ChatSession: ObservableObject {
         }
         let tool = request["tool_name"] as? String ?? "tool"
         let toolInput = request["input"] as? [String: Any] ?? [:]
-        requestApproval(id: requestID, agent: .claudeCode, tool: tool, input: toolInput) { allow in
-            let decision: [String: Any] = allow
+        requestApproval(id: requestID, agent: .claudeCode, tool: tool, input: toolInput) { outcome in
+            let decision: [String: Any] = outcome.isAllowed
                 ? ["behavior": "allow", "updatedInput": toolInput]
-                : ["behavior": "deny", "message": "The user denied this from the Notch chat. Do not retry it."]
+                : ["behavior": "deny", "message": outcome.agentMessage]
             reply(["subtype": "success", "request_id": requestID, "response": decision])
         }
     }
@@ -1202,22 +1245,36 @@ final class ChatSession: ObservableObject {
     /// Codex asks through its `PreToolUse` hook (`tools/codex-approval`, bus route `POST /chat/approval`).
     /// Only the chat's own Codex session, running in Notch's workspace during a Terminal answer, may be approved.
     func handleCodexHook(_ payload: [String: Any], respond: @escaping ([String: Any]) -> Void) {
-        let answer: (Bool) -> Void = { allow in
-            var output: [String: Any] = ["hookEventName": "PreToolUse", "permissionDecision": allow ? "allow" : "deny"]
-            if !allow { output["permissionDecisionReason"] = "The user denied this from the Notch chat. Do not retry it." }
+        let answer: (ApprovalOutcome) -> Void = { outcome in
+            var output: [String: Any] = ["hookEventName": "PreToolUse", "permissionDecision": outcome.isAllowed ? "allow" : "deny"]
+            if !outcome.isAllowed { output["permissionDecisionReason"] = outcome.agentMessage }
             respond(["hookSpecificOutput": output])
         }
-        guard agent == .codex, CLIRunner.isWorkspace(payload["cwd"] as? String) else { return answer(false) }
         let tool = payload["tool_name"] as? String ?? "tool"
+        guard agent == .codex else {
+            return rejectAutomatically(tool, reason: L("the chat is now answering with another agent, so this Codex request could not be shown."), answer)
+        }
+        guard CLIRunner.isWorkspace(payload["cwd"] as? String) else {
+            return rejectAutomatically(tool, reason: String(format: L("the request did not come from Notch's chat session (folder %@), so Notch did not show it."),
+                                                            payload["cwd"] as? String ?? "?"), answer)
+        }
         requestApproval(agent: .codex, tool: tool, input: payload["tool_input"] as? [String: Any] ?? [:], respond: answer)
     }
 
     private func requestApproval(id: String = UUID().uuidString, agent: AIAgent, tool: String, input: [String: Any],
-                                 respond: @escaping (Bool) -> Void) {
-        guard state == .waiting, turn?.terminal == true || turn?.browser == true, self.agent == agent else { return respond(false) }
-        if allowAllTools || Self.isPassiveBrowserCall(tool: tool, input: input) { return respond(true) }
+                                 respond: @escaping (ApprovalOutcome) -> Void) {
+        guard state == .waiting, turn != nil else {
+            return rejectAutomatically(tool, reason: L("the chat was not answering a message any more (answer finished, stopped or chat closed)."), respond)
+        }
+        guard self.agent == agent else {
+            return rejectAutomatically(tool, reason: L("the chat is now answering with another agent, so this request could not be shown."), respond)
+        }
+        guard turn?.terminal == true || turn?.browser == true else {
+            return rejectAutomatically(tool, reason: L("Terminal and Browser are off for this message, so Notch cannot ask you. Turn on Terminal or Browser under the message field, then ask again."), respond)
+        }
+        if allowAllTools || Self.isPassiveBrowserCall(tool: tool, input: input) { return respond(.allowed) }
         approvals.append(ToolApproval(id: id, agent: agent, tool: tool, detail: Self.describe(tool: tool, input: input), respond: respond))
-        let timeout = DispatchWorkItem { [weak self] in self?.decide(id, allow: false) }
+        let timeout = DispatchWorkItem { [weak self] in self?.settle(id, .timedOut) }
         approvalTimeouts[id] = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.approvalWindow, execute: timeout)
         activity = L("Waiting for your approval…")
@@ -1225,10 +1282,23 @@ final class ChatSession: ObservableObject {
 
     /// The user's answer. `always`: the rest of this conversation runs without asking (pending requests included).
     func decide(_ id: String, allow: Bool, always: Bool = false) {
+        settle(id, allow ? .allowed : .denied, always: always)
+    }
+
+    /// Ends a request shown on a card. Every refusal that is not the user's click is recorded and shown as such.
+    private func settle(_ id: String, _ outcome: ApprovalOutcome, always: Bool = false) {
         guard let index = approvals.firstIndex(where: { $0.id == id }) else { return }
         let approval = approvals.remove(at: index)
         approvalTimeouts.removeValue(forKey: id)?.cancel()
-        approval.respond(allow)
+        approval.respond(outcome)
+        let allow = outcome.isAllowed
+        switch outcome {
+        case .denied: recordTool(ToolTrace(summary: "Denied by you: " + approval.tool, output: approval.detail))
+        case .timedOut:
+            recordTool(ToolTrace(summary: "Expired without an answer (10 min): " + approval.tool, output: approval.detail))
+            show(L("A request waited 10 minutes without an answer: it was withdrawn. Ask again to retry."), seconds: 20)
+        default: break
+        }
         if allow && always {
             allowAllTools = true
             approvals.map(\.id).forEach { decide($0, allow: true) }
@@ -1245,7 +1315,14 @@ final class ChatSession: ObservableObject {
     }
 
     private func denyPendingApprovals() {
-        approvals.map(\.id).forEach { decide($0, allow: false) }
+        approvals.map(\.id).forEach { settle($0, .withdrawn) }
+    }
+
+    /// Rejected without showing a card: the agent gets the real reason, and the chat shows it with what to do.
+    private func rejectAutomatically(_ tool: String, reason: String, _ respond: (ApprovalOutcome) -> Void) {
+        respond(.automatic(reason))
+        recordTool(ToolTrace(summary: "Rejected automatically, you were not asked: " + tool, output: reason))
+        show(String(format: L("Notch rejected a %@ request without asking you: %@"), tool, reason), seconds: 20)
     }
 
     /// Claude in Chrome tools that only look: no approval needed.
@@ -1436,6 +1513,14 @@ final class ChatSession: ObservableObject {
 
     // MARK: Affichage (regroupé à 10 fois par seconde au plus)
 
+    /// Reasoning as it comes; the time spent thinking stops at the first words of the answer.
+    private func appendThinking(_ t: String) {
+        guard let i = messages.indices.last, messages[i].role == .assistant else { return }
+        if messages[i].thinking == nil { thinkingStart = Date() }
+        messages[i].thinking = (messages[i].thinking ?? "") + t
+        activity = nil
+    }
+
     private func appendText(_ t: String) {
         // End-to-end tests: `e2eLimitAfterText = <agent>` cuts this agent's answer after its first words with a
         // usage-limit error (once), to check the handoff mid-answer.
@@ -1447,6 +1532,10 @@ final class ChatSession: ObservableObject {
             return
         }
         activity = nil
+        if let start = thinkingStart, let i = messages.indices.last {
+            messages[i].thinkingSeconds = Date().timeIntervalSince(start)
+            thinkingStart = nil
+        }
         if firstTextAt == nil {
             firstTextAt = Date().timeIntervalSince(turnStart)
             LatencyBench.shared.record(agent: agent, model: model, seconds: firstTextAt!)

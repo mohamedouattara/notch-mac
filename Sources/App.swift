@@ -135,8 +135,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Message dans la conversation (ouverte si besoin) : `notch ask "question"`.
             guard let island, let text = String(data: r.body, encoding: .utf8), !text.isEmpty else { return .init(status: 400, json: [:]) }
             guard island.chat.state != .waiting else { return .init(status: 409, json: ["error": "Chat is busy"]) }
-            island.openChat()
             let query = URLComponents(string: "http://notch" + r.path)?.queryItems ?? []
+            // `new=1`: a new conversation, even when the last one was closed less than 30 minutes ago.
+            island.openChat(fresh: query.contains { $0.name == "new" && $0.value == "1" })
             let chat = island.chat
             func value(_ key: String) -> String? { query.first { $0.name == key }?.value }
             let requestedDepth = value("depth").flatMap(AnswerDepth.init(rawValue:))
@@ -162,6 +163,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Groups the history into projects (interface only), as the "Organize" menu does.
             island?.chat.organizeAutomatically()
             return .init(status: 202, json: ["ok": true])
+        case ("GET", "usage", 1):
+            // Usage windows per agent, as the gauges show them.
+            var data: [String: Any] = [:]
+            for agent in AIAgent.chatAgents {
+                data[agent.rawValue] = Dictionary(uniqueKeysWithValues: ModelUsage.shared.windows(agent).map { l in
+                    (l.window, ["fraction": l.fraction ?? -1, "resetsAt": l.resetsAt?.timeIntervalSince1970 ?? 0,
+                                "observedAt": l.observedAt?.timeIntervalSince1970 ?? 0] as [String: Any])
+                })
+            }
+            data["refreshing"] = ModelUsage.shared.refreshing
+            return .init(status: 200, json: data)
+        case ("POST", "usage", 2) where parts[1] == "refresh":
+            ModelUsage.shared.refreshNow()
+            return .init(status: 202, json: ["ok": true])
+        case ("GET", "chat", 2) where parts[1] == "saved":
+            let saved = island?.chat.saved ?? []
+            return .init(status: 200, json: ["conversations": saved.prefix(50).map { c -> [String: Any] in
+                ["id": c.id.uuidString, "title": c.title, "titled": c.titled == true, "project": c.project ?? "",
+                 "handoff": c.handoff ?? "", "messages": c.messages.count]
+            }])
+        case ("DELETE", "chat", 3) where parts[1] == "saved":
+            // Deletes a saved chat and what it left in Notch (images, agent trace); files outside Notch are kept.
+            guard let chat = island?.chat, let id = UUID(uuidString: parts[2]), let c = chat.saved.first(where: { $0.id == id }) else {
+                return .init(status: 404, json: [:])
+            }
+            let footprint = ConversationFootprint.scan(c)
+            chat.deleteSaved(id, footprint: footprint)
+            return .init(status: 200, json: ["ok": true, "removed": footprint.items.filter { !$0.outside }.flatMap(\.urls).map(\.path)])
         case ("POST", "usage", 2) where parts[1] == "claude":
             // Claude Code status line (`notch-statusline`): live 5-hour and weekly shares, from every terminal session.
             guard let json = (try? JSONSerialization.jsonObject(with: r.body)) as? [String: Any] else { return .init(status: 400, json: [:]) }
@@ -176,7 +205,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                        "agent": chat.agent.rawValue, "model": chat.model, "effort": chat.effort.rawValue,
                                        "depth": chat.depth.rawValue, "web": chat.webAccess, "terminal": chat.terminalAccess, "browser": chat.browserAccess,
                                        "approvals": chat.approvals.map { ["agent": $0.agent.rawValue, "tool": $0.tool, "detail": $0.detail] },
-                                       "messages": chat.messages.map { ["role": $0.role.rawValue, "text": $0.text] }]
+                                       "conversation": chat.currentConversationID.uuidString,
+                                       "handoff": chat.currentHandoff ?? "",
+                                       "messages": chat.messages.map { m -> [String: Any] in
+                                           ["role": m.role.rawValue, "text": m.text, "model": m.model ?? "", "provider": m.provider ?? "",
+                                            "switchNotice": m.switchNotice ?? "", "tools": (m.tools ?? []).map(\.summary),
+                                            "images": (m.images ?? []).count]
+                                       }]
             if let reason = chat.multiAgentUnavailable { data["multiAgentUnavailable"] = reason }
             if case let .failed(error) = chat.state { data["error"] = error }
             return .init(status: 200, json: data)

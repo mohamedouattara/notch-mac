@@ -40,6 +40,10 @@ The host name (`notch`) is ignored.
 | `POST` | `/chat` | Plain text | Sends a message in the chat (opened if needed) |
 | `GET` | `/chat` | — | Chat state, model, effort, messages and any availability reason |
 | `DELETE` | `/chat` | — | Closes the chat |
+| `GET` | `/chat/saved` | — | Saved chats: id, title, project, handoff brief |
+| `DELETE` | `/chat/saved/<id>` | — | Deletes a saved chat and the copies and traces it left in Notch |
+| `GET` | `/usage` | — | 5-hour and weekly usage windows of each agent |
+| `POST` | `/usage/refresh` | — | Reads Codex's logs again and asks Claude for its current windows |
 | `POST` | `/chat/organize` | — | Groups saved chats into projects, in Notch's interface only |
 | `POST` | `/usage/claude` | Claude Code status line JSON | Updates Claude's 5-hour and weekly usage (sent by `notch-statusline`) |
 | `POST` | `/hide`, `/show`, `/quit` | — | Hides or shows the island, quits Notch |
@@ -48,7 +52,7 @@ Requests must be complete within 3 seconds, except deferred replies, which wait 
 
 `POST /chat/approval` is used by the `codex-approval` hook only: it waits for the user's answer in the chat and returns a Codex `PreToolUse` decision. There is no route to approve a command, so every approval comes from a click.
 
-`POST /chat` accepts `depth=quick|verified|debate`, `agent=claudeCode|codex`, an optional `model` for that agent, `effort=automatic|low|medium|high|xhigh`, `web=0|1`, `terminal=0|1` and `browser=0|1`. These settings apply to the current chat. A busy chat or an unavailable two-agent mode returns HTTP 409 with a reason.
+`POST /chat` accepts `depth=quick|verified|debate`, `agent=claudeCode|codex`, an optional `model` for that agent, `effort=automatic|low|medium|high|xhigh`, `web=0|1`, `terminal=0|1`, `browser=0|1` and `new=1` (start a new conversation instead of resuming one closed less than 30 minutes ago). These settings apply to the current chat. A busy chat or an unavailable two-agent mode returns HTTP 409 with a reason.
 
 ## 2. Activity fields
 

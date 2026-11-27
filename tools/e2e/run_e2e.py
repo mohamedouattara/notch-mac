@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+"""End-to-end tests of Notch's chat, driven through the local bus (no clicks).
+
+Claude runs on Haiku to keep the cost low; one Codex answer per Codex test. Every conversation created by the
+tests is deleted at the end, and the chat settings (web, terminal, browser) are restored.
+
+Usage: python3 -B tools/e2e/run_e2e.py [test names…]     (all tests when none is given)
+Report: tools/e2e/results/<date>.md
+"""
+import http.client, json, os, socket, subprocess, sys, time, datetime
+
+SOCK = os.path.expanduser("~/Library/Application Support/Notch/bus.sock")
+DOMAIN = "com.mohamedouattara.Notch"
+created = set()
+
+
+class UnixHTTP(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(30)
+        self.sock.connect(SOCK)
+
+
+def bus(method, path, body=None):
+    c = UnixHTTP("notch")
+    c.request(method, path, body=body.encode() if isinstance(body, str) else body)
+    r = c.getresponse()
+    raw = r.read().decode()
+    try:
+        return r.status, json.loads(raw, strict=False)
+    except ValueError:
+        return r.status, raw
+
+
+def chat():
+    return bus("GET", "/chat")[1]
+
+
+def defaults(key, value=None, kind="-string"):
+    if value is None:
+        subprocess.run(["defaults", "delete", DOMAIN, key], capture_output=True)
+    else:
+        subprocess.run(["defaults", "write", DOMAIN, key, kind, str(value)], check=True)
+
+
+fresh = False
+
+
+def new_chat():
+    """Closes the chat; the next message starts a new conversation (not the one closed a moment ago)."""
+    global fresh
+    bus("DELETE", "/chat")
+    fresh = True
+    time.sleep(0.8)
+
+
+def ask(text, **params):
+    global fresh
+    if fresh:
+        params["new"] = 1
+        fresh = False
+    query = "&".join(f"{k}={v}" for k, v in params.items())
+    status, data = bus("POST", "/chat" + ("?" + query if query else ""), text)
+    if status != 200:
+        raise AssertionError(f"POST /chat → {status} {data}")
+    time.sleep(0.5)
+    created.add(chat().get("conversation"))
+
+
+def wait(until, timeout=150, step=2):
+    """Polls the chat until `until(state)` is true; returns the last state."""
+    end = time.time() + timeout
+    while time.time() < end:
+        state = chat()
+        if until(state):
+            return state
+        time.sleep(step)
+    raise AssertionError(f"timeout after {timeout}s; last state: {state.get('state')}, "
+                         f"last text: {state['messages'][-1]['text'][-200:] if state.get('messages') else ''}")
+
+
+def idle(state):
+    return state.get("state") == "idle" and state.get("messages") and state["messages"][-1]["role"] == "assistant"
+
+
+def answered():
+    return wait(idle)
+
+
+def last(state):
+    return state["messages"][-1]
+
+
+HAIKU = dict(agent="claudeCode", model="haiku")
+PLAIN = dict(web=0, terminal=0, browser=0)
+
+
+# MARK: tests -----------------------------------------------------------------------------------------------------
+
+def test_quick_answer_and_title():
+    new_chat()
+    ask("Réponds en une phrase : quelle est la capitale du Japon ?", **HAIKU, **PLAIN)
+    s = answered()
+    m = last(s)
+    assert "tokyo" in m["text"].lower(), m["text"]
+    assert "Haiku" in m["model"], f"model label: {m['model']}"
+    conv = s["conversation"]
+    end = time.time() + 45
+    while time.time() < end:
+        saved = next((c for c in bus("GET", "/chat/saved")[1]["conversations"] if c["id"] == conv), None)
+        if saved and saved["titled"]:
+            assert not saved["title"].lower().startswith("réponds en une phrase"), saved["title"]
+            return f"answer: Tokyo · label: {m['model']} · title: « {saved['title']} »"
+        time.sleep(3)
+    raise AssertionError("no summarized title after 45 s")
+
+
+def test_context_memory():
+    new_chat()
+    ask("Retiens ce code : 4817. Réponds seulement « noté ».", **HAIKU, **PLAIN)
+    answered()
+    ask("Quel code t'ai-je donné ? Réponds avec le nombre seul.")
+    m = last(answered())
+    assert "4817" in m["text"], m["text"]
+    return "second message recalls 4817"
+
+
+def test_access_change_mid_conversation():
+    new_chat()
+    ask("Dis juste bonjour.", **HAIKU, **PLAIN)
+    answered()
+    ask("Cherche sur le web la dernière version stable de Node.js, une phrase.", web=1)
+    m = last(answered())
+    assert any(t.startswith("Web search") or t.startswith("Read web page") for t in m["tools"]), (m["tools"], m["text"][:200])
+    return f"web turned on mid-conversation is used · tools: {m['tools'][:1]}"
+
+
+def test_web_search_trace():
+    new_chat()
+    ask("Cherche sur le web la dernière version stable de Python et réponds en une phrase.", **HAIKU, web=1, terminal=0, browser=0)
+    m = last(answered())
+    assert any(t.startswith("Web search") or t.startswith("Read web page") for t in m["tools"]), m["tools"]
+    return f"tools: {m['tools'][:2]}"
+
+
+def test_browser_read_claude():
+    new_chat()
+    ask("Ouvre https://example.com dans le navigateur et donne le titre principal de la page.", **HAIKU, web=0, terminal=0, browser=1)
+    m = last(answered())
+    assert "example domain" in m["text"].lower(), m["text"]
+    assert any(t.startswith("Browser:") for t in m["tools"]), m["tools"]
+    return f"read without approval · tools: {[t[:40] for t in m['tools']][:3]}"
+
+
+def test_browser_click_needs_approval():
+    # Same conversation as the read test: the tab is open.
+    ask("Clique sur le lien « Learn more » de cette page.")
+    s = wait(lambda s: s.get("approvals") or idle(s), timeout=120)
+    assert s.get("approvals"), f"no approval card; answer: {last(s)['text'][-200:]}"
+    card = s["approvals"][0]
+    new_chat()  # closing the chat denies the pending request
+    after = chat()
+    assert not after.get("approvals"), "approval still pending after closing"
+    return f"card: {card['tool'].split('__')[-1]} · « {card['detail'][:60]} » · denied on close"
+
+
+def test_terminal_needs_approval():
+    target = "/tmp/notch-e2e-terminal.txt"
+    if os.path.exists(target):
+        os.remove(target)
+    new_chat()
+    ask(f"Crée le fichier {target} contenant le mot test, avec une commande shell.", **HAIKU, web=0, terminal=1, browser=0)
+    s = wait(lambda s: s.get("approvals") or idle(s), timeout=120)
+    assert s.get("approvals"), f"no approval card; answer: {last(s)['text'][-200:]}"
+    card = s["approvals"][0]
+    new_chat()
+    time.sleep(1)
+    assert not os.path.exists(target), "the file was created without approval"
+    return f"card: {card['tool']} · « {card['detail'][:60]} » · nothing ran"
+
+
+def test_agent_switch_keeps_context():
+    new_chat()
+    ask("Retiens le mot secret ORCHIDÉE. Réponds seulement « noté ».", **HAIKU, **PLAIN)
+    answered()
+    ask("Quel est le mot secret ? Réponds avec le mot seul.", agent="codex", effort="low")
+    m = last(answered())
+    assert "orchid" in m["text"].lower(), m["text"]
+    assert m["provider"] == "codex", m["provider"]
+    return f"Codex recalls « {m['text'].strip()[:30]} »"
+
+
+def test_limit_mid_answer_handoff():
+    new_chat()
+    defaults("e2eLimitAfterText", "claudeCode")
+    try:
+        ask("Écris exactement 6 phrases numérotées de 1 à 6 sur la mer, une par ligne.", **HAIKU, **PLAIN)
+        m = last(answered())
+    finally:
+        defaults("e2eLimitAfterText")
+    assert m["switchNotice"], "no switch notice on the answer"
+    assert m["provider"] == "codex", m["provider"]
+    text = m["text"]
+    assert "6" in text and text.count("1.") <= 1, f"restarted or incomplete: {text[:300]}"
+    return f"notice: « {m['switchNotice'][:70]} » · continued to 6 without restarting"
+
+
+def test_switch_before_limit_and_return():
+    new_chat()
+    defaults("e2eUsage.claudeCode", 0.96, "-float")
+    defaults("e2eResetSeconds", 40, "-float")
+    try:
+        ask("Dis bonjour en un mot.", **HAIKU, **PLAIN)
+        m = last(answered())
+        assert m["switchNotice"] and "96" in m["switchNotice"], f"notice: {m['switchNotice']!r}"
+        assert m["provider"] == "codex", m["provider"]
+    finally:
+        defaults("e2eUsage.claudeCode")
+    time.sleep(45)  # the simulated window resets
+    ask("Dis au revoir en un mot.")
+    back = last(answered())
+    defaults("e2eResetSeconds")
+    assert back["provider"] == "claudeCode", f"still on {back['provider']}"
+    assert back["switchNotice"], "no notice when coming back"
+    return f"switched at 96 % (« {m['switchNotice'][:50]}… ») · back on Claude after reset"
+
+
+def test_handoff_brief():
+    new_chat()
+    defaults("handoffThreshold", 0, "-float")
+    try:
+        ask("Pour toute la suite : vouvoiement, pas d'emoji, réponses en 2 puces. Donne 2 idées de nom pour un chat.", **HAIKU, **PLAIN)
+        answered()
+        end = time.time() + 60
+        brief = ""
+        while time.time() < end and not brief:
+            brief = chat().get("handoff", "")
+            time.sleep(3)
+    finally:
+        defaults("handoffThreshold")
+    assert brief, "no handoff brief after 60 s"
+    low = brief.lower()
+    assert "emoji" in low or "vous" in low or "formal" in low, brief[:300]
+    return f"brief of {len(brief)} characters, keeps the directives"
+
+
+def test_usage_windows_and_refresh():
+    status, before = bus("GET", "/usage")
+    assert status == 200 and before.get("claudeCode"), before
+    bus("POST", "/usage/refresh")
+    time.sleep(1)
+    end = time.time() + 60
+    while time.time() < end and bus("GET", "/usage")[1].get("refreshing"):
+        time.sleep(2)
+    _, after = bus("GET", "/usage")
+    windows = sorted(after["claudeCode"].keys())
+    assert "five_hour" in windows and "seven_day" in windows, windows
+    observed = after["claudeCode"]["five_hour"]["observedAt"]
+    assert time.time() - observed < 120, f"Claude reading is {int(time.time() - observed)} s old"
+    codex = after.get("codex", {})
+    return (f"Claude 5 h {after['claudeCode']['five_hour']['fraction']:.0%} · week {after['claudeCode']['seven_day']['fraction']:.0%}"
+            + (f" · Codex windows {sorted(codex.keys())}" if codex else " · no Codex reading"))
+
+
+def test_organize_route():
+    status, _ = bus("POST", "/chat/organize")
+    assert status == 202, status
+    return "accepted"
+
+
+def test_codex_browser_read():
+    new_chat()
+    ask("Ouvre https://example.com dans le navigateur et donne le titre principal de la page.",
+        agent="codex", effort="low", web=0, terminal=0, browser=1)
+    m = last(answered())
+    assert "example domain" in m["text"].lower(), m["text"]
+    assert any("browser_navigate" in t or t.startswith("Tool: notch_browser") for t in m["tools"]), m["tools"]
+    return f"Codex in the user's Chrome · tools: {[t[:40] for t in m['tools']][:2]}"
+
+
+def test_delete_cleans_up():
+    # Runs last: deletes one test conversation and checks that its traces are gone.
+    new_chat()
+    convs = [c for c in bus("GET", "/chat/saved")[1]["conversations"] if c["id"] in created]
+    assert convs, "no test conversation to delete"
+    target = convs[0]["id"]
+    status, data = bus("DELETE", f"/chat/saved/{target}")
+    assert status == 200, (status, data)
+    left = [p for p in data["removed"] if os.path.exists(p)]
+    still = any(c["id"] == target for c in bus("GET", "/chat/saved")[1]["conversations"])
+    assert not left and not still, f"left: {left}, still listed: {still}"
+    created.discard(target)
+    return f"removed {len(data['removed'])} file(s) and the history entry"
+
+
+TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mid_conversation, test_web_search_trace, test_browser_read_claude,
+         test_browser_click_needs_approval, test_terminal_needs_approval, test_agent_switch_keeps_context,
+         test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
+         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_delete_cleans_up]
+
+
+def main():
+    chosen = [t for t in TESTS if len(sys.argv) < 2 or t.__name__ in sys.argv[1:]]
+    initial = chat()
+    results = []
+    try:
+        for test in chosen:
+            start = time.time()
+            try:
+                detail = test()
+                results.append((test.__name__, "PASS", detail, time.time() - start))
+            except Exception as e:  # noqa: BLE001 — every failure is reported
+                results.append((test.__name__, "FAIL", str(e)[:400], time.time() - start))
+            name, verdict, detail, seconds = results[-1]
+            print(f"{verdict}  {name}  ({seconds:.0f} s)  {detail}", flush=True)
+    finally:
+        new_chat()
+        for key in ["e2eLimitAfterText", "e2eUsage.claudeCode", "e2eResetSeconds", "handoffThreshold"]:
+            defaults(key)
+        for conv in list(created):
+            if conv:
+                bus("DELETE", f"/chat/saved/{conv}")
+        # The chat settings (web, terminal, browser) come back with one last short message, deleted afterwards.
+        flags = {k: ("1" if initial.get(k) else "0") for k in ("web", "terminal", "browser")}
+        try:
+            ask("Réponds seulement : ok", **HAIKU, **flags)
+            answered()
+        finally:
+            new_chat()
+            for conv in list(created):
+                if conv:
+                    bus("DELETE", f"/chat/saved/{conv}")
+    passed = sum(1 for r in results if r[1] == "PASS")
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
+    os.makedirs(os.path.join(os.path.dirname(__file__), "results"), exist_ok=True)
+    path = os.path.join(os.path.dirname(__file__), "results", f"e2e-{stamp}.md")
+    with open(path, "w") as f:
+        f.write(f"# Notch end-to-end tests — {stamp}\n\n{passed}/{len(results)} passed. Claude on Haiku.\n\n")
+        f.write("| Test | Result | Time | Detail |\n|---|---|---|---|\n")
+        for name, verdict, detail, seconds in results:
+            f.write(f"| `{name}` | {verdict} | {seconds:.0f} s | {detail.replace('|', '/').replace(chr(10), ' ')} |\n")
+    print(f"\n{passed}/{len(results)} passed · report: {path}")
+    sys.exit(0 if passed == len(results) else 1)
+
+
+if __name__ == "__main__":
+    main()

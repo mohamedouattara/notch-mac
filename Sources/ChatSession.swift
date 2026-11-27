@@ -152,6 +152,8 @@ final class ChatSession: ObservableObject {
     private var runningWeb: Bool?
     private var runningTerminal: Bool?
     private var runningBrowser: Bool?
+    /// Web, terminal and browser access of the Claude session in use.
+    private var sessionAccess: [Bool]?
     private var runningEffort: ChatEffort?
     /// Profondeur des prochaines réponses : Rapide (un agent), Vérifié (relu par l'autre), Débat.
     @Published var depth: AnswerDepth = .quick
@@ -379,6 +381,7 @@ final class ChatSession: ObservableObject {
         codexRunner = nil
         if let sessionID { Self.deleteAgentTrace(sessionID: sessionID, agent: agent) }
         sessionID = nil
+        sessionAccess = nil
         needsHistory = !messages.isEmpty
     }
 
@@ -608,6 +611,9 @@ final class ChatSession: ObservableObject {
         writeSaved()
     }
 
+    var currentConversationID: UUID { conversationID }
+    var currentHandoff: String? { handoffNote }
+
     var lastAnswerText: String? {
         messages.last { $0.role == .assistant && !$0.text.isEmpty }?.text
     }
@@ -722,6 +728,12 @@ final class ChatSession: ObservableObject {
 
     /// Live usage of an agent (windows not yet reset): highest share used, and when the busiest window resets.
     private func usagePressure(_ agent: AIAgent) -> (fraction: Double, reached: Bool, resetsAt: Date?) {
+        // End-to-end tests (tools/e2e): `defaults write … e2eUsage.<agent> -float 0.96` simulates a usage share,
+        // with a reset after `e2eResetSeconds` (120 s by default).
+        if let simulated = UserDefaults.standard.object(forKey: "e2eUsage." + agent.rawValue) as? Double {
+            let reset = UserDefaults.standard.object(forKey: "e2eResetSeconds") as? Double ?? 120
+            return (simulated, simulated >= 1, Date().addingTimeInterval(reset))
+        }
         let now = Date()
         let live = (ModelUsage.shared.limits[agent] ?? [:]).values.filter { $0.resetsAt.map { $0 > now } ?? true }
         let fraction = live.compactMap(\.fraction).max() ?? 0
@@ -809,6 +821,11 @@ final class ChatSession: ObservableObject {
 
     private func dispatchQuickTurn() {
         guard let request = turn else { return }
+        // Claude keeps the tools and instructions of the session it resumes: when web, terminal or browser access
+        // changed, a new session starts and receives the whole conversation as context.
+        let access = [request.web, request.terminal, request.browser]
+        if agent == .claudeCode, sessionID != nil, let previous = sessionAccess, previous != access { retireSession() }
+        if agent == .claudeCode { sessionAccess = access }
         turn?.tried.insert(agent)
         attemptID = UUID()
         toolIndex = [:]
@@ -1398,6 +1415,15 @@ final class ChatSession: ObservableObject {
     // MARK: Affichage (regroupé à 10 fois par seconde au plus)
 
     private func appendText(_ t: String) {
+        // End-to-end tests: `e2eLimitAfterText = <agent>` cuts this agent's answer after its first words with a
+        // usage-limit error (once), to check the handoff mid-answer.
+        if UserDefaults.standard.string(forKey: "e2eLimitAfterText") == agent.rawValue,
+           ((messages.last?.text.count ?? 0) + pending.count + t.count) > 40 {
+            UserDefaults.standard.removeObject(forKey: "e2eLimitAfterText")
+            pending += t
+            DispatchQueue.main.async { [weak self] in self?.handleQuickFailure("usage limit reached (simulated by e2e test)") }
+            return
+        }
         activity = nil
         if firstTextAt == nil {
             firstTextAt = Date().timeIntervalSince(turnStart)

@@ -164,8 +164,11 @@ final class ActivityBus {
             var offset = 0
             while offset < raw.count {
                 let n = Darwin.write(fd, raw.baseAddress! + offset, raw.count - offset)
-                if n <= 0 { break }
-                offset += n
+                if n > 0 { offset += n; continue }
+                // Non-blocking socket with a full buffer (a long conversation): wait until it drains, 2 s at most.
+                guard n < 0, errno == EAGAIN || errno == EWOULDBLOCK else { break }
+                var pfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+                if poll(&pfd, 1, 2000) <= 0 { break }
             }
         }
     }

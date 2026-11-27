@@ -59,6 +59,8 @@ final class ModelUsage: ObservableObject {
     @Published private(set) var refreshing = false
 
     private static let storeKey = "usageLimits"
+    private let diskReader = UsageDiskReader()
+    private var readingDisk = false
 
     /// The last known windows survive a relaunch; Codex's are read again from its own session logs, which also count
     /// what you used outside Notch. Nothing is polled: this runs at launch and when the chat opens.
@@ -76,16 +78,20 @@ final class ModelUsage: ObservableObject {
     }
 
     func refreshFromDisk() {
-        Task.detached(priority: .utility) {
-            let unused = Self.claudeUnusedResetFromCache()
-            await MainActor.run { ModelUsage.shared.claudeUnusedReset = unused }
-            guard let latest = CodexUsageLog.latest() else { return }
-            await MainActor.run {
-                for limit in latest.limits { ModelUsage.shared.updateLimit(limit, agent: .codex) }
-                if latest.plan != nil || latest.credits != nil { ModelUsage.shared.codexPlan = (latest.plan, latest.credits) }
+        startWatchingCodex()
+        guard !readingDisk else { return }
+        readingDisk = true
+        Task(priority: .utility) {
+            let (unusedReset, latest) = await diskReader.refresh()
+            readingDisk = false
+            if claudeUnusedReset != unusedReset { claudeUnusedReset = unusedReset }
+            guard let latest else { return }
+            for limit in latest.limits { updateLimit(limit, agent: .codex) }
+            if (latest.plan != nil || latest.credits != nil),
+               codexPlan?.plan != latest.plan || codexPlan?.credits != latest.credits {
+                codexPlan = (latest.plan, latest.credits)
             }
         }
-        startWatchingCodex()
     }
 
     /// "Refresh": Codex is read again from its logs; Claude answers one tiny Haiku request, whose reply carries the
@@ -134,9 +140,7 @@ final class ModelUsage: ObservableObject {
 
     private func startWatchingCodex() {
         guard codexStream == nil else { return }
-        let home = ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
-        let sessions = home.appendingPathComponent("sessions").path
+        let sessions = CodexUsageLog.sessionsDirectory.path
         guard FileManager.default.fileExists(atPath: sessions) else { return }
         var context = FSEventStreamContext()
         let callback: FSEventStreamCallback = { _, _, count, paths, _, _ in
@@ -181,10 +185,14 @@ final class ModelUsage: ObservableObject {
 
     func updateLimit(_ limit: Limit, agent: AIAgent) {
         var stamped = limit
-        stamped.observedAt = stamped.observedAt ?? Date()
+        let now = Date()
+        let observedAt = limit.observedAt ?? now
+        stamped.observedAt = observedAt
         // Never replace a window with an older reading of it (a log file read out of order).
-        if let old = limits[agent]?[limit.window], let seen = old.observedAt, stamped.observedAt! < seen { return }
-        if let old = limits[agent]?[limit.window], old == limit, old.observedAt ?? .distantPast > Date().addingTimeInterval(-60) { return }
+        if let old = limits[agent]?[limit.window], let seen = old.observedAt {
+            if observedAt < seen { return }
+            if old == limit, observedAt == seen || seen > now.addingTimeInterval(-60) { return }
+        }
         // A partial event (no share) keeps the last known share of that window.
         if stamped.fraction == nil, let old = limits[agent]?[limit.window], old.resetsAt == limit.resetsAt || limit.resetsAt == nil {
             stamped = Limit(window: limit.window, fraction: old.fraction, resetsAt: limit.resetsAt ?? old.resetsAt,
@@ -192,6 +200,14 @@ final class ModelUsage: ObservableObject {
         }
         limits[agent, default: [:]][limit.window] = stamped
         save()
+    }
+}
+
+private actor UsageDiskReader {
+    private var catalog = CodexUsageLog.Catalog()
+
+    func refresh() -> (Bool?, CodexUsageLog?) {
+        (ModelUsage.claudeUnusedResetFromCache(), catalog.latest(in: CodexUsageLog.sessionsDirectory))
     }
 }
 
@@ -206,6 +222,12 @@ struct CodexUsageLog {
     /// Time of the quota snapshot (the event's own timestamp, not the file's).
     var observedAt: Date?
 
+    static var sessionsDirectory: URL {
+        let home = ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
+        return home.appendingPathComponent("sessions")
+    }
+
     static func counts(_ usage: [String: Any]) -> TokenCounts {
         .init(input: TokenCounts.tokens(usage, "input_tokens"),
               cached: TokenCounts.tokens(usage, "cached_input_tokens"),
@@ -218,13 +240,11 @@ struct CodexUsageLog {
         guard hex.dropFirst(12).first == "7", let millis = UInt64(hex.prefix(12), radix: 16) else { return nil }
         let date = Date(timeIntervalSince1970: Double(millis) / 1000)
         let calendar = Calendar(identifier: .gregorian)
-        let home = ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
         for offset in [0, -1, 1] {
             guard let day = calendar.date(byAdding: .day, value: offset, to: date) else { continue }
             let parts = calendar.dateComponents([.year, .month, .day], from: day)
             guard let year = parts.year, let month = parts.month, let day = parts.day else { continue }
-            let folder = home.appendingPathComponent(String(format: "sessions/%04d/%02d/%02d", year, month, day))
+            let folder = sessionsDirectory.appendingPathComponent(String(format: "%04d/%02d/%02d", year, month, day))
             let suffix = "-" + id.uuidString.lowercased() + ".jsonl"
             guard let file = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))?
                 .first(where: { $0.lastPathComponent.hasSuffix(suffix) }) else { continue }
@@ -233,25 +253,50 @@ struct CodexUsageLog {
         return nil
     }
 
-    /// Quota snapshot of the most recent Codex session (any client): today's and yesterday's logs.
-    static func latest() -> Self? {
-        let home = ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
-        // A resumed session keeps writing in the folder of the day it started: sort by modification date.
-        var files: [(URL, Date)] = []
-        let recent = Date().addingTimeInterval(-8 * 86_400)
-        let keys: [URLResourceKey] = [.contentModificationDateKey]
-        if let e = FileManager.default.enumerator(at: home.appendingPathComponent("sessions"), includingPropertiesForKeys: keys) {
-            for case let url as URL in e where url.pathExtension == "jsonl" {
-                let date = (try? url.resourceValues(forKeys: Set(keys)).contentModificationDate) ?? .distantPast
-                if date > recent { files.append((url, date)) }
-            }
+    /// Keep parsed tails for the same bounded set of recent files used to select a quota snapshot.
+    struct Catalog {
+        private struct Entry {
+            let modified: Date
+            let size: Int
+            let log: CodexUsageLog
         }
-        // File dates are not reliable (old sessions get touched): the newest snapshot by its own timestamp wins.
-        return files.sorted(by: { $0.1 > $1.1 }).prefix(60)
-            .compactMap { read(file: $0.0) }
-            .filter { !$0.limits.isEmpty }
-            .max { ($0.observedAt ?? .distantPast) < ($1.observedAt ?? .distantPast) }
+
+        private var entries: [URL: Entry] = [:]
+
+        mutating func latest(in sessions: URL) -> CodexUsageLog? {
+            // A resumed session keeps writing in the folder of the day it started: sort by modification date.
+            let recent = Date().addingTimeInterval(-8 * 86_400)
+            let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
+            let properties = Set(keys)
+            var files: [(url: URL, modified: Date, size: Int?)] = []
+            if let enumerator = FileManager.default.enumerator(at: sessions, includingPropertiesForKeys: keys) {
+                for case let url as URL in enumerator where url.pathExtension == "jsonl" {
+                    guard let metadata = try? url.resourceValues(forKeys: properties),
+                          let modified = metadata.contentModificationDate, modified > recent else { continue }
+                    files.append((url, modified, metadata.fileSize))
+                }
+            }
+
+            var refreshed: [URL: Entry] = [:]
+            var latest: CodexUsageLog?
+            for file in files.sorted(by: { $0.modified > $1.modified }).prefix(60) {
+                let cached = entries[file.url]
+                // A failed read can be transient. Leave it uncached so the next refresh can retry.
+                let log: CodexUsageLog? = if let cached, cached.modified == file.modified, cached.size == file.size {
+                    cached.log
+                } else {
+                    CodexUsageLog.read(file: file.url)
+                }
+                guard let log else { continue }
+                if let size = file.size { refreshed[file.url] = Entry(modified: file.modified, size: size, log: log) }
+                // File dates only select candidates. Use the event's own time to pick the newest quota snapshot.
+                if !log.limits.isEmpty, latest == nil || (log.observedAt ?? .distantPast) >= (latest?.observedAt ?? .distantPast) {
+                    latest = log
+                }
+            }
+            entries = refreshed
+            return latest
+        }
     }
 
     static func read(file: URL) -> Self? {

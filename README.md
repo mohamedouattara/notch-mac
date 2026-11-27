@@ -1,6 +1,6 @@
 # Notch
 
-A "Dynamic Island" for the Mac notch, built to tell you **what needs your attention right now** (your AI coding agents, your battery, quick AI answers) without costing measurable energy.
+A "Dynamic Island" for the Mac notch, built to tell you **what needs your attention right now** (your AI coding agents, your battery, quick AI answers) with event-driven updates and limited background work.
 
 > [!NOTE]
 > Notch is a personal project. It is built and signed locally with a free Apple developer team and is not distributed on the Mac App Store.
@@ -288,10 +288,11 @@ The full reference (endpoints, fields, kinds, colors) is in [docs/API.md](docs/A
 
 ## 9. How does Notch stay energy efficient?
 
-- **Activities and pointer tracking are event-driven.** A single timer handles activity expiry. Hover closure uses a one-shot delay after the pointer exits.
+- **Activities and pointer tracking are event-driven.** An activity publishes its list and visibility together. A single timer handles activity expiry. Hover closure uses a one-shot delay after the pointer exits.
 - **The folded island uses static indicators.** With **Reduce Motion**, springs and symbol effects become short fades.
 - **The activity panel has a fixed size.** The chat resizes on drag or menu events, and a lightweight sensor handles pointer entry and exit.
-- **AI runs only on demand.** Streamed text is redrawn at most 10 times per second.
+- **Opening the chat sends no model request.** Automatic routing learns from real replies, and streamed text is redrawn at most 10 times per second.
+- **Codex usage refreshes reuse unchanged log snapshots.** Filesystem events keep limits current between refreshes.
 - **Pending permission requests use no processor** while waiting.
 
 - **Media is the polling exception.** An `osascript` helper checks the system player once per second during playback and every three seconds otherwise. It only reports changes and stops when Notch is hidden, locked or quit.
@@ -300,6 +301,8 @@ The full reference (endpoints, fields, kinds, colors) is in [docs/API.md](docs/A
 - **Asleep while the Mac is locked:** no tap, no media watcher, no animation.
 
 Previous baseline on a MacBook Pro M4 Pro (November 2026): **0% CPU** for Notch at rest, **about 0.3%** for the media watcher and **about 1.8% CPU** in total during playback with the live spectrum.
+
+For a before-and-after CPU check, use `top -l 3 -s 5 -pid <Notch PID> -stats pid,cpu` and compare the last two samples. Use the same power mode and window state. During playback, include the media helper PID and measure with the island folded and with the spectrum visible.
 
 **In summary:** Notch waits for events and draws only when you look.
 

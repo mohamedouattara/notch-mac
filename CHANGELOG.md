@@ -4,6 +4,12 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 
 ## [Unreleased]
 
+### Efficiency
+
+- Learn model latency from user requests and drop the four automatic benchmark probes that could run when opening the chat.
+- Reuse unchanged Codex usage snapshots and combine overlapping disk refreshes.
+- Publish one activity update for the list and its visibility, and reuse the expiry timer while its deadline is unchanged.
+
 ### Attention and chat
 
 - Drop images or files on the notch or the chat to analyze them. Images (up to four, sent as JPEG of 1,568 px at most) go to Claude Code as image blocks and to Codex with `-i`; text, CSV, code and PDF are read as before. The file button accepts images too.

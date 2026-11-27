@@ -100,8 +100,11 @@ struct ChatView: View {
         .overlay(alignment: .bottomTrailing) {
             if !detached { resizeHandle }
         }
-        .onAppear { focused = true; ModelUsage.shared.refreshFromDisk() }
-        .onChange(of: chat.open) { _, open in if open { focused = true; ModelUsage.shared.refreshFromDisk() } }
+        .onChange(of: chat.open && chat.detached == detached, initial: true) { _, showing in
+            guard showing else { return }
+            focused = true
+            ModelUsage.shared.refreshFromDisk()
+        }
         .onExitCommand { chat.close() }
     }
 

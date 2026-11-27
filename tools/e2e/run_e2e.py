@@ -389,16 +389,10 @@ def main():
         for conv in list(created):
             if conv:
                 bus("DELETE", f"/chat/saved/{conv}")
-        # The chat settings (web, terminal, browser) come back with one last short message, deleted afterwards.
-        flags = {k: ("1" if initial.get(k) else "0") for k in ("web", "terminal", "browser")}
-        try:
-            ask("Réponds seulement : ok", **HAIKU, **flags)
-            answered()
-        finally:
-            new_chat()
-            for conv in list(created):
-                if conv:
-                    bus("DELETE", f"/chat/saved/{conv}")
+        flags = {key: initial[key] for key in ("web", "terminal", "browser")}
+        status, result = bus("POST", "/chat/preferences", json.dumps(flags))
+        if status != 200:
+            raise AssertionError(f"Could not restore chat preferences: {status} {result}")
     passed = sum(1 for r in results if r[1] == "PASS")
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
     os.makedirs(os.path.join(os.path.dirname(__file__), "results"), exist_ok=True)

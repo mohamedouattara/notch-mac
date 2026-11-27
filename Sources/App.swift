@@ -170,6 +170,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Groups the history into projects (interface only), as the "Organize" menu does.
             island?.chat.organizeAutomatically()
             return .init(status: 202, json: ["ok": true])
+        case ("POST", "chat", 2) where parts[1] == "preferences":
+            struct Preferences: Decodable {
+                var web: Bool?
+                var terminal: Bool?
+                var browser: Bool?
+            }
+            guard let chat = island?.chat,
+                  let preferences = try? JSONDecoder().decode(Preferences.self, from: r.body) else {
+                return .init(status: 400, json: ["error": "Invalid chat preferences"])
+            }
+            guard chat.state != .waiting else { return .init(status: 409, json: ["error": "Chat is busy"]) }
+            if let web = preferences.web, web != chat.webAccess { chat.webAccess = web }
+            if let terminal = preferences.terminal, terminal != chat.terminalAccess { chat.terminalAccess = terminal }
+            if let browser = preferences.browser, browser != chat.browserAccess { chat.browserAccess = browser }
+            return .init(status: 200, json: ["ok": true])
         case ("GET", "usage", 1):
             // Usage windows per agent, as the gauges show them.
             var data: [String: Any] = [:]
@@ -251,6 +266,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return .init(status: 200, json: ["ok": true])
         case ("POST", "media", 2):
             let commands: [String: NowPlayingService.Command] = ["toggle": .toggle, "play": .play, "pause": .pause, "next": .next, "previous": .previous]
+            if parts[1] == "spectrum-on" || parts[1] == "spectrum-off" {
+                let enabled = parts[1] == "spectrum-on"
+                if AudioSpectrum.shared.enabled != enabled { AudioSpectrum.shared.enabled = enabled }
+                return .init(status: 200, json: ["ok": true])
+            }
             if parts[1] == "hide" || parts[1] == "show" {      // demos: hide the player card temporarily
                 NowPlayingService.shared.enabled = parts[1] == "show"
                 return .init(status: 200, json: ["ok": true])
@@ -259,10 +279,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NowPlayingService.shared.send(c)
             return .init(status: 200, json: ["ok": true])
         case ("GET", "media", _):
-            guard let i = NowPlayingService.shared.info else { return .init(status: 200, json: ["playing": false]) }
+            let spectrumEnabled = AudioSpectrum.shared.enabled
+            guard let i = NowPlayingService.shared.info else {
+                return .init(status: 200, json: ["playing": false, "spectrumEnabled": spectrumEnabled])
+            }
             return .init(status: 200, json: ["title": i.title, "artist": i.artist, "app": i.app, "playing": i.playing,
                                              "duration": i.duration, "elapsed": i.elapsed(at: Date()),
-                                             "spectrum": AudioSpectrum.shared.running, "live": AudioSpectrum.shared.live])
+                                             "spectrum": AudioSpectrum.shared.running, "live": AudioSpectrum.shared.live,
+                                             "spectrumEnabled": spectrumEnabled])
         case ("POST", "quit", _):
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
             return .init(status: 200, json: ["ok": true])

@@ -38,6 +38,7 @@ The host name (`notch`) is ignored.
 | `POST` | `/ai/{action}` | — | Quick action on the clipboard (`summarize`, `rephrase`, `translate`, `explain`) |
 | `GET` | `/ai` | — | State, label and text of the last quick action |
 | `POST` | `/chat` | Plain text | Sends a message in the chat (opened if needed) |
+| `POST` | `/chat/preferences` | JSON with optional `web`, `terminal`, `browser` booleans | Updates idle chat preferences without opening it or calling a model |
 | `GET` | `/chat` | — | Chat state, model, effort, messages and any availability reason |
 | `DELETE` | `/chat` | — | Closes the chat |
 | `GET` | `/chat/saved` | — | Saved chats: id, title, project, handoff brief |

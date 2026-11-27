@@ -245,8 +245,9 @@ final class ChatSession: ObservableObject {
     private var claudeUsage = ClaudeUsageStream()
 
     var multiAgentUnavailable: String? {
-        if !limitedAgents.isEmpty {
-            let agents = AIAgent.chatAgents.filter(limitedAgents.contains).map(\.title).joined(separator: " + ")
+        let currentlyLimited = stillLimited
+        if !currentlyLimited.isEmpty {
+            let agents = AIAgent.chatAgents.filter(currentlyLimited.contains).map(\.title).joined(separator: " + ")
             return String(format: L("Two-agent modes paused · %@ usage limit reached"), agents)
         }
         if !missingAgents.isEmpty {
@@ -1457,7 +1458,7 @@ final class ChatSession: ObservableObject {
         let partial = engine?.partialAnswer
         engine = nil
         activity = nil
-        limitedAgents.formUnion(limited)
+        for agent in limited { markLimited(agent) }
         guard let result else {
             store?.remove("notch-debate")
             if !limited.isEmpty, turn != nil {

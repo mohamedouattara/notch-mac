@@ -54,11 +54,14 @@ struct RuntimeChecks {
         ]
         let before = UsagePressure.live(windows: limits, now: now)
         precondition(before.reached && before.nearLimit && before.resetsAt == weeklyReset)
+        precondition(before.nextRetry(previous: now.addingTimeInterval(1800), now: now) == weeklyReset,
+                     "a known reset replaces an estimated wait")
         precondition(!UsagePressure.available(before, blockedUntil: nil, now: now, needsHeadroom: false))
         let intermediate = UsagePressure.live(windows: limits, now: shortReset)
         precondition(!intermediate.reached && intermediate.nearLimit)
         precondition(!UsagePressure.available(intermediate, blockedUntil: nil, now: shortReset, needsHeadroom: true))
         let after = UsagePressure.live(windows: limits, now: weeklyReset)
+        precondition(after.nextRetry(previous: nil, now: weeklyReset) == weeklyReset.addingTimeInterval(1800))
         precondition(UsagePressure.available(after, blockedUntil: weeklyReset, now: weeklyReset, needsHeadroom: true))
         precondition(!UsagePressure.available(after, blockedUntil: weeklyReset, now: now, needsHeadroom: true))
     }

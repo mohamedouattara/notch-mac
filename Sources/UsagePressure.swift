@@ -18,4 +18,10 @@ struct UsagePressure {
         if let blockedUntil, blockedUntil > now { return false }
         return needsHeadroom ? !pressure.nearLimit : !pressure.reached
     }
+
+    func nextRetry(previous: Date?, now: Date) -> Date {
+        if let resetsAt { return resetsAt }
+        if let previous, previous > now { return previous }
+        return now.addingTimeInterval(30 * 60)
+    }
 }

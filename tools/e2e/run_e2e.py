@@ -196,11 +196,15 @@ def test_agent_switch_keeps_context():
 def test_limit_mid_answer_handoff():
     new_chat()
     defaults("e2eLimitAfterText", "claudeCode")
+    defaults("e2eUsage.claudeCode", 0, "-float")
+    defaults("e2eUsage.codex", 0, "-float")
+    defaults("e2eResetSeconds", 0, "-float")
     try:
         ask("Écris exactement 6 phrases numérotées de 1 à 6 sur la mer, une par ligne.", **HAIKU, **PLAIN)
         m = last(answered())
     finally:
-        defaults("e2eLimitAfterText")
+        for key in ("e2eLimitAfterText", "e2eUsage.claudeCode", "e2eUsage.codex", "e2eResetSeconds"):
+            defaults(key)
     assert m["switchNotice"], "no switch notice on the answer"
     assert m["provider"] == "codex", m["provider"]
     text = m["text"]
@@ -213,20 +217,24 @@ def test_switch_before_limit_and_return():
     clock = time.time()
     defaults("e2eUsageClock", clock, "-float")
     defaults("e2eUsage.claudeCode", 0.96, "-float")
-    defaults("e2eUsage.codex", 0, "-float")
+    defaults("e2eUsage.codex", 0.86, "-float")
     defaults("e2eResetSeconds", 40, "-float")
     try:
-        ask("Dis bonjour en un mot.", **HAIKU, **PLAIN)
-        m = last(answered())
+        ask("Dis bonjour en un mot.", keep=True, **HAIKU, **PLAIN)
+        fallback = answered()
+        m = last(fallback)
         assert m["switchNotice"] and "96" in m["switchNotice"], f"notice: {m['switchNotice']!r}"
         assert m["provider"] == "codex", m["provider"]
+        bus("DELETE", "/chat")
         defaults("e2eUsageClock", clock + 41, "-float")
         defaults("e2eUsage.claudeCode", 0, "-float")
         ask("Dis au revoir en un mot.")
-        back = last(answered())
+        resumed = answered()
+        assert resumed["conversation"] == fallback["conversation"], "expected to resume the saved fallback conversation"
+        back = last(resumed)
         assert back["provider"] == "claudeCode", f"still on {back['provider']}"
         assert back["switchNotice"], "no notice when coming back"
-        return f"switched at 96 % (« {m['switchNotice'][:50]}… ») · back on Claude after reset"
+        return f"switched at 96 % (« {m['switchNotice'][:50]}… ») · back on Claude after reopening and reset"
     finally:
         for key in ("e2eUsageClock", "e2eUsage.claudeCode", "e2eUsage.codex", "e2eResetSeconds"):
             defaults(key)

@@ -3,7 +3,7 @@ import AppKit
 
 /// Agent qui exécute les actions rapides. Codex et Claude Code utilisent vos abonnements (aucun crédit d'API) ;
 /// la clé d'API Anthropic reste disponible en option (facturée à l'usage).
-enum AIAgent: String, CaseIterable, Identifiable {
+enum AIAgent: String, CaseIterable, Identifiable, Codable {
     case codex, claudeCode, api
     var id: String { rawValue }
 

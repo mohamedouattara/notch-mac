@@ -101,6 +101,7 @@ struct SavedConversation: Identifiable, Codable {
     var handoff: String? = nil
     /// Number of messages actually covered by the brief, which can lag behind the saved transcript.
     var handoffMessageCount: Int? = nil
+    var preferredRoute: ChatRecoveryRoute? = nil
     /// Title written by a model from the subject (not the start of the first message).
     var titled: Bool? = nil
     /// Project the conversation is grouped in, in the interface only. `projectManual`: chosen by the user,
@@ -123,6 +124,13 @@ enum ChatEffort: String, CaseIterable, Identifiable, Codable {
         case .xhigh: L("Extra high effort")
         }
     }
+}
+
+struct ChatRecoveryRoute: Codable {
+    let agent: AIAgent
+    let model: String
+    let effort: ChatEffort
+    var blockedUntil: Date?
 }
 
 /// Conversation rapide dans l'encoche.
@@ -209,7 +217,7 @@ final class ChatSession: ObservableObject {
     /// Agents out of usage until this date (shared by all conversations of this session).
     private var limitedUntil: [AIAgent: Date] = [:]
     /// Route used before a usage limit, restored once the limit resets.
-    private var preferredRoute: (agent: AIAgent, model: String, effort: ChatEffort)?
+    private var preferredRoute: ChatRecoveryRoute?
     /// Claude Code tool call id → index in the answer's tool traces (to attach the result).
     private var toolIndex: [String: Int] = [:]
     /// Share of a usage window from which the next message goes to the other agent, before any interruption.
@@ -308,8 +316,11 @@ final class ChatSession: ObservableObject {
         tier = nil
         forcedTier = nil
         effort = c.effort ?? .automatic
+        preferredRoute = c.preferredRoute
+        if let route = preferredRoute, let until = route.blockedUntil, until > usageClock {
+            limitedUntil[route.agent] = max(limitedUntil[route.agent] ?? until, until)
+        }
         limitedAgents = stillLimited
-        preferredRoute = nil
         checkLocalAgents()
         depth = .quick
         needsHistory = c.sessionID == nil && !c.messages.isEmpty
@@ -822,8 +833,7 @@ final class ChatSession: ObservableObject {
 
     private func markLimited(_ agent: AIAgent) {
         limitedAgents.insert(agent)
-        let estimated = usagePressure(agent).resetsAt ?? usageClock.addingTimeInterval(30 * 60)
-        limitedUntil[agent] = max(limitedUntil[agent] ?? estimated, estimated)
+        limitedUntil[agent] = usagePressure(agent).nextRetry(previous: limitedUntil[agent], now: usageClock)
     }
 
     /// Agents limited in an earlier conversation and not reset yet.
@@ -849,7 +859,7 @@ final class ChatSession: ObservableObject {
     }
 
     /// A limit whose reset time has passed is lifted; the conversation returns to the route used before it.
-    private func returnFromResetLimits() -> (agent: AIAgent, model: String, effort: ChatEffort)? {
+    private func returnFromResetLimits() -> ChatRecoveryRoute? {
         let now = usageClock
         for (limited, until) in limitedUntil where until <= now {
             limitedUntil[limited] = nil
@@ -969,7 +979,10 @@ final class ChatSession: ObservableObject {
     /// (model nil: the equivalent model is chosen). The answer carries a visible notice of the switch.
     private func activateFallback(_ alternative: AIAgent, model: String?, reason: String? = nil) {
         let previous = agent
-        if preferredRoute == nil { preferredRoute = (previous, self.model, effort) }
+        if preferredRoute == nil {
+            preferredRoute = ChatRecoveryRoute(agent: previous, model: self.model, effort: effort,
+                                               blockedUntil: limitedUntil[previous])
+        }
         let route = model.map { (model: $0, effort: effort) } ?? equivalentRoute(from: previous, model: self.model, to: alternative)
         // What was already written stays on screen: the next agent continues it.
         flush?.cancel()
@@ -1721,6 +1734,8 @@ final class ChatSession: ObservableObject {
         c.projectManual = previous?.projectManual
         c.handoff = handoffNote
         c.handoffMessageCount = handoffNote == nil ? nil : handoffCovers
+        c.preferredRoute = preferredRoute
+        if let route = preferredRoute { c.preferredRoute?.blockedUntil = limitedUntil[route.agent] }
         saved.removeAll { $0.id == conversationID }
         saved.insert(c, at: 0)
         writeSaved()

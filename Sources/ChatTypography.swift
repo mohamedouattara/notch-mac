@@ -14,8 +14,43 @@ enum ChatTypography {
 
     /// Space between lines of a paragraph.
     static func lineSpacing(_ size: CGFloat) -> CGFloat { (size * 0.38).rounded() }
-    /// Width of the reading column (720 pt at 15 pt): longer lines tire the eye.
-    static func columnWidth(_ size: CGFloat) -> CGFloat { size * 48 }
+    /// Width of the reading column (720 pt at 15 pt in Standard): longer lines tire the eye.
+    static func columnWidth(_ size: CGFloat, _ width: ChatWidth = .standard) -> CGFloat { size * width.factor }
+
+    static let fontKey = "chatFont"
+    static let widthKey = "chatColumnWidth"
+    static let bubbleKey = "chatBubbleStyle"
+}
+
+/// Typeface of the chat text (code stays monospaced).
+enum ChatFont: String, CaseIterable, Identifiable {
+    case system, rounded, serif
+    var id: String { rawValue }
+    var design: Font.Design { self == .rounded ? .rounded : self == .serif ? .serif : .default }
+    var title: String { self == .system ? L("System font") : self == .rounded ? L("Rounded font") : L("Serif font") }
+}
+
+/// Width of the reading column; Full uses the whole chat.
+enum ChatWidth: String, CaseIterable, Identifiable {
+    case narrow, standard, wide, full
+    var id: String { rawValue }
+    var factor: CGFloat { switch self { case .narrow: 40; case .standard: 48; case .wide: 60; case .full: 10_000 } }
+    var title: String {
+        switch self {
+        case .narrow: L("Narrow column")
+        case .standard: L("Standard column")
+        case .wide: L("Wide column")
+        case .full: L("Full width")
+        }
+    }
+}
+
+/// Color of your messages: neutral gray as in Claude and ChatGPT, or the macOS accent color.
+enum ChatBubbleStyle: String, CaseIterable, Identifiable {
+    case neutral, accent
+    var id: String { rawValue }
+    var fill: Color { self == .accent ? Color(nsColor: .controlAccentColor) : .white.opacity(0.13) }
+    var title: String { self == .accent ? L("Accent-colored messages") : L("Gray messages") }
 }
 
 private struct ChatTextSizeKey: EnvironmentKey { static let defaultValue = CGFloat(ChatTypography.standard) }

@@ -23,6 +23,9 @@ struct ChatView: View {
     /// Body size of the chat (⌘+ ⌘− ⌘0), 15 pt as in the Claude and ChatGPT apps.
     @AppStorage(ChatTypography.key) private var textSizeSetting = ChatTypography.standard
     private var textSize: CGFloat { CGFloat(ChatTypography.clamp(textSizeSetting)) }
+    @AppStorage(ChatTypography.fontKey) private var font = ChatFont.system
+    @AppStorage(ChatTypography.widthKey) private var columnWidth = ChatWidth.standard
+    @AppStorage(ChatTypography.bubbleKey) private var bubbleStyle = ChatBubbleStyle.neutral
 
     /// No message yet: the chat shows its home (search, history, commands) under the field.
     private var isHome: Bool { chat.messages.isEmpty }
@@ -63,6 +66,7 @@ struct ChatView: View {
             }
         }
         .environment(\.chatTextSize, textSize)
+        .fontDesign(font.design)
         .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted, perform: drop)
         .overlay {
             if dropTargeted {
@@ -121,7 +125,7 @@ struct ChatView: View {
                         }
                     }
                     // Centered reading column, as in the Claude and ChatGPT apps.
-                    .frame(maxWidth: ChatTypography.columnWidth(textSize))
+                    .frame(maxWidth: ChatTypography.columnWidth(textSize, columnWidth))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)
                     .frame(maxWidth: .infinity)
@@ -201,14 +205,18 @@ struct ChatView: View {
             Button(L("Larger text (⌘+)")) { ChatTypography.step(1) }
             Button(L("Smaller text (⌘−)")) { ChatTypography.step(-1) }
             Button(L("Default text size (⌘0)")) { ChatTypography.reset() }
+            Divider()
+            Picker(L("Font"), selection: $font) { ForEach(ChatFont.allCases) { Text($0.title).tag($0) } }
+            Picker(L("Reading width"), selection: $columnWidth) { ForEach(ChatWidth.allCases) { Text($0.title).tag($0) } }
+            Picker(L("Your messages"), selection: $bubbleStyle) { ForEach(ChatBubbleStyle.allCases) { Text($0.title).tag($0) } }
         } label: {
-            Image(systemName: "rectangle.expand.vertical")
+            Image(systemName: "textformat.size")
                 .font(.system(size: 12, weight: .semibold))
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help(L("Resize chat"))
-        .accessibilityLabel(L("Resize chat"))
+        .help(L("Chat display: size, text and appearance"))
+        .accessibilityLabel(L("Chat display"))
     }
 
     private var routeMenu: some View {
@@ -668,6 +676,7 @@ struct Bubble: View {
     let message: ChatMessage
     let typing: Bool
     @Environment(\.chatTextSize) private var size
+    @AppStorage(ChatTypography.bubbleKey) private var bubbleStyle = ChatBubbleStyle.neutral
 
     var body: some View {
         if message.role == .user {
@@ -693,7 +702,7 @@ struct Bubble: View {
                 }
                     .foregroundStyle(.white)
                     .padding(.horizontal, (size * 0.95).rounded()).padding(.vertical, (size * 0.6).rounded())
-                    .background(RoundedRectangle(cornerRadius: size * 1.25, style: .continuous).fill(.white.opacity(0.13)))
+                    .background(RoundedRectangle(cornerRadius: size * 1.25, style: .continuous).fill(bubbleStyle.fill))
             }
         } else if message.text.isEmpty && typing {
             Image(systemName: "ellipsis").symbolEffect(.variableColor.iterative, options: .repeating, isActive: !Motion.reduced)

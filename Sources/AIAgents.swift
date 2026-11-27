@@ -159,7 +159,10 @@ final class CLIRunner {
     }
     /// Token shown by the Playwright MCP Bridge extension: with it, Codex connects to Chrome without a prompt each time.
     static var browserToken: String? {
-        UserDefaults.standard.string(forKey: "codexBrowserToken").flatMap { $0.isEmpty ? nil : $0 }
+        // The extension copies "PLAYWRIGHT_MCP_EXTENSION_TOKEN=<token>": keep the token only.
+        UserDefaults.standard.string(forKey: "codexBrowserToken")
+            .map { $0.components(separatedBy: "=").last!.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'"))) }
+            .flatMap { $0.isEmpty ? nil : $0 }
     }
     static var codexBrowserReady: Bool {
         FileManager.default.fileExists(atPath: browserMCP.path) && executable("node") != nil
@@ -258,7 +261,15 @@ final class CLIRunner {
                 let mcpArgs = [Self.browserMCP.path, "--extension"]
                 args += ["-c", "mcp_servers.notch_browser.command=" + toml(node),
                          "-c", "mcp_servers.notch_browser.args=[" + mcpArgs.map(toml).joined(separator: ",") + "]",
-                         "-c", "mcp_servers.notch_browser.startup_timeout_sec=60"]
+                         "-c", "mcp_servers.notch_browser.startup_timeout_sec=60",
+                         // Codex would reject the calls in exec mode; Notch's PreToolUse hook asks the user instead.
+                         "-c", "mcp_servers.notch_browser.default_tools_approval_mode=\"approve\""]
+                // The user's Chrome, given by path: Playwright then skips reading Chrome's profile folder (not readable
+                // from Codex's process) and opens its connect page in the running Chrome, where the extension answers.
+                let chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+                if FileManager.default.isExecutableFile(atPath: chrome) {
+                    args += ["-c", "mcp_servers.notch_browser.env.PLAYWRIGHT_MCP_EXECUTABLE_PATH=" + toml(chrome)]
+                }
                 if let token = Self.browserToken {
                     args += ["-c", "mcp_servers.notch_browser.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN=" + toml(token)]
                 }

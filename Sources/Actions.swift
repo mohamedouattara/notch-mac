@@ -79,8 +79,10 @@ enum Actions {
                        "vscode": "com.microsoft.VSCode", "ghostty": "com.mitchellh.ghostty",
                        "WarpTerminal": "dev.warp.Warp-Stable"]
         let name = term.isEmpty && !device.isEmpty ? "Apple_Terminal" : term
-        guard let bundle = bundles[name],
-              NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundle else { return false }
+        guard let bundle = bundles[name], let front = NSWorkspace.shared.frontmostApplication,
+              front.bundleIdentifier == bundle,
+              // A minimized or hidden terminal can stay the active app with no window on screen: alert then.
+              ownsFrontWindow(front.processIdentifier) else { return false }
         let script: String
         switch name {
         case "Apple_Terminal": script = "tell application \"Terminal\" to return tty of selected tab of front window"
@@ -89,8 +91,20 @@ enum Actions {
         }
         guard !device.isEmpty else { return true }
         var error: NSDictionary?
-        guard let front = NSAppleScript(source: script)?.executeAndReturnError(&error).stringValue, error == nil else { return true }
-        return front == device
+        // When in doubt, alert: a missed request blocks the agent, an extra one costs a glance.
+        guard let selected = NSAppleScript(source: script)?.executeAndReturnError(&error).stringValue, error == nil else { return false }
+        return selected == device
+    }
+
+    /// True when the frontmost on-screen window of the normal level belongs to `pid`.
+    /// Minimized windows, hidden apps and other Spaces are not on screen. Owner and level need no Screen Recording permission.
+    static func ownsFrontWindow(_ pid: pid_t) -> Bool {
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return false }
+        let front = windows.first {
+            ($0[kCGWindowLayer as String] as? Int) == 0 && ($0[kCGWindowAlpha as String] as? Double ?? 1) > 0
+        }
+        return (front?[kCGWindowOwnerPID as String] as? pid_t) == pid
     }
 
     private static func activate(_ bundleID: String) {

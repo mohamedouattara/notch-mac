@@ -151,6 +151,7 @@ final class IslandController {
     private var pending: DispatchWorkItem?
     private var peekEnd: DispatchWorkItem?
     private var pendingClose: DispatchWorkItem?
+    private var activityRefreshPending = false
     private var keyboardOpen = false
     private static let chatSizeKey = "chatWindowSize"
     private static let legacyChatWidth: CGFloat = 470
@@ -243,7 +244,7 @@ final class IslandController {
         sensor.contentView = sensorView
 
         store.onPeek = { [weak self] activity in self?.peek(activity) }
-        store.$activities.sink { [weak self] _ in DispatchQueue.main.async { self?.refresh() } }.store(in: &cancellables)
+        store.objectWillChange.sink { [weak self] _ in self?.scheduleActivityRefresh() }.store(in: &cancellables)
         ai.$state.sink { [weak self] state in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -265,7 +266,6 @@ final class IslandController {
                 if open && !detached && !self.model.expanded { self.openChat() }
             }
         }.store(in: &cancellables)
-        store.$visible.sink { [weak self] _ in DispatchQueue.main.async { self?.refresh() } }.store(in: &cancellables)
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.place() }
         }
@@ -598,6 +598,16 @@ final class IslandController {
 
     /// Capteur ajusté à l'île visible ; fenêtres masquées sur un écran sans encoche quand il n'y a rien à dire.
     private var trackIsland: ((CGRect) -> Void)?
+
+    private func scheduleActivityRefresh() {
+        guard !activityRefreshPending else { return }
+        activityRefreshPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.activityRefreshPending = false
+            self.refresh()
+        }
+    }
 
     func refresh() {
         fitPanel()

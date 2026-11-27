@@ -107,10 +107,16 @@ struct ActivityInput: Decodable {
 /// Liste des activités, triée par importance. Aucune scrutation : une seule minuterie, armée pour la prochaine expiration.
 @MainActor
 final class ActivityStore: ObservableObject {
+    private struct Snapshot: Equatable {
+        var activities: [Activity] = []
+        var visible: [Activity] = []
+    }
+
+    @Published private var snapshot = Snapshot()
     /// Toutes les activités récentes (consultables au survol de l'encoche).
-    @Published private(set) var activities: [Activity] = []
+    var activities: [Activity] { snapshot.activities }
     /// Activités encore affichées autour de l'encoche : les autres se sont « effacées » après la durée choisie.
-    @Published private(set) var visible: [Activity] = []
+    var visible: [Activity] { snapshot.visible }
     /// Appelé quand une activité demande à être montrée (nouvelle, ou changement d'état avec `peek`).
     var onPeek: ((Activity) -> Void)?
     private var expiryTimer: Timer?
@@ -130,12 +136,6 @@ final class ActivityStore: ObservableObject {
     var keepActionRequests: Bool {
         get { UserDefaults.standard.object(forKey: Self.keepActionsKey) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: Self.keepActionsKey); refreshVisibility() }
-    }
-
-    func isQuiet(_ a: Activity, now: Date = Date()) -> Bool {
-        if keepActionRequests && a.status == .waiting { return false }
-        guard duration > 0 else { return false }
-        return now.timeIntervalSince(a.updated) >= duration
     }
 
     func upsert(id: String, _ input: ActivityInput, newNotification: Bool = false) {
@@ -160,10 +160,10 @@ final class ActivityStore: ObservableObject {
             expires: input.ttl.map { now.addingTimeInterval($0) },
             detail: input.detail)
         if ["claude-code", "codex", "sysmon"].contains(activity.source) { latestIntegrationEvent[activity.source] = now }
-        activities.removeAll { $0.id == id }
-        activities.append(activity)
-        sort()
-        refreshVisibility()
+        var updated = activities.filter { $0.id != id }
+        updated.append(activity)
+        updated.sort(by: Self.precedes)
+        updateActivities(updated, now: now)
         let changed = previous == nil || previous?.status != status
         let attention = activity.isAgentRequest && activity.source != "demo"
         let newRequest = attention && (previous?.isAgentRequest != true || previous?.kind != activity.kind
@@ -179,44 +179,51 @@ final class ActivityStore: ObservableObject {
 
     func remove(_ id: String) {
         if activity(id)?.isAgentRequest == true { LockScreen.shared.dismissAgentRequest(id) }
-        activities.removeAll { $0.id == id }
-        refreshVisibility()
+        updateActivities(activities.filter { $0.id != id }, now: Date())
     }
 
     func removeNotifications() {
-        activities.removeAll { $0.source == "notification" }
-        refreshVisibility()
+        updateActivities(activities.filter { $0.source != "notification" }, now: Date())
     }
 
     /// Recalcule les activités visibles et arme une seule minuterie pour le prochain changement
     /// (une activité qui s'efface ou qui expire). Aucune scrutation.
     func refreshVisibility() {
-        let now = Date()
-        activities.removeAll { ($0.expires ?? .distantFuture) <= now }
-        let fresh = activities.filter { !isQuiet($0, now: now) }
-        if fresh.map(\.id) != visible.map(\.id) || fresh != visible { visible = fresh }
-        scheduleNext(now: now)
+        updateActivities(activities, now: Date())
+    }
+
+    private func updateActivities(_ updated: [Activity], now: Date) {
+        let duration = duration
+        let keepActionRequests = keepActionRequests
+        let active = updated.filter { ($0.expires ?? .distantFuture) > now }
+        var next = active.lazy.compactMap(\.expires).min()
+        let visible = active.filter { activity in
+            guard duration > 0, !(keepActionRequests && activity.status == .waiting) else { return true }
+            let quietAt = activity.updated.addingTimeInterval(duration)
+            guard quietAt > now else { return false }
+            next = min(next ?? quietAt, quietAt)
+            return true
+        }
+        let updatedSnapshot = Snapshot(activities: active, visible: visible)
+        if updatedSnapshot != snapshot { snapshot = updatedSnapshot }
+        scheduleNext(at: next?.addingTimeInterval(0.1))
     }
 
     /// Attend votre action d'abord, puis par priorité, puis la plus récente.
-    private func sort() {
-        activities.sort { a, b in
-            if a.isAgentRequest != b.isAgentRequest { return a.isAgentRequest }
-            let wa = a.status == .waiting, wb = b.status == .waiting
-            if wa != wb { return wa }
-            if a.priority != b.priority { return a.priority > b.priority }
-            return a.updated > b.updated
-        }
+    private static func precedes(_ a: Activity, _ b: Activity) -> Bool {
+        if a.isAgentRequest != b.isAgentRequest { return a.isAgentRequest }
+        let wa = a.status == .waiting, wb = b.status == .waiting
+        if wa != wb { return wa }
+        if a.priority != b.priority { return a.priority > b.priority }
+        return a.updated > b.updated
     }
 
-    private func scheduleNext(now: Date) {
+    private func scheduleNext(at date: Date?) {
+        if let expiryTimer, expiryTimer.isValid, expiryTimer.fireDate == date { return }
         expiryTimer?.invalidate()
-        var dates = activities.compactMap(\.expires)
-        if duration > 0 {
-            dates += visible.filter { !(keepActionRequests && $0.status == .waiting) }.map { $0.updated.addingTimeInterval(duration) }
-        }
-        guard let next = dates.min() else { return }
-        let t = Timer(fire: max(next, now).addingTimeInterval(0.1), interval: 0, repeats: false) { [weak self] _ in
+        expiryTimer = nil
+        guard let date else { return }
+        let t = Timer(fire: date, interval: 0, repeats: false) { [weak self] _ in
             Task { @MainActor in self?.refreshVisibility() }
         }
         t.tolerance = 0.5

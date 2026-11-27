@@ -84,12 +84,12 @@ final class ModelUsage: ObservableObject {
     }
 
     /// "Refresh": Codex is read again from its logs; Claude answers one tiny Haiku request, whose reply carries the
-    /// current windows (a negligible share of the 5-hour window). At most once a minute.
+    /// current windows (a negligible share of the 5-hour window). At most once every 15 s.
     private var lastProbe: Date?
     private var probe: CLIRunner?
     func refreshNow() {
         refreshFromDisk()
-        guard probe == nil, lastProbe.map({ Date().timeIntervalSince($0) > 60 }) ?? true,
+        guard probe == nil, lastProbe.map({ Date().timeIntervalSince($0) > 15 }) ?? true,
               CLIRunner.executable("claude") != nil else { return }
         lastProbe = Date()
         refreshing = true

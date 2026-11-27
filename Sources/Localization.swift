@@ -76,6 +76,7 @@ private let frenchStrings: [String: String] = [
         "Maximize chat": "Maximiser le chat",
         "Quick actions": "Actions rapides",
         "Reset chat size": "Rétablir la taille du chat",
+        "Refresh usage": "Actualiser l’usage",
         "Back to chats (⌘N)": "Retour aux conversations (⌘N)",
         "Manage usage and resets": "Gérer l’usage et les resets",
         "Credits: %@": "Crédits : %@",

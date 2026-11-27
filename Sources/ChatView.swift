@@ -196,9 +196,12 @@ struct ChatView: View {
                     .fixedSize()
             }
             Spacer(minLength: 4)
-            Button { showUsage.toggle() } label: { UsageGauge(agent: chat.agent) }
-                .buttonStyle(.plain)
-                .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView(selected: chat.agent) }
+            HStack(spacing: 2) {
+                Button { showUsage.toggle() } label: { UsageGauge(agent: chat.agent) }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView(selected: chat.agent) }
+                UsageRefreshButton()
+            }
             resizeMenu
             iconButton(detached ? "pip.enter" : "pip.exit",
                        detached ? L("Attach to the notch") : L("Detach into a window")) { chat.detached.toggle() }

@@ -55,3 +55,25 @@ struct UsageGauge: View {
         return lines.isEmpty ? L("Model usage") : agent.title + "\n" + lines.joined(separator: "\n") + "\n" + L("Click for details")
     }
 }
+
+/// Refresh beside the gauges: Codex is read again from its logs, Claude answers one tiny Haiku request.
+struct UsageRefreshButton: View {
+    @ObservedObject private var usage = ModelUsage.shared
+
+    var body: some View {
+        Button { usage.refreshNow() } label: {
+            Image(systemName: "arrow.clockwise")
+                .font(.system(size: 11, weight: .semibold))
+                .rotationEffect(.degrees(usage.refreshing ? 360 : 0))
+                .animation(usage.refreshing && !Motion.reduced
+                           ? .linear(duration: 0.9).repeatForever(autoreverses: false) : .default, value: usage.refreshing)
+                .foregroundStyle(.ink.opacity(usage.refreshing ? 0.4 : 0.65))
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(usage.refreshing)
+        .help(L("Refresh usage"))
+        .accessibilityLabel(L("Refresh usage"))
+    }
+}

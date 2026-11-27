@@ -41,6 +41,8 @@ The host name (`notch`) is ignored.
 | `GET` | `/chat` | — | Chat state, model, effort, messages and any availability reason |
 | `DELETE` | `/chat` | — | Closes the chat |
 | `GET` | `/chat/saved` | — | Saved chats: id, title, project, handoff brief |
+| `POST` | `/chat/saved/<id>/project` | Project name | Moves a saved chat into a project (empty body: out of it) |
+| `DELETE` | `/chat/project/<name>` | — | Deletes a project and its chats, with the copies and traces they left in Notch |
 | `DELETE` | `/chat/saved/<id>` | — | Deletes a saved chat and the copies and traces it left in Notch |
 | `GET` | `/usage` | — | 5-hour and weekly usage windows of each agent |
 | `POST` | `/usage/refresh` | — | Reads Codex's logs again and asks Claude for its current windows |

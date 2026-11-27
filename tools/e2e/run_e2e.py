@@ -278,6 +278,26 @@ def test_codex_browser_read():
     return f"Codex in the user's Chrome · tools: {[t[:40] for t in m['tools']][:2]}"
 
 
+def test_delete_project_with_chats():
+    ids = []
+    for question in ("Réponds seulement : un.", "Réponds seulement : deux."):
+        new_chat()
+        ask(question, **HAIKU, **PLAIN)
+        ids.append(answered()["conversation"])
+    for conv in ids:
+        status, _ = bus("POST", f"/chat/saved/{conv}/project", "Projet E2E")
+        assert status == 200, status
+    new_chat()
+    listed = [c for c in bus("GET", "/chat/saved")[1]["conversations"] if c["project"] == "Projet E2E"]
+    assert len(listed) == 2, listed
+    status, data = bus("DELETE", "/chat/project/Projet%20E2E")
+    assert status == 200 and data.get("deleted") == 2, (status, data)
+    remaining = [c for c in bus("GET", "/chat/saved")[1]["conversations"] if c["id"] in ids or c["project"] == "Projet E2E"]
+    assert not remaining, remaining
+    created.difference_update(ids)
+    return "2 chats grouped, project deleted with both, nothing left in the history"
+
+
 def test_delete_cleans_up():
     # Runs last: deletes one test conversation and checks that its traces are gone.
     new_chat()
@@ -296,7 +316,7 @@ def test_delete_cleans_up():
 TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mid_conversation, test_web_search_trace, test_browser_read_claude,
          test_browser_click_needs_approval, test_terminal_needs_approval, test_agent_switch_keeps_context,
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
-         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_delete_cleans_up]
+         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_delete_project_with_chats, test_delete_cleans_up]
 
 
 def main():

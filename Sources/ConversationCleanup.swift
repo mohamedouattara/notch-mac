@@ -238,3 +238,129 @@ struct DeleteConversationSheet: View {
         .onTapGesture { toggle?() }
     }
 }
+
+/// Confirmation before deleting a project: every conversation it groups and what they left on this Mac.
+/// "Ungroup only" keeps the conversations and removes the group.
+struct DeleteProjectSheet: View {
+    let project: String
+    @ObservedObject var chat: ChatSession
+    let onClose: () -> Void
+    @State private var scans: [(SavedConversation, ConversationFootprint)]?
+    @State private var trashOutside: Set<URL> = []
+    @Environment(\.chatTextSize) private var size
+
+    private var conversations: [SavedConversation] { chat.saved.filter { $0.project == project } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "folder.fill.badge.minus")
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(nsColor: .systemRed))
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(Color(nsColor: .systemRed).opacity(0.15)))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(String(format: L("Delete the project “%@”?"), project))
+                        .font(.system(size: size, weight: .semibold)).foregroundStyle(.ink).lineLimit(2)
+                    Text(String(format: L("Its %d conversations and everything they left on this Mac are removed. This cannot be undone."),
+                                conversations.count))
+                        .font(.system(size: max(11, size - 3))).foregroundStyle(.ink.opacity(0.6))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let scans {
+                let all = scans.flatMap { $0.1.items }
+                let mine = all.filter { !$0.outside }
+                let outside = all.filter(\.outside)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(scans.prefix(6).enumerated()), id: \.offset) { i, pair in
+                        if i > 0 { Divider().overlay(.ink.opacity(0.08)) }
+                        HStack(spacing: 10) {
+                            Image(systemName: "bubble.left").frame(width: 18).foregroundStyle(.ink.opacity(0.6))
+                            Text(pair.0.title).font(.system(size: max(12, size - 2), weight: .medium)).foregroundStyle(.ink).lineLimit(1)
+                            Spacer(minLength: 6)
+                            Text(String(format: L("%d messages"), pair.0.messages.count))
+                                .font(.system(size: max(10, size - 4))).foregroundStyle(.ink.opacity(0.5))
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                    }
+                    if scans.count > 6 {
+                        Divider().overlay(.ink.opacity(0.08))
+                        Text(String(format: L("and %d more"), scans.count - 6))
+                            .font(.system(size: max(10, size - 4))).foregroundStyle(.ink.opacity(0.5))
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                    }
+                }
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.inset))
+                let files = mine.flatMap(\.urls)
+                if !files.isEmpty {
+                    Label(String(format: L("%d files in Notch (images, agent traces, workspace) · %@"), files.count,
+                                 ByteCountFormatter.string(fromByteCount: mine.reduce(0) { $0 + $1.bytes }, countStyle: .file)),
+                          systemImage: "doc.on.doc")
+                        .font(.system(size: max(11, size - 3))).foregroundStyle(.ink.opacity(0.6))
+                }
+                if !outside.isEmpty {
+                    Text(L("Files changed by the agent outside Notch · tick those to move to the Trash"))
+                        .font(.system(size: max(10, size - 4), weight: .semibold)).foregroundStyle(.ink.opacity(0.5))
+                        .textCase(.uppercase)
+                    VStack(spacing: 0) {
+                        ForEach(Array(outside.enumerated()), id: \.element.id) { i, item in
+                            if i > 0 { Divider().overlay(.ink.opacity(0.08)) }
+                            let url = item.urls[0]
+                            Button {
+                                if trashOutside.contains(url) { trashOutside.remove(url) } else { trashOutside.insert(url) }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: trashOutside.contains(url) ? "checkmark.square.fill" : "square")
+                                        .foregroundStyle(trashOutside.contains(url) ? Color(nsColor: .systemRed) : .ink.opacity(0.5))
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(item.title).font(.system(size: max(12, size - 2), weight: .medium)).foregroundStyle(.ink)
+                                        Text(item.detail).font(.system(size: max(10, size - 4))).foregroundStyle(.ink.opacity(0.55))
+                                            .lineLimit(1).truncationMode(.middle)
+                                    }
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 12).padding(.vertical, 7).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.inset))
+                }
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(L("Looking for everything these conversations left…")).font(.system(size: max(11, size - 3)))
+                        .foregroundStyle(.ink.opacity(0.6))
+                }
+                .frame(maxWidth: .infinity, minHeight: 60)
+            }
+            HStack(spacing: 8) {
+                Button(L("Ungroup only")) {
+                    chat.ungroupProject(project)
+                    onClose()
+                }
+                .help(L("Keep the conversations, remove the project"))
+                Spacer()
+                Button(L("Cancel"), action: onClose).keyboardShortcut(.cancelAction)
+                Button(L("Delete project and chats"), role: .destructive) {
+                    chat.deleteProject(project, footprints: Dictionary(uniqueKeysWithValues: (scans ?? []).map { ($0.0.id, $0.1) }),
+                                       trash: Array(trashOutside))
+                    onClose()
+                }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+                .tint(Color(nsColor: .systemRed))
+                .disabled(scans == nil)
+            }
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.islandBackground))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.ink.opacity(0.12), lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 24, y: 10)
+        .frame(maxWidth: 500)
+        .task {
+            let list = conversations
+            scans = await Task.detached(priority: .userInitiated) { list.map { ($0, ConversationFootprint.scan($0)) } }.value
+        }
+    }
+}

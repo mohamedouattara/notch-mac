@@ -183,6 +183,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 ["id": c.id.uuidString, "title": c.title, "titled": c.titled == true, "project": c.project ?? "",
                  "handoff": c.handoff ?? "", "messages": c.messages.count]
             }])
+        case ("DELETE", "chat", 3) where parts[1] == "project":
+            // Deletes a project and its conversations (files outside Notch are kept).
+            guard let chat = island?.chat, let name = parts[2].removingPercentEncoding,
+                  chat.saved.contains(where: { $0.project == name }) else { return .init(status: 404, json: [:]) }
+            let count = chat.saved.filter { $0.project == name }.count
+            chat.deleteProject(name, footprints: [:], trash: [])
+            return .init(status: 200, json: ["ok": true, "deleted": count])
+        case ("POST", "chat", 4) where parts[1] == "saved" && parts[3] == "project":
+            // Moves a saved chat into a project (body: the name; empty: out of any project).
+            guard let chat = island?.chat, let id = UUID(uuidString: parts[2]) else { return .init(status: 404, json: [:]) }
+            chat.setProject(id, to: String(data: r.body, encoding: .utf8))
+            return .init(status: 200, json: ["ok": true])
         case ("DELETE", "chat", 3) where parts[1] == "saved":
             // Deletes a saved chat and what it left in Notch (images, agent trace); files outside Notch are kept.
             guard let chat = island?.chat, let id = UUID(uuidString: parts[2]), let c = chat.saved.first(where: { $0.id == id }) else {

@@ -167,6 +167,8 @@ struct HomePalette: View {
     @FocusState private var renameFocused: Bool
     /// Conversation whose deletion waits for confirmation (list of what it left on the Mac).
     @State private var deleting: SavedConversation?
+    /// Project whose deletion waits for confirmation.
+    @State private var deletingProject: String?
     /// Conversation getting a new project name (inline field).
     @State private var projectFor: UUID?
     @State private var projectText = ""
@@ -204,7 +206,16 @@ struct HomePalette: View {
             }
         }
         .overlay {
-            if let deleting {
+            if let project = deletingProject {
+                ZStack {
+                    Rectangle().fill(.islandBackground.opacity(0.7)).onTapGesture { deletingProject = nil }
+                    DeleteProjectSheet(project: project, chat: chat) {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { deletingProject = nil }
+                    }
+                    .padding(16)
+                    .transition(.scale(scale: 0.96).combined(with: .opacity))
+                }
+            } else if let deleting {
                 ZStack {
                     Rectangle().fill(.islandBackground.opacity(0.7)).onTapGesture { self.deleting = nil }
                     DeleteConversationSheet(conversation: deleting, chat: chat) {
@@ -216,6 +227,7 @@ struct HomePalette: View {
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.9), value: deleting?.id)
+        .animation(.spring(response: 0.3, dampingFraction: 0.9), value: deletingProject)
         .onAppear { chat.retitleOlderConversations() }
     }
 
@@ -263,12 +275,30 @@ struct HomePalette: View {
                 Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.ink.opacity(0.85)).lineLimit(1)
                 Text("\(count)").font(.system(size: 10, weight: .medium)).foregroundStyle(.ink.opacity(0.45))
                 Spacer()
+                if hovered == "project:" + name {
+                    Button { deletingProject = name } label: { Image(systemName: "trash").font(.system(size: 12)) }
+                        .buttonStyle(.plain).foregroundStyle(.ink.opacity(0.6))
+                        .help(L("Delete the project…")).accessibilityLabel(L("Delete the project…"))
+                        .transition(.opacity)
+                }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(.ink.opacity(0.6))
-        .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 2)
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.ink.opacity(hovered == "project:" + name ? 0.06 : 0.0001)))
+        .padding(.horizontal, 6).padding(.top, 6)
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.15)) {
+                if inside { hovered = "project:" + name } else if hovered == "project:" + name { hovered = nil }
+            }
+        }
+        .contextMenu {
+            Button(L("Ungroup only")) { chat.ungroupProject(name) }
+            Divider()
+            Button(L("Delete the project…"), role: .destructive) { deletingProject = name }
+        }
         .accessibilityLabel(name)
         .accessibilityValue(folded ? L("Folded") : L("Open"))
     }

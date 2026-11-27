@@ -423,6 +423,28 @@ final class ChatSession: ObservableObject {
         Array(Set(saved.compactMap(\.project))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
+    /// Deletes a project and all its conversations, each with what it left in Notch (`footprints`, from the
+    /// confirmation); `trash`: files outside Notch ticked by the user.
+    func deleteProject(_ name: String, footprints: [UUID: ConversationFootprint], trash: [URL]) {
+        for c in saved.filter({ $0.project == name }) {
+            deleteSaved(c.id, footprint: footprints[c.id] ?? ConversationFootprint.scan(c))
+        }
+        for url in trash { try? FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+        collapsedProjects.remove(name)
+        if organizeUndo != nil { organizeUndo = nil }
+        show(String(format: L("Project “%@” deleted with its conversations."), name))
+    }
+
+    /// Removes the project only: its conversations go back to the history by date.
+    func ungroupProject(_ name: String) {
+        for i in saved.indices where saved[i].project == name {
+            saved[i].project = nil
+            saved[i].projectManual = true   // automatic organization leaves them alone
+        }
+        collapsedProjects.remove(name)
+        writeSaved()
+    }
+
     func setProject(_ id: UUID, to name: String?) {
         guard let i = saved.firstIndex(where: { $0.id == id }) else { return }
         let name = name?.trimmingCharacters(in: .whitespacesAndNewlines)

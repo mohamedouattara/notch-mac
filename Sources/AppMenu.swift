@@ -189,6 +189,14 @@ final class AppMenu: NSObject, NSMenuDelegate {
         spectrum.state = AudioSpectrum.shared.enabled ? .on : .off
         spectrum.toolTip = L("Reads audio for the waveform only while the open player is playing. Nothing is recorded.")
         mediaMenu.addItem(spectrum)
+        mediaMenu.addItem(.separator())
+        let brightness = item(L("Brightness indicator"), #selector(toggleBrightnessHUD), symbol: "sun.max")
+        brightness.state = BrightnessHUD.shared.enabled ? .on : .off
+        brightness.toolTip = L("Show the built-in display brightness after a brightness key is pressed.")
+        mediaMenu.addItem(brightness)
+        if BrightnessHUD.shared.enabled && !BrightnessHUD.shared.running {
+            mediaMenu.addItem(item(L("Connect brightness keys…"), #selector(connectBrightnessHUD), symbol: "lock.open"))
+        }
         mediaItem.submenu = mediaMenu
         menu.addItem(mediaItem)
         let langItem = NSMenuItem(title: L("Language"), action: nil, keyEquivalent: "")
@@ -367,6 +375,10 @@ final class AppMenu: NSObject, NSMenuDelegate {
     @objc private func toggleMedia() { NowPlayingService.shared.enabled.toggle() }
 
     @objc private func toggleSpectrum() { AudioSpectrum.shared.enabled.toggle() }
+
+    @objc private func toggleBrightnessHUD() { BrightnessHUD.shared.toggle() }
+
+    @objc private func connectBrightnessHUD() { BrightnessHUD.shared.connect() }
 
     @objc func quit() { NSApp.terminate(nil) }
 }

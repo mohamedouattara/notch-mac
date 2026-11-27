@@ -12,6 +12,10 @@ enum CodexAdapter {
         guard (payload["type"] as? String) == "agent-turn-complete" else { return }
         let cwd = payload["cwd"] as? String ?? ""
         let thread = (payload["thread-id"] ?? payload["turn-id"]) as? String ?? cwd
+        // The Codex terminal in front of the user already shows the end of the turn: stay silent.
+        let term = headers["x-term"]?.trimmingCharacters(in: .whitespaces) ?? ""
+        let tty = headers["x-tty"]?.trimmingCharacters(in: .whitespaces) ?? ""
+        if Actions.terminalIsFocused(term: term, tty: tty) { store.remove("codex-" + thread); return }
         let project = cwd.isEmpty ? "Codex" : URL(fileURLWithPath: cwd).lastPathComponent
         let message = (payload["last-assistant-message"] as? String ?? "")
             .replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)

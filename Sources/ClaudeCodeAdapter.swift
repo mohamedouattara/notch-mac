@@ -18,11 +18,17 @@ enum ClaudeCodeAdapter {
         let tty = headers["x-tty"]?.trimmingCharacters(in: .whitespaces) ?? ""
         if !term.isEmpty || (!tty.isEmpty && tty != "??") { terminals[session] = (term, tty) }
         let current = store.activity(id)
-        // Evaluated lazily: only the events that would alert the user ask whether the terminal is already in front.
-        var focused: Bool { Actions.terminalIsFocused(term: term, tty: tty) }
+        // Evaluated lazily, once per event. Some hooks (PostToolUse…) send no terminal headers: use the one remembered
+        // for the session. In front of the user, Notch shows nothing for this session: it only speaks when you are elsewhere.
+        var focused: Bool {
+            let known = terminals[session]
+            return Actions.terminalIsFocused(term: term.isEmpty ? known?.term ?? "" : term,
+                                             tty: tty.isEmpty ? known?.tty ?? "" : tty)
+        }
 
         func publish(_ status: ActivityStatus, _ kind: String, _ subtitle: String, priority: ActivityPriority = .normal,
                      peek: Bool = false, ttl: Double? = nil) {
+            if focused { store.remove(id); return }
             var input = ActivityInput(title: project)
             input.source = "claude-code"
             input.kind = kind
@@ -44,7 +50,6 @@ enum ClaudeCodeAdapter {
         case "Notification":
             let message = payload["message"] as? String ?? ""
             let kind = message.lowercased().contains("permission") ? "agent.permission" : "agent.question"
-            if focused { break }    // the question is already on screen in the terminal in front
             publish(.waiting, kind, translate(message), priority: .high, peek: true)
         case "PostToolUse" where pending[session] != nil, "PostToolUseFailure" where pending[session] != nil:
             // L'outil a tourné : l'autorisation a été accordée dans le terminal.
@@ -56,7 +61,7 @@ enum ClaudeCodeAdapter {
         case "Stop":
             release(session, decision: nil)
             let elapsed = current.map { Date().timeIntervalSince($0.since) } ?? 0
-            publish(.done, "agent.done", L("Answer ready") + (elapsed >= 60 ? " · " + duration(elapsed) : ""), peek: !focused, ttl: 1800)
+            publish(.done, "agent.done", L("Answer ready") + (elapsed >= 60 ? " · " + duration(elapsed) : ""), peek: true, ttl: 1800)
         case "SessionEnd":
             release(session, decision: nil)
             store.remove(id)

@@ -177,9 +177,11 @@ final class CLIRunner {
     func runCodexChat(text: String, model: String, resume: String?, web: Bool = false, terminal: Bool = false,
                       effort: String? = nil, imageFolder: URL? = nil, images: [URL] = [],
                       onThread: @escaping (String) -> Void,
-                      onText: @escaping (String) -> Void, onFinish: @escaping (String?) -> Void) {
+                      onText: @escaping (String) -> Void, onTool: ((ToolTrace) -> Void)? = nil,
+                      onFinish: @escaping (String?) -> Void) {
         run(agent: .codex, model: model, instructions: "", input: text, web: web, terminal: terminal, effort: effort,
-            codexResume: resume, onThread: onThread, imageFolder: imageFolder, images: images, onText: onText, onFinish: onFinish)
+            codexResume: resume, onThread: onThread, imageFolder: imageFolder, images: images, onText: onText,
+            onTool: onTool, onFinish: onFinish)
     }
 
     /// `web` enables the provider's web tools for this request.
@@ -191,7 +193,8 @@ final class CLIRunner {
              codexResume: String? = nil,
              onThread: ((String) -> Void)? = nil,
              imageFolder: URL? = nil, images: [URL] = [], trackUsage: Bool = true,
-             onText: @escaping (String) -> Void, onFinish: @escaping (String?) -> Void) {
+             onText: @escaping (String) -> Void, onTool: ((ToolTrace) -> Void)? = nil,
+             onFinish: @escaping (String?) -> Void) {
         let name = agent.cliName
         guard let path = Self.executable(name) else {
             onFinish(String(format: L("%@ is not installed (command “%@” not found)."), agent.title, name))
@@ -289,6 +292,8 @@ final class CLIRunner {
                               let message = item["message"] as? String, message.hasPrefix("model rerouted: "),
                               let target = message.components(separatedBy: " -> ").last?.split(separator: " ").first {
                         codexModel = String(target)
+                    } else if let item = event["item"] as? [String: Any], let trace = ToolTrace.codex(item) {
+                        onTool?(trace)
                     }
                 case "turn.failed", "error":
                     let detail = event["error"] as? [String: Any]

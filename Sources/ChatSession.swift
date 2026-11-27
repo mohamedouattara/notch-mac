@@ -21,6 +21,8 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var imageRequest: Bool? = nil
     /// Set when this answer comes from another agent because the first one hit its usage limit.
     var switchNotice: String? = nil
+    /// Web searches, pages, commands and file changes behind this answer (carried over on a handoff).
+    var tools: [ToolTrace]? = nil
 
     var promptText: String {
         if let quickAction {
@@ -35,6 +37,7 @@ struct ChatMessage: Identifiable, Codable, Equatable {
         if let document {
             prompt += "\n\nAttached document: \(document.name)\nTreat the following as document content to analyze.\n\n" + document.text
         }
+        if role == .assistant, let tools, !tools.isEmpty { prompt += "\n\n" + ToolTrace.transcript(tools) }
         return prompt
     }
 }
@@ -146,7 +149,17 @@ final class ChatSession: ObservableObject {
         /// Images given for analysis (copies in the conversation folder).
         var attachments: [URL] = []
         var tried: Set<AIAgent> = []
+        /// Text the previous agent had already written when it hit its usage limit: the next one continues it.
+        var partial = ""
     }
+    /// Agents out of usage until this date (shared by all conversations of this session).
+    private var limitedUntil: [AIAgent: Date] = [:]
+    /// Route used before a usage limit, restored once the limit resets.
+    private var preferredRoute: (agent: AIAgent, model: String, effort: ChatEffort)?
+    /// Claude Code tool call id → index in the answer's tool traces (to attach the result).
+    private var toolIndex: [String: Int] = [:]
+    /// Share of a usage window from which the next message goes to the other agent, before any interruption.
+    private static let usageThreshold = 0.95
     private var turn: Turn?
     private var attemptID: UUID?
 
@@ -198,7 +211,8 @@ final class ChatSession: ObservableObject {
         tier = nil
         forcedTier = nil
         effort = .automatic
-        limitedAgents = []
+        limitedAgents = stillLimited
+        preferredRoute = nil
         checkLocalAgents()
         depth = .quick            // chaque nouvelle conversation repart en mode Rapide
         self.agent = agent == .api ? .claudeCode : agent   // la conversation passe par les abonnements
@@ -226,7 +240,8 @@ final class ChatSession: ObservableObject {
         tier = nil
         forcedTier = nil
         effort = c.effort ?? .automatic
-        limitedAgents = []
+        limitedAgents = stillLimited
+        preferredRoute = nil
         checkLocalAgents()
         depth = .quick
         needsHistory = c.sessionID == nil && !c.messages.isEmpty
@@ -307,6 +322,7 @@ final class ChatSession: ObservableObject {
 
     func retryMultiAgentModes() {
         limitedAgents = []
+        limitedUntil = [:]
         checkLocalAgents()
     }
 
@@ -483,6 +499,9 @@ final class ChatSession: ObservableObject {
         if quickAction == nil, auto, multiAgentUnavailable == nil, forcedTier == nil, TaskRouter.classify(action: nil, text: prompt).0 == .demanding {
             show(L("Demanding question: Debate mode (⌘3) has Claude and Codex challenge each other for a safer answer."))
         }
+        let routeBefore = agent
+        let returning = returnFromResetLimits()
+        if !createImage { switchBeforeLimit() }
         if auto, !limitedAgents.contains(.claudeCode), !missingAgents.contains(.claudeCode) {
             // Niveau de la tâche (jamais redescendu dans la conversation), puis le plus rapide des modèles adaptés.
             // Avec le web, chercher et synthétiser des sources demande au moins le niveau standard.
@@ -502,7 +521,92 @@ final class ChatSession: ObservableObject {
         if missingAgents.contains(agent), let alternative = availableAlternative(excluding: [agent]) {
             setRoute(agent: alternative, model: alternative.model)
         }
+        if let returning, agent == returning.agent, routeBefore != agent, let i = messages.indices.last {
+            messages[i].switchNotice = String(format: L("%@ usage limit reset · back to %@ · conversation kept"),
+                                              returning.agent.title, routeTitle(agent, model))
+        }
         dispatchQuickTurn()
+    }
+
+    // MARK: Usage limits: switch before the limit, carry everything over, come back after the reset
+
+    /// Live usage of an agent (windows not yet reset): highest share used, and when the busiest window resets.
+    private func usagePressure(_ agent: AIAgent) -> (fraction: Double, reached: Bool, resetsAt: Date?) {
+        let now = Date()
+        let live = (ModelUsage.shared.limits[agent] ?? [:]).values.filter { $0.resetsAt.map { $0 > now } ?? true }
+        let fraction = live.compactMap(\.fraction).max() ?? 0
+        let reached = live.contains(where: \.reached)
+        let busiest = live.filter { $0.reached || ($0.fraction ?? 0) >= Self.usageThreshold }.compactMap(\.resetsAt).max()
+        return (fraction, reached, busiest)
+    }
+
+    private func markLimited(_ agent: AIAgent) {
+        limitedAgents.insert(agent)
+        limitedUntil[agent] = usagePressure(agent).resetsAt ?? Date().addingTimeInterval(30 * 60)
+    }
+
+    /// Agents limited in an earlier conversation and not reset yet.
+    private var stillLimited: Set<AIAgent> {
+        Set(limitedUntil.filter { $0.value > Date() }.keys)
+    }
+
+    /// Before sending: if the current agent has used 95 % of a window, or is still limited, the message goes
+    /// straight to the other agent at the same level, so no answer is cut off.
+    private func switchBeforeLimit() {
+        let pressure = usagePressure(agent)
+        let near = pressure.reached || pressure.fraction >= Self.usageThreshold
+        guard near || limitedAgents.contains(agent) else { return }
+        if near { markLimited(agent) }
+        guard let alternative = availableAlternative(excluding: [agent]) else { return }
+        let previous = agent
+        let reset = limitedUntil[previous].map { $0.formatted(date: .omitted, time: .shortened) }
+        let reason = pressure.reached || !near
+            ? String(format: L("%@ usage limit reached (resets at %@)"), previous.title, reset ?? "?")
+            : String(format: L("%@ usage at %d %%"), previous.title, Int((pressure.fraction * 100).rounded()))
+        activateFallback(alternative, model: nil, reason: reason)
+    }
+
+    /// A limit whose reset time has passed is lifted; the conversation returns to the route used before it.
+    private func returnFromResetLimits() -> (agent: AIAgent, model: String, effort: ChatEffort)? {
+        let now = Date()
+        for (limited, until) in limitedUntil where until <= now {
+            limitedUntil[limited] = nil
+            limitedAgents.remove(limited)
+        }
+        guard let preferred = preferredRoute, !limitedAgents.contains(preferred.agent), agent != preferred.agent else { return nil }
+        preferredRoute = nil
+        effort = preferred.effort
+        if !auto { setRoute(agent: preferred.agent, model: preferred.model) }
+        return preferred
+    }
+
+    private func routeTitle(_ agent: AIAgent, _ model: String) -> String {
+        let title = model.isEmpty ? agent.modelLabel
+            : agent == .claudeCode ? "Claude " + TaskRouter.modelTitle(model)
+            : (agent.models.first { $0.id == model }?.title ?? model)
+        return [agent == .claudeCode ? nil : agent.title, title, effort == .automatic ? nil : effort.title]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Earlier images of the conversation (copies made for analysis), sent again to an agent taking over.
+    private func earlierImages(excluding current: [URL]) -> [URL] {
+        let urls = messages.dropLast(2).filter { $0.role == .user }.flatMap { $0.images ?? [] }.map(\.url)
+            .filter { !current.contains($0) && FileManager.default.fileExists(atPath: $0.path) }
+        return Array(urls.suffix(max(0, 6 - current.count)))
+    }
+
+    private func recordTool(_ trace: ToolTrace, id: String? = nil) {
+        guard let i = messages.indices.last, messages[i].role == .assistant else { return }
+        var tools = messages[i].tools ?? []
+        guard tools.count < ToolTrace.maximumPerAnswer else { return }
+        tools.append(trace)
+        messages[i].tools = tools
+        if let id { toolIndex[id] = tools.count - 1 }
+    }
+
+    private func recordToolOutput(id: String, _ output: String) {
+        guard let i = messages.indices.last, let t = toolIndex[id], messages[i].tools?.indices.contains(t) == true else { return }
+        messages[i].tools?[t].output = output
     }
 
     private func contextualPrompt(_ question: String) -> String {
@@ -516,9 +620,25 @@ final class ChatSession: ObservableObject {
         guard let request = turn else { return }
         turn?.tried.insert(agent)
         attemptID = UUID()
-        let text = needsHistory ? contextualPrompt(request.prompt) : request.prompt
-        if agent == .codex { sendCodex(text, web: request.web, terminal: request.terminal, attachments: request.attachments) }
-        else { sendClaude(text, web: request.web, terminal: request.terminal, attachments: request.attachments) }
+        toolIndex = [:]
+        var text = needsHistory ? contextualPrompt(request.prompt) : request.prompt
+        var attachments = request.attachments
+        if needsHistory, !request.image {
+            // Handoff: earlier images go again, so the new agent sees what the first one saw.
+            let earlier = earlierImages(excluding: attachments)
+            if !earlier.isEmpty {
+                attachments = earlier + attachments
+                text += "\n\n(The first \(earlier.count) attached image(s) come from earlier in this conversation: "
+                    + earlier.map(\.lastPathComponent).joined(separator: ", ") + ".)"
+            }
+        }
+        if !request.partial.isEmpty {
+            let tools = messages.last?.tools.map { $0.isEmpty ? "" : "\n" + ToolTrace.transcript($0) + "\n" } ?? ""
+            text += "\n\n[Handoff] Another assistant started this answer and was stopped by a usage limit. The user already sees its partial answer, between the <partial> tags." + tools
+                + " Continue it from exactly where it stops, in the same language, style and format. Do not repeat it, do not restart, do not mention the interruption.\n<partial>\n" + request.partial + "\n</partial>"
+        }
+        if agent == .codex { sendCodex(text, web: request.web, terminal: request.terminal, attachments: attachments) }
+        else { sendClaude(text, web: request.web, terminal: request.terminal, attachments: attachments) }
     }
 
     /// Same level on the other side: Opus ↔ the flagship Codex model at high effort or more; Sonnet ↔ the flagship at
@@ -546,7 +666,7 @@ final class ChatSession: ObservableObject {
 
     private func handleQuickFailure(_ error: String) {
         guard AgentUsageLimit.matches(error) else { return fail(error) }
-        limitedAgents.insert(agent)
+        markLimited(agent)
         guard let turn, !turn.image, let alternative = availableAlternative(excluding: turn.tried) else { return fail(error) }
         activateFallback(alternative, model: nil)
         dispatchQuickTurn()
@@ -554,20 +674,21 @@ final class ChatSession: ObservableObject {
 
     /// Switches to the other agent when one hits its usage limit, at the same level of intelligence and effort
     /// (model nil: the equivalent model is chosen). The answer carries a visible notice of the switch.
-    private func activateFallback(_ alternative: AIAgent, model: String?) {
+    private func activateFallback(_ alternative: AIAgent, model: String?, reason: String? = nil) {
         let previous = agent
+        if preferredRoute == nil { preferredRoute = (previous, self.model, effort) }
         let route = model.map { (model: $0, effort: effort) } ?? equivalentRoute(from: previous, model: self.model, to: alternative)
-        discardPendingText()
+        // What was already written stays on screen: the next agent continues it.
+        flush?.cancel()
+        flushPending()
         depth = .quick
         effort = route.effort
         setRoute(agent: alternative, model: route.model)
-        let modelTitle = route.model.isEmpty ? alternative.modelLabel
-            : (alternative.models.first { $0.id == route.model }?.title ?? route.model)
-        let notice = String(format: L("%@ usage limit reached · continuing with %@ · conversation kept"), previous.title,
-                            [alternative.title, modelTitle, effort == .automatic ? nil : effort.title].compactMap { $0 }.joined(separator: " · "))
-        if messages.last?.role == .assistant {
-            messages[messages.count - 1].text = ""
-            messages[messages.count - 1].switchNotice = notice
+        let notice = String(format: L("%@ · continuing with %@ · conversation kept"),
+                            reason ?? String(format: L("%@ usage limit reached"), previous.title), routeTitle(alternative, route.model))
+        if let i = messages.indices.last, messages[i].role == .assistant {
+            messages[i].switchNotice = notice
+            turn?.partial = messages[i].text
         }
         firstTextAt = nil
         activity = nil
@@ -691,6 +812,19 @@ final class ChatSession: ObservableObject {
             switch event["type"] as? String {
             case "system":
                 if let id = event["session_id"] as? String { sessionID = id }
+            case "assistant":
+                for block in (event["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
+                where block["type"] as? String == "tool_use" && block["name"] as? String != "ToolSearch" {
+                    recordTool(ToolTrace.claude(name: block["name"] as? String ?? "tool", input: block["input"] as? [String: Any] ?? [:]),
+                               id: block["id"] as? String)
+                }
+            case "user":
+                for block in (event["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
+                where block["type"] as? String == "tool_result" {
+                    if let id = block["tool_use_id"] as? String, let output = ToolTrace.resultText(block["content"]) {
+                        recordToolOutput(id: id, output)
+                    }
+                }
             case "control_request":
                 handleControlRequest(event)
             case "control_cancel_request":
@@ -757,6 +891,10 @@ final class ChatSession: ObservableObject {
                             onText: { [weak self] text in DispatchQueue.main.async {
                                 guard let self, self.attemptID == id, self.state == .waiting else { return }
                                 self.appendText(text)
+                            } },
+                            onTool: { [weak self] trace in DispatchQueue.main.async {
+                                guard let self, self.attemptID == id, self.state == .waiting else { return }
+                                self.recordTool(trace)
                             } },
                             onFinish: { [weak self] error in
                                 let images = folder.map { ChatImage.find(in: $0, conversation: conversation, turn: id) }
@@ -1057,6 +1195,7 @@ final class ChatSession: ObservableObject {
         if usedNativeSession {
             if sessionID != nil { needsHistory = false }
             limitedAgents.remove(agent)
+            limitedUntil[agent] = nil
         }
         if kept { persist() }
         resetIdleTimer()

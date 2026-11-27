@@ -9,6 +9,12 @@ APP=/Applications/Notch.app
 BUILT="$DERIVED/Build/Products/Release/Notch.app"
 SUPPORT="$HOME/Library/Application Support/Notch"
 
+# ./install.sh --browser also installs Playwright MCP (pinned), with which Codex drives Chrome from Notch's chat.
+if [ "${1:-}" = "--browser" ]; then
+  mkdir -p "$SUPPORT/browser-mcp"
+  npm install --prefix "$SUPPORT/browser-mcp" --no-fund --no-audit @playwright/mcp@0.0.84
+fi
+
 xcodegen generate
 xcodebuild -project Notch.xcodeproj -scheme Notch -configuration Release \
   -derivedDataPath "$DERIVED" -allowProvisioningUpdates CURRENT_PROJECT_VERSION="$(date +%Y%m%d%H%M)" build

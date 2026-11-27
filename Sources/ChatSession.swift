@@ -701,6 +701,16 @@ final class ChatSession: ObservableObject {
         if missingAgents.contains(agent), let alternative = availableAlternative(excluding: [agent]) {
             setRoute(agent: alternative, model: alternative.model)
         }
+        // Browser with Codex needs Playwright MCP (`./install.sh --browser`); until then Claude in Chrome answers.
+        if turn?.browser == true, agent == .codex, !CLIRunner.codexBrowserReady,
+           !limitedAgents.contains(.claudeCode), !missingAgents.contains(.claudeCode) {
+            let route = equivalentRoute(from: .codex, model: model, to: .claudeCode)
+            effort = route.effort
+            setRoute(agent: .claudeCode, model: route.model)
+            if let i = messages.indices.last {
+                messages[i].switchNotice = L("Browser · answered by Claude in Chrome (Codex's browser is not installed: ./install.sh --browser) · conversation kept")
+            }
+        }
         if let returning, agent == returning.agent, routeBefore != agent, let i = messages.indices.last {
             messages[i].switchNotice = String(format: L("%@ usage limit reset · back to %@ · conversation kept"),
                                               returning.agent.title, routeTitle(agent, model))
@@ -886,6 +896,9 @@ final class ChatSession: ObservableObject {
             prompt += """
              You can act on the user's Mac (macOS, zsh) by running shell commands. The user approves every command in the notch before it runs, and may deny it: then do not retry it, say what you could not do. Your working directory is a scratch folder; the user's home is \(home), so use absolute paths. Say in one short sentence what you are about to do, then run one command at a time. Prefer safe, reversible commands. Never use sudo, never delete or overwrite data, and never change system settings unless the user explicitly asked for it. When done, report the result briefly.
             """
+        }
+        if turn?.browser == true, agent == .codex {
+            prompt += " You drive the user's own Chrome with the notch_browser tools (Playwright): navigate, take a snapshot to read the page, then click or type on elements from the snapshot. It is the user's browser, with their tabs and sign-ins: never close tabs you did not open."
         }
         if turn?.browser == true {
             prompt += " You can use the user's web browser with your browser tools: open and read pages, and when the user asks, click, type and fill forms. Reading runs freely; every action that clicks, types, sends or runs a script waits for the user's approval in the notch, and may be denied: then do not retry it. Say in one short sentence what you are about to do. Never enter passwords or payment details, never confirm a purchase, a payment, a deletion or a message to someone without the user's explicit instruction in this conversation; stop and ask instead. When done, report what you did and what you found, with the page links."
@@ -1089,7 +1102,9 @@ final class ChatSession: ObservableObject {
                             } },
                             onText: { [weak self] text in DispatchQueue.main.async {
                                 guard let self, self.attemptID == id, self.state == .waiting else { return }
-                                self.appendText(text)
+                                // Codex app directives (`::browser-complete{…}`) mean nothing outside its app.
+                                let clean = text.replacing(#/(?m)^[ \t]*::[a-z][a-z-]*\{[^}\n]*\}[ \t]*\n?/#, with: "")
+                                if !clean.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { self.appendText(clean) }
                             } },
                             onTool: { [weak self] trace in DispatchQueue.main.async {
                                 guard let self, self.attemptID == id, self.state == .waiting else { return }
@@ -1202,6 +1217,13 @@ final class ChatSession: ObservableObject {
     /// Screenshots, scrolling, waiting and zooming change nothing: they run without asking.
     static func isPassiveBrowserCall(tool: String, input: [String: Any]) -> Bool {
         if tool.hasPrefix("mcp__claude-in-chrome__"), browserReadTools.contains(String(tool.dropFirst("mcp__claude-in-chrome__".count))) { return true }
+        // Playwright MCP (Codex in Notch): navigating, reading, snapshots and screenshots run freely.
+        if tool.hasPrefix("mcp__notch_browser__") {
+            let name = tool.dropFirst("mcp__notch_browser__".count)
+            return ["browser_navigate", "browser_navigate_back", "browser_snapshot", "browser_take_screenshot", "browser_tabs",
+                    "browser_wait_for", "browser_console_messages", "browser_network_requests", "browser_resize", "browser_hover",
+                    "browser_install"].contains(String(name))
+        }
         // Codex's browser runs JavaScript against the page: opening, reading and screenshots run freely, any
         // script that clicks, types, fills, presses, uploads or evaluates code in the page asks first.
         if tool.hasPrefix("mcp__cua_repl"), let code = input["code"] as? String {
@@ -1215,7 +1237,12 @@ final class ChatSession: ObservableObject {
     /// Text shown for approval: exactly what would run, capped for display.
     static func describe(tool: String, input: [String: Any]) -> String {
         var text: String
-        if tool.hasPrefix("mcp__cua_repl"), let code = input["code"] as? String {
+        if tool.hasPrefix("mcp__notch_browser__") {
+            let name = String(tool.dropFirst("mcp__notch_browser__browser_".count))
+            let parts: [String?] = [name, input["element"] as? String, input["url"] as? String,
+                                    (input["text"] ?? input["values"]).map { "“\($0)”" }, input["function"] as? String]
+            text = parts.compactMap { $0 }.joined(separator: " · ")
+        } else if tool.hasPrefix("mcp__cua_repl"), let code = input["code"] as? String {
             text = (input["title"] as? String).map { $0 + "\n\n" } ?? ""
             text += code
         } else if tool.hasPrefix("mcp__claude-in-chrome__") {

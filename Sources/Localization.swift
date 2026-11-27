@@ -76,6 +76,7 @@ private let frenchStrings: [String: String] = [
         "Maximize chat": "Maximiser le chat",
         "Quick actions": "Actions rapides",
         "Reset chat size": "Rétablir la taille du chat",
+        "Browser · answered by Claude in Chrome (Codex's browser is not installed: ./install.sh --browser) · conversation kept": "Navigateur · réponse de Claude dans Chrome (navigateur de Codex non installé : ./install.sh --browser) · contexte conservé",
         "Using the browser…": "Utilisation du navigateur…",
         "Browser on or off": "Activer ou désactiver le navigateur",
         "Let the agent use your web browser (you approve every click and entry)": "Laisser l’agent utiliser votre navigateur (vous approuvez chaque clic et chaque saisie)",

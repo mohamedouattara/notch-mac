@@ -151,6 +151,20 @@ final class CLIRunner {
             .appendingPathComponent("Library/Application Support/Notch/bin/codex-approval")
     }
 
+    /// Playwright MCP installed for Notch (`install.sh --browser`): with its Chrome extension ("Playwright MCP Bridge"),
+    /// Codex drives the user's own Chrome, the same browser Claude in Chrome uses.
+    static var browserMCP: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Notch/browser-mcp/node_modules/@playwright/mcp/cli.js")
+    }
+    /// Token shown by the Playwright MCP Bridge extension: with it, Codex connects to Chrome without a prompt each time.
+    static var browserToken: String? {
+        UserDefaults.standard.string(forKey: "codexBrowserToken").flatMap { $0.isEmpty ? nil : $0 }
+    }
+    static var codexBrowserReady: Bool {
+        FileManager.default.fileExists(atPath: browserMCP.path) && executable("node") != nil
+    }
+
     /// True when `path` is Notch's own workspace: events of the chat's agents, not of the user's sessions.
     static func isWorkspace(_ path: String?) -> Bool {
         guard let path, !path.isEmpty else { return false }
@@ -236,8 +250,19 @@ final class CLIRunner {
                      "-c", "model_reasoning_effort=\"\(effort ?? "low")\""]
             if !chat { args += ["--ephemeral"] }
             args += ["-c", web ? "web_search=\"live\"" : "web_search=\"disabled\""]
-            // Browser: Codex's browser and computer use plugins stay on; otherwise they are off for a faster start.
-            if !browser { args += CodexConfig.lightweightOverrides() }
+            args += CodexConfig.lightweightOverrides()
+            if browser, let node = Self.executable("node"), FileManager.default.fileExists(atPath: Self.browserMCP.path) {
+                // Codex's own browser works only inside the Codex app: in Notch it drives the user's Chrome (same
+                // browser, tabs and sign-ins as Claude in Chrome) through Playwright MCP and its Chrome extension.
+                func toml(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
+                let mcpArgs = [Self.browserMCP.path, "--extension"]
+                args += ["-c", "mcp_servers.notch_browser.command=" + toml(node),
+                         "-c", "mcp_servers.notch_browser.args=[" + mcpArgs.map(toml).joined(separator: ",") + "]",
+                         "-c", "mcp_servers.notch_browser.startup_timeout_sec=60"]
+                if let token = Self.browserToken {
+                    args += ["-c", "mcp_servers.notch_browser.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN=" + toml(token)]
+                }
+            }
             if !model.isEmpty { args += ["-m", model] }
             for image in images { args += ["-i", image.path] }   // images to analyze, attached to the prompt
             args.append("-")

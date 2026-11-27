@@ -24,6 +24,7 @@ Several agents asking at once stack in the folded island with a counter; allow o
 | Models you can see | Verified, Debate and Second opinion use at least Claude Sonnet (high) and Codex GPT-6.2-Sol (high); Opus and xhigh for demanding questions; every step shows its model |
 | English and French | Interface in both languages (menu > Language); agents answer in the language of your question |
 | Volume HUD | Speaker icon and level ring in the folded island when the volume changes (event-driven, devices with a software volume; off with `defaults write com.mohamedouattara.Notch volumeHUD -bool false`, then restart Notch) |
+| Brightness HUD | Sun icon and level ring for the built-in display. Enable **Media > Brightness indicator** and grant Input Monitoring to see the level after pressing a brightness key. |
 | Lock screen | While the Mac is locked, Notch sleeps and relays important events as macOS notifications |
 
 ## Contents
@@ -84,6 +85,18 @@ The script builds Notch, installs it in `/Applications`, installs the `notch` an
 **In summary:** run `./install.sh`, then connect your agents (chapter 4).
 
 On first launch Notch shows a sample request. You can replay it from **Try a demo activity** and use **Check integrations…** to see whether the local hooks and relay are configured and when Notch last received an event from Claude Code, Codex or SysMon.
+
+### Package a direct download
+
+On a release Mac with a valid **Developer ID Application** identity, build the universal disk image with:
+
+```bash
+bash tools/package-release.sh <Developer-ID-fingerprint> <notarytool-keychain-profile> <output.dmg>
+```
+
+The script signs the app and image, submits the image, staples the ticket and checks the mounted app. Set up the Keychain profile using [Apple's notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).
+
+For the installation test, download the image on a clean macOS profile, drag Notch into Applications and launch it. Check the menu, a demo activity and login settings. The image includes **Notch Tools** for optional terminal integrations. Copy the helpers into `~/Library/Application Support/Notch/bin/`, then configure the desired hooks as described in chapter 4.
 
 ---
 
@@ -305,6 +318,8 @@ The full reference (endpoints, fields, kinds, colors) is in [docs/API.md](docs/A
 Previous baseline on a MacBook Pro M4 Pro (November 2026): **0% CPU** for Notch at rest, **about 0.3%** for the media watcher and **about 1.8% CPU** in total during playback with the live spectrum.
 
 For a before-and-after CPU check, use `top -l 3 -s 5 -pid <Notch PID> -stats pid,cpu` and compare the last two samples. Use the same power mode and window state. During playback, include the media helper PID and measure with the island folded and with the spectrum visible.
+
+Use `notch media` to check whether the spectrum is active. `notch media spectrum-on` and `notch media spectrum-off` change the spectrum preference without restarting Notch.
 
 **In summary:** Notch waits for events and draws only when you look.
 

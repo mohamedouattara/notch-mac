@@ -145,9 +145,11 @@ final class CLIRunner {
     }
 
     /// Dossier de travail vide : l'agent n'a accès à aucun projet.
-    /// Hook script that asks Notch before Codex runs a tool in the chat (installed by `install.sh`).
+    /// Hook script that asks Notch before Codex runs a tool in the chat.
     static var codexApprovalHook: URL {
-        FileManager.default.homeDirectoryForCurrentUser
+        if let bundled = Bundle.main.url(forResource: "codex-approval", withExtension: nil),
+           FileManager.default.isExecutableFile(atPath: bundled.path) { return bundled }
+        return FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Notch/bin/codex-approval")
     }
 

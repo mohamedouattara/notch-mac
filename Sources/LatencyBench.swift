@@ -1,14 +1,8 @@
 import Foundation
-import IOKit.ps
 
-/// Choix automatique de l'agent et du modèle les plus réactifs.
-///
-/// - Chaque vraie réponse est chronométrée (délai avant le premier texte) : aucune dépense supplémentaire.
-/// - Un essai minimal (« Réponds : OK ») est relancé sur les candidats au plus toutes les 6 h, déclenché à
-///   l'ouverture d'une conversation, seulement sur secteur et hors mode économie d'énergie.
-/// - Le choix utilise la médiane des mesures des 3 derniers jours : instantané, sans attendre de nouvel essai.
+/// Selects models using the median time to first text from real requests over the last three days.
 @MainActor
-final class LatencyBench: ObservableObject {
+final class LatencyBench {
     static let shared = LatencyBench()
 
     struct Candidate: Hashable, Codable {
@@ -21,19 +15,12 @@ final class LatencyBench: ObservableObject {
         let seconds: Double   // délai avant le premier texte (démarrage compris)
     }
 
-    @Published private(set) var samples: [String: [Sample]] = [:]
-    @Published private(set) var probing = false
-    private var lastProbe: Date {
-        get { UserDefaults.standard.object(forKey: "latencyLastProbe") as? Date ?? .distantPast }
-        set { UserDefaults.standard.set(newValue, forKey: "latencyLastProbe") }
-    }
+    private var samples: [String: [Sample]] = [:]
     private var file: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Notch/latency.json")
     }
 
-    /// Candidats évalués : les modèles de Claude Code, et le plus rapide connu de Codex (Codex est nettement plus lent :
-    /// inutile de tous les essayer à chaque fois).
-    var candidates: [Candidate] {
+    private var candidates: [Candidate] {
         var list = ["sonnet", "haiku", "opus"].map { Candidate(agent: AIAgent.claudeCode.rawValue, model: $0) }
         list.append(Candidate(agent: AIAgent.codex.rawValue, model: fastestCodexModel ?? ""))
         return list
@@ -51,7 +38,7 @@ final class LatencyBench: ObservableObject {
         }
     }
 
-    /// Enregistre une mesure (vraie réponse ou essai).
+    /// Records a measurement from a user request.
     func record(agent: AIAgent, model: String, seconds: Double) {
         let key = Candidate(agent: agent.rawValue, model: model).key
         samples[key, default: []].append(Sample(date: Date(), seconds: seconds))
@@ -80,34 +67,4 @@ final class LatencyBench: ObservableObject {
         } ?? models.first ?? "sonnet"
     }
 
-    /// Relance les essais si les mesures ont plus de 6 h, sur secteur et hors mode économie d'énergie.
-    func refreshIfNeeded() {
-        guard !probing, Date().timeIntervalSince(lastProbe) > 6 * 3600,
-              !ProcessInfo.processInfo.isLowPowerModeEnabled, Self.onPowerAdapter else { return }
-        probing = true
-        lastProbe = Date()
-        probe(candidates)
-    }
-
-    /// Essais les uns après les autres (jamais en parallèle : pas de pic de charge).
-    private func probe(_ remaining: [Candidate]) {
-        guard let next = remaining.first, let agent = AIAgent(rawValue: next.agent) else { probing = false; return }
-        let start = Date()
-        var first: Double?
-        let runner = CLIRunner()
-        runner.run(agent: agent, model: next.model, instructions: "Reply only: OK", input: "OK", trackUsage: false,
-                   onText: { _ in if first == nil { first = Date().timeIntervalSince(start) } },
-                   onFinish: { [weak self] error in
-                       DispatchQueue.main.async {
-                           guard let self else { return }
-                           if error == nil, let first { self.record(agent: agent, model: next.model, seconds: first) }
-                           self.probe(Array(remaining.dropFirst()))
-                       }
-                   })
-    }
-
-    static var onPowerAdapter: Bool {
-        guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else { return true }
-        return (IOPSGetProvidingPowerSourceType(blob)?.takeUnretainedValue() as String?) == kIOPSACPowerValue
-    }
 }

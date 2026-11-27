@@ -263,7 +263,7 @@ In automatic mode, capability comes first and latency second.
 
 - In a conversation the level **never goes down**; when it goes up, the session switches to the stronger model and keeps its context.
 - You can force the level from the chat header.
-- Latency is measured on every real answer (time to first text). A minimal probe ("Reply only: OK") runs at most every 6 hours, when a chat opens, **only on power and outside Low Power Mode**.
+- Automatic routing measures time to first text on real requests. Opening the chat does not send benchmark prompts. With no recent measurements, each task level uses its first suitable model.
 - Codex is excluded from automatic mode because it is about twice as slow (about 7 s to the first text vs 3 s), but stays available manually.
 
 **In summary:** never a model too weak for the task, always the fastest suitable one.

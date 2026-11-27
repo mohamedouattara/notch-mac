@@ -490,7 +490,6 @@ final class IslandController {
     /// `fresh`: always a new conversation (menu "New conversation"); otherwise the last one comes back if recent.
     func openChat(resume conversation: SavedConversation? = nil, fresh: Bool = false) {
         if isHidden { setHidden(false) }
-        LatencyBench.shared.refreshIfNeeded()          // au plus toutes les 6 h, sur secteur seulement
         if let conversation { chat.resume(conversation) }
         else if chat.open, fresh { chat.newConversation() }
         else if !chat.open, !fresh, let recent = chat.resumable { chat.resume(recent) }

@@ -832,7 +832,7 @@ final class ChatSession: ObservableObject {
             buffer.removeSubrange(buffer.startIndex...newline)
             guard let event = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
             if let (model, delta) = claudeUsage.consume(event) { ModelUsage.shared.add(delta, agent: .claudeCode, model: model) }
-            if let limit = ClaudeUsageStream.limit(event) { ModelUsage.shared.updateLimit(limit, agent: .claudeCode) }
+            for limit in ClaudeUsageStream.limits(event) { ModelUsage.shared.updateLimit(limit, agent: .claudeCode) }
             switch event["type"] as? String {
             case "system":
                 if let id = event["session_id"] as? String { sessionID = id }

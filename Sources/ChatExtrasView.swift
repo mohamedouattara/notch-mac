@@ -3,6 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ModelUsageView: View {
+    /// Agent in use: listed first.
+    var selected: AIAgent = .claudeCode
     @ObservedObject private var usage = ModelUsage.shared
 
     var body: some View {
@@ -14,13 +16,19 @@ struct ModelUsageView: View {
                 if usage.counts.isEmpty {
                     Text(L("Usage appears after the first model response.")).font(.caption).foregroundStyle(.secondary)
                 }
-                ForEach(AIAgent.chatAgents) { agent in
+                ForEach(AIAgent.chatAgents.sorted { a, _ in a == selected }) { agent in
                     let models = usage.counts.keys.filter { $0.agent == agent }.sorted { $0.name < $1.name }
                     let limits = (usage.limits[agent] ?? [:]).values
                         .filter { $0.resetsAt.map { $0 > Date() } ?? true }
                         .sorted { $0.window.localizedStandardCompare($1.window) == .orderedAscending }
                     Divider()
-                    Text(agent.title).font(.subheadline.weight(.semibold))
+                    HStack {
+                        Text(agent.title).font(.subheadline.weight(.semibold))
+                        if agent == selected {
+                            Text(L("In use")).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 5).padding(.vertical, 1).background(Capsule().fill(.quaternary))
+                        }
+                    }
                     ForEach(models) { model in
                         if let counts = usage.counts[model] {
                             VStack(alignment: .leading, spacing: 3) {
@@ -48,10 +56,12 @@ struct ModelUsageView: View {
                                     }
                                 }.font(.caption)
                                 if let fraction = limit.fraction {
-                                    ProgressView(value: fraction).progressViewStyle(.linear).accessibilityLabel(window(limit.window))
+                                    ProgressView(value: fraction).progressViewStyle(.linear).tint(UsageGauge.color(fraction))
+                                        .accessibilityLabel(window(limit.window))
                                 }
                                 if let reset = limit.resetsAt {
-                                    Text(String(format: L("Resets %@"), reset.formatted(date: .abbreviated, time: .shortened)))
+                                    Text(String(format: L("Resets %@"), reset.formatted(date: .abbreviated, time: .shortened))
+                                         + (limit.observedAt.map { " · " + String(format: L("updated %@"), $0.formatted(.relative(presentation: .named))) } ?? ""))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                             }

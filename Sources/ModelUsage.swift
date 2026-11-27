@@ -33,15 +33,56 @@ final class ModelUsage: ObservableObject {
         var id: Self { self }
     }
 
-    struct Limit: Equatable {
+    struct Limit: Equatable, Codable {
         let window: String
         let fraction: Double?
         let resetsAt: Date?
         let reached: Bool
+        /// When Notch read it (shown as "updated … ago").
+        var observedAt: Date? = nil
+
+        static func == (a: Self, b: Self) -> Bool {
+            a.window == b.window && a.fraction == b.fraction && a.resetsAt == b.resetsAt && a.reached == b.reached
+        }
+
+        /// 5-hour or weekly window, as the subscriptions count them (there is no daily window).
+        var isWeekly: Bool { window == "10080" || window.hasPrefix("seven_day") }
+        var isShort: Bool { window == "300" || window == "five_hour" }
     }
 
     @Published private(set) var counts: [Model: TokenCounts] = [:]
     @Published private(set) var limits: [AIAgent: [String: Limit]] = [:]
+
+    private static let storeKey = "usageLimits"
+
+    /// The last known windows survive a relaunch; Codex's are read again from its own session logs, which also count
+    /// what you used outside Notch. Nothing is polled: this runs at launch and when the chat opens.
+    init() {
+        if let data = UserDefaults.standard.data(forKey: Self.storeKey),
+           let saved = try? JSONDecoder().decode([String: [String: Limit]].self, from: data) {
+            for (key, value) in saved { if let agent = AIAgent(rawValue: key) { limits[agent] = value } }
+        }
+        refreshFromDisk()
+    }
+
+    func refreshFromDisk() {
+        Task.detached(priority: .utility) {
+            guard let latest = CodexUsageLog.latest() else { return }
+            await MainActor.run { for limit in latest.limits { ModelUsage.shared.updateLimit(limit, agent: .codex) } }
+        }
+    }
+
+    /// Live windows of an agent (not reset yet), short window first.
+    func windows(_ agent: AIAgent) -> [Limit] {
+        let now = Date()
+        return (limits[agent] ?? [:]).values.filter { $0.resetsAt.map { $0 > now } ?? true }
+            .sorted { ($0.isShort ? 0 : $0.isWeekly ? 2 : 1, $0.window) < ($1.isShort ? 0 : $1.isWeekly ? 2 : 1, $1.window) }
+    }
+
+    private func save() {
+        let plain = Dictionary(uniqueKeysWithValues: limits.map { ($0.key.rawValue, $0.value) })
+        if let data = try? JSONEncoder().encode(plain) { UserDefaults.standard.set(data, forKey: Self.storeKey) }
+    }
 
     func add(_ delta: TokenCounts, agent: AIAgent, model: String) {
         guard !delta.isEmpty else { return }
@@ -50,8 +91,16 @@ final class ModelUsage: ObservableObject {
     }
 
     func updateLimit(_ limit: Limit, agent: AIAgent) {
-        guard limits[agent]?[limit.window] != limit else { return }
-        limits[agent, default: [:]][limit.window] = limit
+        var stamped = limit
+        stamped.observedAt = stamped.observedAt ?? Date()
+        if let old = limits[agent]?[limit.window], old == limit, old.observedAt ?? .distantPast > Date().addingTimeInterval(-60) { return }
+        // A partial event (no share) keeps the last known share of that window.
+        if stamped.fraction == nil, let old = limits[agent]?[limit.window], old.resetsAt == limit.resetsAt || limit.resetsAt == nil {
+            stamped = Limit(window: limit.window, fraction: old.fraction, resetsAt: limit.resetsAt ?? old.resetsAt,
+                            reached: limit.reached, observedAt: stamped.observedAt)
+        }
+        limits[agent, default: [:]][limit.window] = stamped
+        save()
     }
 }
 
@@ -84,6 +133,26 @@ struct CodexUsageLog {
             guard let file = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))?
                 .first(where: { $0.lastPathComponent.hasSuffix(suffix) }) else { continue }
             return read(file: file)
+        }
+        return nil
+    }
+
+    /// Quota snapshot of the most recent Codex session (any client): today's and yesterday's logs.
+    static func latest() -> Self? {
+        let home = ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
+        let calendar = Calendar(identifier: .gregorian)
+        var files: [(URL, Date)] = []
+        for offset in [0, -1] {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: Date()) else { continue }
+            let p = calendar.dateComponents([.year, .month, .day], from: day)
+            let folder = home.appendingPathComponent(String(format: "sessions/%04d/%02d/%02d", p.year ?? 0, p.month ?? 0, p.day ?? 0))
+            for url in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+                files.append((url, (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast))
+            }
+        }
+        for (file, _) in files.sorted(by: { $0.1 > $1.1 }).prefix(5) {
+            if let log = read(file: file), !log.limits.isEmpty { return log }
         }
         return nil
     }
@@ -168,6 +237,21 @@ struct ClaudeUsageStream {
         messages[id] = (model, after)
         let delta = after.increase(from: before)
         return delta.isEmpty ? nil : (model, delta)
+    }
+
+    /// Every window Claude reports: `unifiedWindows` carries the 5-hour and weekly shares, the top level only the
+    /// window that applies right now.
+    static func limits(_ event: [String: Any]) -> [ModelUsage.Limit] {
+        guard event["type"] as? String == "rate_limit_event",
+              let data = event["rate_limit_info"] as? [String: Any] else { return [] }
+        let windows = (data["unifiedWindows"] as? [String: Any] ?? [:]).compactMap { name, value -> ModelUsage.Limit? in
+            guard let w = value as? [String: Any] else { return nil }
+            let fraction = (w["utilization"] as? Double).flatMap { (0...1).contains($0) ? $0 : nil }
+            let reset = (w["resetsAt"] as? Double).flatMap { $0.isFinite && $0 > 0 ? Date(timeIntervalSince1970: $0) : nil }
+            return .init(window: name, fraction: fraction, resetsAt: reset, reached: w["status"] as? String == "rejected")
+        }
+        if !windows.isEmpty { return windows }
+        return limit(event).map { [$0] } ?? []
     }
 
     static func limit(_ event: [String: Any]) -> ModelUsage.Limit? {

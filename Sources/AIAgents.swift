@@ -307,8 +307,11 @@ final class CLIRunner {
                 if trackUsage, let (model, delta) = claudeUsage.consume(event) {
                     DispatchQueue.main.async { ModelUsage.shared.add(delta, agent: .claudeCode, model: model) }
                 }
-                if trackUsage, let limit = ClaudeUsageStream.limit(event) {
-                    DispatchQueue.main.async { ModelUsage.shared.updateLimit(limit, agent: .claudeCode) }
+                if trackUsage {
+                    let limits = ClaudeUsageStream.limits(event)
+                    if !limits.isEmpty {
+                        DispatchQueue.main.async { for limit in limits { ModelUsage.shared.updateLimit(limit, agent: .claudeCode) } }
+                    }
                 }
                 if event["type"] as? String == "stream_event", let e = event["event"] as? [String: Any],
                    e["type"] as? String == "content_block_delta", let delta = e["delta"] as? [String: Any],

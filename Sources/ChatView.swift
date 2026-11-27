@@ -104,8 +104,8 @@ struct ChatView: View {
                 .help(L("Drag to resize the chat"))
                 .accessibilityHidden(true)
         }
-        .onAppear { focused = true }
-        .onChange(of: chat.open) { _, open in if open { focused = true } }
+        .onAppear { focused = true; ModelUsage.shared.refreshFromDisk() }
+        .onChange(of: chat.open) { _, open in if open { focused = true; ModelUsage.shared.refreshFromDisk() } }
         .onExitCommand { chat.close() }
     }
 
@@ -188,8 +188,9 @@ struct ChatView: View {
             if !isHome {
                 iconButton("square.and.pencil", L("New conversation · history and search (⌘N)")) { chat.newConversation() }
             }
-            iconButton("chart.bar.xaxis", L("Model usage")) { showUsage.toggle() }
-                .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView() }
+            Button { showUsage.toggle() } label: { UsageGauge(agent: chat.agent) }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView(selected: chat.agent) }
             resizeMenu
             iconButton("xmark", L("Close (Esc)")) { chat.close() }
         }

@@ -153,6 +153,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let terminal = value("terminal") { chat.terminalAccess = terminal == "1" }
             chat.send(text, attachClipboard: false)
             return .init(status: 200, json: ["ok": true])
+        case ("POST", "chat", 2) where parts[1] == "organize":
+            // Groups the history into projects (interface only), as the "Organize" menu does.
+            island?.chat.organizeAutomatically()
+            return .init(status: 202, json: ["ok": true])
+        case ("POST", "usage", 2) where parts[1] == "claude":
+            // Claude Code status line (`notch-statusline`): live 5-hour and weekly shares, from every terminal session.
+            guard let json = (try? JSONSerialization.jsonObject(with: r.body)) as? [String: Any] else { return .init(status: 400, json: [:]) }
+            ModelUsage.shared.updateFromStatusLine(json)
+            return .init(status: 200, json: ["ok": true])
         case ("DELETE", "chat", 1):
             island?.chat.close()
             return .init(status: 200, json: ["ok": true])

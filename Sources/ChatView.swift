@@ -46,7 +46,7 @@ struct ChatView: View {
         if !commands.isEmpty || draft.hasPrefix("/") { return commands.map { .command($0) } }
         guard isHome else { return [] }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty { return HistorySections.group(chat.saved).flatMap(\.items).map { .conversation($0, excerpt: nil) } }
+        if text.isEmpty { return HistorySections.group(chat.saved, collapsed: chat.collapsedProjects).flatMap(\.items).map { .conversation($0, excerpt: nil) } }
         return [.ask(text)] + chat.search(text).prefix(30).map { .conversation($0.conversation, excerpt: $0.excerpt) }
     }
 

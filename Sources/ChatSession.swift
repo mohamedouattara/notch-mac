@@ -68,6 +68,12 @@ struct SavedConversation: Identifiable, Codable {
     var renamed: Bool? = nil
     /// Brief written by an agent near its usage limit for the one taking over.
     var handoff: String? = nil
+    /// Title written by a model from the subject (not the start of the first message).
+    var titled: Bool? = nil
+    /// Project the conversation is grouped in, in the interface only. `projectManual`: chosen by the user,
+    /// so automatic organization leaves it alone.
+    var project: String? = nil
+    var projectManual: Bool? = nil
 }
 
 enum ChatEffort: String, CaseIterable, Identifiable, Codable {
@@ -385,6 +391,138 @@ final class ChatSession: ObservableObject {
     func togglePin(_ id: UUID) {
         guard let i = saved.firstIndex(where: { $0.id == id }) else { return }
         saved[i].pinned = saved[i].pinned == true ? nil : true
+        writeSaved()
+    }
+
+    // MARK: Titles and projects (interface only)
+
+    @Published var autoOrganize = UserDefaults.standard.bool(forKey: "chatAutoOrganize") {
+        didSet { UserDefaults.standard.set(autoOrganize, forKey: "chatAutoOrganize") }
+    }
+    /// Projects folded in the history (remembered).
+    @Published var collapsedProjects = Set(UserDefaults.standard.stringArray(forKey: "chatCollapsedProjects") ?? []) {
+        didSet { UserDefaults.standard.set(Array(collapsedProjects), forKey: "chatCollapsedProjects") }
+    }
+    @Published private(set) var organizing = false
+    /// Groups before the last automatic organization, for "Undo".
+    @Published private(set) var organizeUndo: [UUID: String?]?
+    private var utilityRunners: [CLIRunner] = []
+    private var retitledOnce = false
+
+    var projects: [String] {
+        Array(Set(saved.compactMap(\.project))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    func setProject(_ id: UUID, to name: String?) {
+        guard let i = saved.firstIndex(where: { $0.id == id }) else { return }
+        let name = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        saved[i].project = name?.isEmpty == false ? String(name!.prefix(40)) : nil
+        saved[i].projectManual = true
+        writeSaved()
+    }
+
+    func toggleProjectFolded(_ name: String) {
+        if collapsedProjects.contains(name) { collapsedProjects.remove(name) } else { collapsedProjects.insert(name) }
+    }
+
+    /// One short call to the quickest model: Haiku, or Codex when Claude is out of usage or missing.
+    private func utilityCall(_ prompt: String, completion: @escaping ([String: Any]?) -> Void) {
+        let claude = !limitedAgents.contains(.claudeCode) && !missingAgents.contains(.claudeCode)
+        let runner = CLIRunner()
+        utilityRunners.append(runner)
+        var text = ""
+        runner.run(agent: claude ? .claudeCode : .codex, model: claude ? "haiku" : "", instructions: "", input: prompt,
+                   effort: claude ? nil : "low",
+                   onText: { chunk in DispatchQueue.main.async { text += chunk } },
+                   onFinish: { [weak self, weak runner] error in DispatchQueue.main.async {
+                       self?.utilityRunners.removeAll { $0 === runner }
+                       completion(error == nil ? ChatOrganizer.json(text) : nil)
+                   } })
+    }
+
+    /// After the first answer: a title from the subject, and (auto-organize on) a project among the existing ones.
+    private func titleIfNeeded() {
+        guard kept, let c = saved.first(where: { $0.id == conversationID }), c.titled != true, c.renamed != true,
+              c.messages.contains(where: { $0.role == .assistant && !$0.text.isEmpty }) else { return }
+        let id = c.id
+        utilityCall(ChatOrganizer.titlePrompt([c])) { [weak self] json in
+            guard let self, let title = (json?[id.uuidString] as? String).flatMap(ChatOrganizer.cleanTitle),
+                  let i = self.saved.firstIndex(where: { $0.id == id }), self.saved[i].renamed != true else { return }
+            self.saved[i].title = title
+            self.saved[i].titled = true
+            self.writeSaved()
+            if self.autoOrganize, self.saved[i].project == nil { self.place(id) }
+        }
+    }
+
+    /// Auto-organize: puts a new conversation in an existing project when it clearly belongs there.
+    private func place(_ id: UUID) {
+        let groups = Dictionary(grouping: saved.filter { $0.project != nil }, by: { $0.project! }).mapValues { $0.map(\.title) }
+        guard !groups.isEmpty, let c = saved.first(where: { $0.id == id }) else { return }
+        utilityCall(ChatOrganizer.placePrompt(c, existing: groups)) { [weak self] json in
+            guard let self, let name = json?["project"] as? String, groups[name] != nil,
+                  let i = self.saved.firstIndex(where: { $0.id == id }), self.saved[i].project == nil else { return }
+            self.saved[i].project = name
+            self.writeSaved()
+        }
+    }
+
+    /// Conversations saved before titles existed (or while titling failed): titled in one call, 30 at a time.
+    func retitleOlderConversations() {
+        guard !retitledOnce else { return }
+        retitledOnce = true
+        let batch = Array(saved.filter { $0.titled != true && $0.renamed != true && $0.messages.count >= 2 }.prefix(30))
+        guard !batch.isEmpty else { return }
+        utilityCall(ChatOrganizer.titlePrompt(batch)) { [weak self] json in
+            guard let self, let json else { return }
+            for c in batch {
+                guard let title = (json[c.id.uuidString] as? String).flatMap(ChatOrganizer.cleanTitle),
+                      let i = self.saved.firstIndex(where: { $0.id == c.id }), self.saved[i].renamed != true else { continue }
+                self.saved[i].title = title
+                self.saved[i].titled = true
+            }
+            self.writeSaved()
+        }
+    }
+
+    /// Groups the history into projects. Groups chosen by hand stay as they are; "Undo" restores the previous ones.
+    func organizeAutomatically() {
+        guard !organizing else { return }
+        let candidates = Array(saved.filter { $0.projectManual != true }.prefix(150))
+        guard candidates.count >= 2 else { return show(L("Not enough conversations to organize.")) }
+        organizing = true
+        let before = Dictionary(uniqueKeysWithValues: saved.map { ($0.id, $0.project) })
+        utilityCall(ChatOrganizer.organizePrompt(candidates, existing: projects)) { [weak self] json in
+            guard let self else { return }
+            self.organizing = false
+            guard let groups = json?["projects"] as? [[String: Any]] else {
+                return self.show(L("Automatic organization failed. Try again in a moment."))
+            }
+            let allowed = Set(candidates.map(\.id))
+            var moved = 0
+            for group in groups {
+                guard let name = (group["name"] as? String).flatMap(ChatOrganizer.cleanTitle),
+                      let ids = group["ids"] as? [String] else { continue }
+                let members = ids.compactMap(UUID.init(uuidString:)).filter(allowed.contains)
+                guard members.count >= 2 else { continue }
+                for id in members {
+                    if let i = self.saved.firstIndex(where: { $0.id == id }), self.saved[i].project != name {
+                        self.saved[i].project = name
+                        moved += 1
+                    }
+                }
+            }
+            self.writeSaved()
+            self.organizeUndo = moved > 0 ? before : nil
+            self.show(moved > 0 ? String(format: L("%d conversations grouped into projects."), moved)
+                                : L("No conversations to group for now."))
+        }
+    }
+
+    func undoOrganize() {
+        guard let before = organizeUndo else { return }
+        for i in saved.indices where saved[i].projectManual != true { saved[i].project = before[saved[i].id] ?? nil }
+        organizeUndo = nil
         writeSaved()
     }
 
@@ -1228,6 +1366,7 @@ final class ChatSession: ObservableObject {
         if kept { persist() }
         resetIdleTimer()
         prepareHandoffIfNeeded()
+        titleIfNeeded()
     }
 
     /// Near its usage limit, the agent writes a brief for the one that will take over: the user's directives and
@@ -1305,11 +1444,15 @@ final class ChatSession: ObservableObject {
         guard !messages.isEmpty else { return }
         let previous = saved.first { $0.id == conversationID }
         let first = messages.first { $0.role == .user }.map { $0.text.replacingOccurrences(of: "\n", with: " ") }
-        let title = previous?.renamed == true ? previous!.title : first.map { String($0.prefix(60)) } ?? "Conversation"
+        let title = previous?.renamed == true || previous?.titled == true ? previous!.title
+            : first.map { String($0.prefix(60)) } ?? "Conversation"
         var c = SavedConversation(id: conversationID, title: title, date: Date(), agent: agent.rawValue, model: model,
                                   sessionID: sessionID, messages: messages, effort: effort)
         c.pinned = previous?.pinned
         c.renamed = previous?.renamed
+        c.titled = previous?.titled
+        c.project = previous?.project
+        c.projectManual = previous?.projectManual
         c.handoff = handoffNote
         saved.removeAll { $0.id == conversationID }
         saved.insert(c, at: 0)

@@ -40,6 +40,8 @@ The host name (`notch`) is ignored.
 | `POST` | `/chat` | Plain text | Sends a message in the chat (opened if needed) |
 | `GET` | `/chat` | — | Chat state, model, effort, messages and any availability reason |
 | `DELETE` | `/chat` | — | Closes the chat |
+| `POST` | `/chat/organize` | — | Groups saved chats into projects, in Notch's interface only |
+| `POST` | `/usage/claude` | Claude Code status line JSON | Updates Claude's 5-hour and weekly usage (sent by `notch-statusline`) |
 | `POST` | `/hide`, `/show`, `/quit` | — | Hides or shows the island, quits Notch |
 
 Requests must be complete within 3 seconds, except deferred replies, which wait for the decision.

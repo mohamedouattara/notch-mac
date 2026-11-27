@@ -10,7 +10,14 @@ struct ModelUsageView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text(L("Model usage")).font(.headline)
+                HStack {
+                    Text(L("Model usage")).font(.headline)
+                    Spacer()
+                    if usage.refreshing { ProgressView().controlSize(.small) }
+                    Button { usage.refreshNow() } label: { Label(L("Refresh"), systemImage: "arrow.clockwise") }
+                        .controlSize(.small)
+                        .help(L("Codex: read again from its logs. Claude: one tiny Haiku request returns the current windows."))
+                }
                 Text(L("Tokens used in Notch since launch. Codex updates after each turn."))
                     .font(.caption).foregroundStyle(.secondary)
                 if usage.counts.isEmpty {
@@ -40,6 +47,7 @@ struct ModelUsageView: View {
                             }
                         }
                     }
+                    resetInfo(agent)
                     if limits.isEmpty {
                         Text(L("No recent quota data from this provider.")).font(.caption).foregroundStyle(.secondary)
                     } else {
@@ -72,7 +80,28 @@ struct ModelUsageView: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: 315, height: 340)
+        .frame(width: 340, height: 420)
+        .onAppear { usage.refreshFromDisk() }
+    }
+
+    /// Resets and credits: what the CLIs expose, and the provider page where a reset is used.
+    @ViewBuilder private func resetInfo(_ agent: AIAgent) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if agent == .claudeCode {
+                switch usage.claudeUnusedReset {
+                case true?: Label(L("An unused limit reset is available"), systemImage: "gift").foregroundStyle(.green)
+                case false?: Label(L("No unused limit reset"), systemImage: "gift")
+                case nil: Label(L("Reset balance: not reported by Claude Code"), systemImage: "gift")
+                }
+            } else if let plan = usage.codexPlan {
+                Label([plan.plan.map { L("Plan") + " " + $0.capitalized }, plan.credits.map { String(format: L("Credits: %@"), $0) }]
+                        .compactMap { $0 }.joined(separator: " · "), systemImage: "creditcard")
+            }
+            Link(destination: URL(string: agent == .codex ? "https://chatgpt.com/codex/settings/usage" : "https://claude.ai/settings/usage")!) {
+                Label(L("Manage usage and resets"), systemImage: "arrow.up.right.square")
+            }
+        }
+        .font(.caption).foregroundStyle(.secondary)
     }
 
     private func window(_ value: String) -> String {

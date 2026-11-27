@@ -52,6 +52,11 @@ final class ModelUsage: ObservableObject {
 
     @Published private(set) var counts: [Model: TokenCounts] = [:]
     @Published private(set) var limits: [AIAgent: [String: Limit]] = [:]
+    /// Codex subscription and credit balance, from its session logs.
+    @Published private(set) var codexPlan: (plan: String?, credits: String?)?
+    /// Claude: an unused limit reset is available on the account (Claude Code's own cache; nil when unknown).
+    @Published private(set) var claudeUnusedReset: Bool?
+    @Published private(set) var refreshing = false
 
     private static let storeKey = "usageLimits"
 
@@ -67,15 +72,94 @@ final class ModelUsage: ObservableObject {
 
     func refreshFromDisk() {
         Task.detached(priority: .utility) {
+            let unused = Self.claudeUnusedResetFromCache()
+            await MainActor.run { ModelUsage.shared.claudeUnusedReset = unused }
             guard let latest = CodexUsageLog.latest() else { return }
-            await MainActor.run { for limit in latest.limits { ModelUsage.shared.updateLimit(limit, agent: .codex) } }
+            await MainActor.run {
+                for limit in latest.limits { ModelUsage.shared.updateLimit(limit, agent: .codex) }
+                if latest.plan != nil || latest.credits != nil { ModelUsage.shared.codexPlan = (latest.plan, latest.credits) }
+            }
+        }
+        startWatchingCodex()
+    }
+
+    /// "Refresh": Codex is read again from its logs; Claude answers one tiny Haiku request, whose reply carries the
+    /// current windows (a negligible share of the 5-hour window). At most once a minute.
+    private var lastProbe: Date?
+    private var probe: CLIRunner?
+    func refreshNow() {
+        refreshFromDisk()
+        guard probe == nil, lastProbe.map({ Date().timeIntervalSince($0) > 60 }) ?? true,
+              CLIRunner.executable("claude") != nil else { return }
+        lastProbe = Date()
+        refreshing = true
+        let runner = CLIRunner()
+        probe = runner
+        runner.run(agent: .claudeCode, model: "haiku", instructions: "", input: "Reply with: ok",
+                   onText: { _ in }, onFinish: { _ in DispatchQueue.main.async {
+                       ModelUsage.shared.probe = nil
+                       ModelUsage.shared.refreshing = false
+                   } })
+    }
+
+    /// `unusedLimitResetStatusCache` of ~/.claude.json, written by Claude Code when it checks the account.
+    nonisolated static func claudeUnusedResetFromCache() -> Bool? {
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude.json")
+        guard let data = try? Data(contentsOf: url),
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let cache = root["unusedLimitResetStatusCache"] as? [String: Any],
+              let holds = cache["holdsUnusedReset"] as? Bool else { return nil }
+        if let until = cache["validUntil"] as? Double, Date(timeIntervalSince1970: until / 1000) < Date() { return nil }
+        return holds
+    }
+
+    /// Claude Code status line (`notch-statusline`): `rate_limits.five_hour` / `seven_day`, shares in percent.
+    func updateFromStatusLine(_ json: [String: Any]) {
+        guard let rates = json["rate_limits"] as? [String: Any] else { return }
+        for (name, value) in rates where name == "five_hour" || name == "seven_day" {
+            guard let w = value as? [String: Any], let used = w["used_percentage"] as? Double, (0...100).contains(used) else { continue }
+            let reset = (w["resets_at"] as? Double).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil }
+            updateLimit(.init(window: name, fraction: used / 100, resetsAt: reset, reached: used >= 100), agent: .claudeCode)
         }
     }
 
-    /// Live windows of an agent (not reset yet), short window first.
+    // MARK: Codex: live, from its session logs (any client), on file system events only
+
+    private var codexStream: FSEventStreamRef?
+
+    private func startWatchingCodex() {
+        guard codexStream == nil else { return }
+        let home = ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
+        let sessions = home.appendingPathComponent("sessions").path
+        guard FileManager.default.fileExists(atPath: sessions) else { return }
+        var context = FSEventStreamContext()
+        let callback: FSEventStreamCallback = { _, _, count, paths, _, _ in
+            let list = Unmanaged<CFArray>.fromOpaque(paths).takeUnretainedValue() as? [String] ?? []
+            guard let file = list.prefix(count).last(where: { $0.hasSuffix(".jsonl") }) else { return }
+            DispatchQueue.global(qos: .utility).async {
+                guard let log = CodexUsageLog.read(file: URL(fileURLWithPath: file)), !log.limits.isEmpty else { return }
+                DispatchQueue.main.async { for limit in log.limits { ModelUsage.shared.updateLimit(limit, agent: .codex) } }
+            }
+        }
+        // 3 s latency: a busy Codex session writes often; one read per burst is enough.
+        guard let stream = FSEventStreamCreate(nil, callback, &context, [sessions] as CFArray,
+                                               FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 3,
+                                               UInt32(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes))
+        else { return }
+        FSEventStreamSetDispatchQueue(stream, DispatchQueue.global(qos: .utility))
+        FSEventStreamStart(stream)
+        codexStream = stream
+    }
+
+    /// Windows of an agent, short window first. A window whose reset time has passed is shown at 0 %: it restarted,
+    /// and the next request will say when it ends.
     func windows(_ agent: AIAgent) -> [Limit] {
         let now = Date()
-        return (limits[agent] ?? [:]).values.filter { $0.resetsAt.map { $0 > now } ?? true }
+        return (limits[agent] ?? [:]).values.map { l in
+            guard let reset = l.resetsAt, reset <= now else { return l }
+            return Limit(window: l.window, fraction: 0, resetsAt: nil, reached: false, observedAt: reset)
+        }
             .sorted { ($0.isShort ? 0 : $0.isWeekly ? 2 : 1, $0.window) < ($1.isShort ? 0 : $1.isWeekly ? 2 : 1, $1.window) }
     }
 
@@ -109,6 +193,9 @@ final class ModelUsage: ObservableObject {
 struct CodexUsageLog {
     var totals: TokenCounts?
     var limits: [ModelUsage.Limit] = []
+    /// Subscription and credit balance reported with the limits ("plus", credits "0").
+    var plan: String?
+    var credits: String?
 
     static func counts(_ usage: [String: Any]) -> TokenCounts {
         .init(input: TokenCounts.tokens(usage, "input_tokens"),
@@ -141,14 +228,14 @@ struct CodexUsageLog {
     static func latest() -> Self? {
         let home = ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
-        let calendar = Calendar(identifier: .gregorian)
+        // A resumed session keeps writing in the folder of the day it started: sort by modification date.
         var files: [(URL, Date)] = []
-        for offset in [0, -1] {
-            guard let day = calendar.date(byAdding: .day, value: offset, to: Date()) else { continue }
-            let p = calendar.dateComponents([.year, .month, .day], from: day)
-            let folder = home.appendingPathComponent(String(format: "sessions/%04d/%02d/%02d", p.year ?? 0, p.month ?? 0, p.day ?? 0))
-            for url in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
-                files.append((url, (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast))
+        let recent = Date().addingTimeInterval(-8 * 86_400)
+        let keys: [URLResourceKey] = [.contentModificationDateKey]
+        if let e = FileManager.default.enumerator(at: home.appendingPathComponent("sessions"), includingPropertiesForKeys: keys) {
+            for case let url as URL in e where url.pathExtension == "jsonl" {
+                let date = (try? url.resourceValues(forKeys: Set(keys)).contentModificationDate) ?? .distantPast
+                if date > recent { files.append((url, date)) }
             }
         }
         for (file, _) in files.sorted(by: { $0.1 > $1.1 }).prefix(5) {
@@ -174,6 +261,10 @@ struct CodexUsageLog {
                 snapshot.totals = counts(usage)
             }
             if snapshot.limits.isEmpty, let rates = payload["rate_limits"] as? [String: Any] {
+                snapshot.plan = rates["plan_type"] as? String
+                if let credits = rates["credits"] as? [String: Any] {
+                    snapshot.credits = credits["unlimited"] as? Bool == true ? "∞" : credits["balance"] as? String
+                }
                 snapshot.limits = ["primary", "secondary"].compactMap { key in
                     guard let window = rates[key] as? [String: Any], let minutes = window["window_minutes"] as? Int,
                           let used = window["used_percent"] as? Double, (0...100).contains(used) else { return nil }

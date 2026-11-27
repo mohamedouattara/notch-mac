@@ -114,22 +114,38 @@ enum PaletteItem: Identifiable {
     }
 }
 
-/// Saved conversations grouped as in ChatGPT or Claude: pinned, today, yesterday, previous 7 days, older.
+/// Saved conversations grouped as in ChatGPT or Claude: pinned, projects, then today, yesterday, previous 7 days, older.
+/// Projects exist in the interface only. A folded project keeps its header and hides its conversations.
 enum HistorySections {
-    static func group(_ saved: [SavedConversation], now: Date = Date()) -> [(title: String, items: [SavedConversation])] {
+    struct Section {
+        let title: String
+        let project: String?
+        let count: Int
+        let items: [SavedConversation]
+    }
+
+    static func group(_ saved: [SavedConversation], collapsed: Set<String> = [], now: Date = Date()) -> [Section] {
         let calendar = Calendar.current
         var pinned: [SavedConversation] = [], today: [SavedConversation] = [], yesterday: [SavedConversation] = []
         var week: [SavedConversation] = [], older: [SavedConversation] = []
+        var projects: [String: [SavedConversation]] = [:]
         let weekAgo = calendar.date(byAdding: .day, value: -7, to: calendar.startOfDay(for: now)) ?? now
         for c in saved.sorted(by: { $0.date > $1.date }) {
             if c.pinned == true { pinned.append(c) }
+            else if let project = c.project { projects[project, default: []].append(c) }
             else if calendar.isDateInToday(c.date) { today.append(c) }
             else if calendar.isDateInYesterday(c.date) { yesterday.append(c) }
             else if c.date >= weekAgo { week.append(c) }
             else { older.append(c) }
         }
-        return [(L("Pinned"), pinned), (L("Today"), today), (L("Yesterday"), yesterday),
-                (L("Previous 7 days"), week), (L("Older"), older)].filter { !$0.items.isEmpty }
+        var sections = [Section(title: L("Pinned"), project: nil, count: pinned.count, items: pinned)]
+        for name in projects.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
+            let items = projects[name]!
+            sections.append(Section(title: name, project: name, count: items.count, items: collapsed.contains(name) ? [] : items))
+        }
+        sections += [(L("Today"), today), (L("Yesterday"), yesterday), (L("Previous 7 days"), week), (L("Older"), older)]
+            .map { Section(title: $0.0, project: nil, count: $0.1.count, items: $0.1) }
+        return sections.filter { $0.count > 0 }
     }
 }
 
@@ -147,6 +163,9 @@ struct HomePalette: View {
     @FocusState private var renameFocused: Bool
     /// Conversation whose deletion waits for confirmation (list of what it left on the Mac).
     @State private var deleting: SavedConversation?
+    /// Conversation getting a new project name (inline field).
+    @State private var projectFor: UUID?
+    @State private var projectText = ""
 
 
     var body: some View {
@@ -157,8 +176,10 @@ struct HomePalette: View {
                         if chat.saved.isEmpty {
                             EmptyChat()
                         } else {
-                            ForEach(sections, id: \.title) { section in
-                                sectionHeader(section.title)
+                            organizeBar
+                            ForEach(sections, id: \.key) { section in
+                                if let project = section.project { projectHeader(project, count: section.count) }
+                                else { sectionHeader(section.title) }
                                 ForEach(Array(section.items.enumerated()), id: \.element.id) { i, c in
                                     row(.conversation(c, excerpt: nil), index: section.start + i)
                                 }
@@ -191,15 +212,61 @@ struct HomePalette: View {
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.9), value: deleting?.id)
+        .onAppear { chat.retitleOlderConversations() }
     }
 
     /// Sections with the index of their first row, in the same order as the flat list used by the keyboard.
-    private var sections: [(title: String, start: Int, items: [SavedConversation])] {
+    private var sections: [(key: String, title: String, project: String?, count: Int, start: Int, items: [SavedConversation])] {
         var start = 0
-        return HistorySections.group(chat.saved).map { section in
+        return HistorySections.group(chat.saved, collapsed: chat.collapsedProjects).map { section in
             defer { start += section.items.count }
-            return (section.title, start, section.items)
+            return ((section.project.map { "project:" + $0 } ?? section.title), section.title, section.project, section.count, start, section.items)
         }
+    }
+
+    /// Automatic organization into projects (interface only), the auto mode for new chats, and undo.
+    private var organizeBar: some View {
+        HStack(spacing: 6) {
+            Spacer()
+            if chat.organizing {
+                ProgressView().controlSize(.mini)
+                Text(L("Organizing…")).font(.system(size: 10.5)).foregroundStyle(.ink.opacity(0.55))
+            } else if chat.organizeUndo != nil {
+                Button(L("Undo organization")) { chat.undoOrganize() }
+                    .buttonStyle(.plain).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.ink.opacity(0.6))
+            }
+            Menu {
+                Button(L("Organize into projects now")) { chat.organizeAutomatically() }
+                Toggle(L("Auto-organize new chats"), isOn: $chat.autoOrganize)
+                if chat.organizeUndo != nil { Button(L("Undo organization")) { chat.undoOrganize() } }
+            } label: {
+                Label(L("Organize"), systemImage: "folder.badge.gearshape").font(.system(size: 10.5, weight: .semibold))
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .foregroundStyle(.ink.opacity(0.6))
+            .help(L("Group your chats by project, in Notch only (no files are moved)"))
+        }
+        .padding(.horizontal, 14).padding(.top, 2)
+    }
+
+    private func projectHeader(_ name: String, count: Int) -> some View {
+        let folded = chat.collapsedProjects.contains(name)
+        return Button { withAnimation(.easeOut(duration: 0.15)) { chat.toggleProjectFolded(name) } } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                    .rotationEffect(.degrees(folded ? 0 : 90))
+                Image(systemName: folded ? "folder" : "folder.fill").foregroundStyle(Color(nsColor: .systemPurple).opacity(0.85))
+                Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.ink.opacity(0.85)).lineLimit(1)
+                Text("\(count)").font(.system(size: 10, weight: .medium)).foregroundStyle(.ink.opacity(0.45))
+                Spacer()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.ink.opacity(0.6))
+        .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 2)
+        .accessibilityLabel(name)
+        .accessibilityValue(folded ? L("Folded") : L("Open"))
     }
 
     private func sectionHeader(_ title: String) -> some View {
@@ -226,7 +293,17 @@ struct HomePalette: View {
     }
 
     @ViewBuilder private func conversationRow(_ c: SavedConversation, excerpt: String?, selected: Bool) -> some View {
-        if renaming == c.id {
+        if projectFor == c.id {
+            TextField(L("New project name"), text: $projectText)
+                .textFieldStyle(.plain).font(.system(size: 12)).foregroundStyle(.ink)
+                .focused($renameFocused)
+                .onSubmit { chat.setProject(c.id, to: projectText); projectFor = nil }
+                .onExitCommand { projectFor = nil }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 7).fill(.ink.opacity(0.14)))
+                .padding(.horizontal, 8)
+                .onAppear { renameFocused = true }
+        } else if renaming == c.id {
             TextField(L("Title"), text: $renameText)
                 .textFieldStyle(.plain).font(.system(size: 12)).foregroundStyle(.ink)
                 .focused($renameFocused)
@@ -252,6 +329,14 @@ struct HomePalette: View {
             .contextMenu {
                 Button(c.pinned == true ? L("Unpin") : L("Pin")) { chat.togglePin(c.id) }
                 Button(L("Rename")) { renameText = c.title; renaming = c.id }
+                Menu(L("Move to project")) {
+                    ForEach(chat.projects.filter { $0 != c.project }, id: \.self) { name in
+                        Button(name) { chat.setProject(c.id, to: name) }
+                    }
+                    if !chat.projects.isEmpty { Divider() }
+                    Button(L("New project…")) { projectText = ""; projectFor = c.id }
+                    if c.project != nil { Button(L("Remove from project")) { chat.setProject(c.id, to: nil) } }
+                }
                 Divider()
                 Button(L("Delete…"), role: .destructive) { deleting = c }
             }

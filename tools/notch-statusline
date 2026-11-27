@@ -1,0 +1,15 @@
+#!/bin/sh
+# Claude Code status line relay: sends the usage windows (rate_limits) to Notch, then runs the status line
+# the user had before (saved by configure-claude-statusline.py) so its output is unchanged. Never blocks.
+SUPPORT="$HOME/Library/Application Support/Notch"
+input=$(cat)
+case "$input" in
+  *rate_limits*)
+    printf '%s' "$input" | curl -s --max-time 0.5 --unix-socket "$SUPPORT/bus.sock" \
+      -X POST --data-binary @- http://notch/usage/claude >/dev/null 2>&1 &
+    ;;
+esac
+if [ -s "$SUPPORT/statusline-previous" ]; then
+  printf '%s' "$input" | /bin/sh -c "$(cat "$SUPPORT/statusline-previous")"
+fi
+exit 0

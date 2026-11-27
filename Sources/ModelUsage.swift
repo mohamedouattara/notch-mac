@@ -263,7 +263,7 @@ struct CodexUsageLog {
 
         private var entries: [URL: Entry] = [:]
 
-        mutating func latest(in sessions: URL) -> CodexUsageLog? {
+        mutating func latest(in sessions: URL, read: (URL) -> CodexUsageLog? = CodexUsageLog.read(file:)) -> CodexUsageLog? {
             // A resumed session keeps writing in the folder of the day it started: sort by modification date.
             let recent = Date().addingTimeInterval(-8 * 86_400)
             let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
@@ -285,7 +285,7 @@ struct CodexUsageLog {
                 let log: CodexUsageLog? = if let cached, cached.modified == file.modified, cached.size == file.size {
                     cached.log
                 } else {
-                    CodexUsageLog.read(file: file.url)
+                    read(file.url)
                 }
                 guard let log else { continue }
                 if let size = file.size { refreshed[file.url] = Entry(modified: file.modified, size: size, log: log) }

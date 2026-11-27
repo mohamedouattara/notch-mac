@@ -362,6 +362,18 @@ struct HomePalette: View {
                         smallButton("pencil", L("Rename")) { renameText = c.title; renaming = c.id }
                         smallButton("trash", L("Delete")) { deleting = c }
                     }
+                } else {
+                    // Tools this conversation used: one small icon per kind.
+                    let kinds = ToolsUsedView.Kind.allCases.filter { kind in
+                        c.messages.contains { ($0.tools ?? []).contains { ToolsUsedView.Kind.of($0) == kind } }
+                    }
+                    if !kinds.isEmpty {
+                        HStack(spacing: 4) {
+                            ForEach(kinds, id: \.self) { Image(systemName: $0.symbol) }
+                        }
+                        .font(.system(size: 10)).foregroundStyle(.ink.opacity(0.4))
+                        .help(L("Tools used"))
+                    }
                 }
             }
             .onTapGesture { onActivate(.conversation(c, excerpt: excerpt)) }

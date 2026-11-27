@@ -750,6 +750,7 @@ struct Bubble: View {
         } else {
             VStack(alignment: .leading, spacing: 7) {
                 if let notice = message.switchNotice { SwitchNotice(text: notice) }
+                if let tools = message.tools, !tools.isEmpty { ToolsUsedView(tools: tools) }
                 if let debate = message.debate { DebateBadge(result: debate) }
                 MarkdownView(text: message.text, highlightCode: !typing)
                 ForEach(message.images ?? []) { image in ChatImagePreview(artifact: image) }

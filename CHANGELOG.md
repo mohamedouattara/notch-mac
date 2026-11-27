@@ -6,6 +6,8 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 
 ### Attention and chat
 
+- Drop images or files on the notch or the chat to analyze them. Images (up to four, sent as JPEG of 1,568 px at most) go to Claude Code as image blocks and to Codex with `-i`; text, CSV, code and PDF are read as before. The file button accepts images too.
+- Simplify the chat layout: one header line with the model menu, and a single composer card holding the field and a quiet row of tools (attachments, Web, Terminal, Ephemeral, quick actions, depth).
 - Save chats by default, as in ChatGPT or Claude, with an Ephemeral switch per conversation. Control–Option–Space brings back the last conversation when it was closed less than 30 minutes ago; Command–N or Command–K starts a new one.
 - Open the chat on a home palette: one field asks, searches titles and messages of saved chats (accents ignored), and lists history by day with pin, rename and delete. Arrow keys choose a row.
 - Type `/` for commands in French or English (`/terminal`, `/web`, `/debat`, `/ephemere`, `/traduire`…). Text after a command is sent or transformed; Tab completes.

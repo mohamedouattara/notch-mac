@@ -146,14 +146,12 @@ struct HomePalette: View {
     @State private var hovered: String?
     @FocusState private var renameFocused: Bool
 
-    private static let shortcuts: [SlashCommand] = [.terminal, .web, .debate, .ephemeral, .summarize, .translate]
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 3) {
                     if query.isEmpty {
-                        shortcutChips.padding(.bottom, 6)
                         if chat.saved.isEmpty {
                             EmptyChat()
                         } else {
@@ -186,37 +184,6 @@ struct HomePalette: View {
         return HistorySections.group(chat.saved).map { section in
             defer { start += section.items.count }
             return (section.title, start, section.items)
-        }
-    }
-
-    private var shortcutChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 6) {
-            ForEach(Self.shortcuts) { command in
-                Button { onCommand(command) } label: {
-                    Label(command.name, systemImage: active(command) ? command.symbol + ".fill" : command.symbol)
-                        .labelStyle(.titleAndIcon)
-                        .lineLimit(1).fixedSize()
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(active(command) ? Color(nsColor: .controlAccentColor) : .white.opacity(0.75))
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(Capsule().fill(.white.opacity(0.08)))
-                }
-                .buttonStyle(.plain)
-                .help(command.title)
-            }
-        }
-        .padding(.horizontal, 12)
-        }
-    }
-
-    private func active(_ command: SlashCommand) -> Bool {
-        switch command {
-        case .terminal: chat.terminalAccess
-        case .web: chat.webAccess
-        case .debate: chat.depth == .debate
-        case .ephemeral: !chat.kept
-        default: false
         }
     }
 

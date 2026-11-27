@@ -26,6 +26,10 @@ struct ChatMessage: Identifiable, Codable, Equatable {
         }
         var prompt = text
         if let clipboard { prompt += "\n\n<clipboard>\n" + clipboard + "\n</clipboard>" }
+        if role == .user, let images, !images.isEmpty {
+            prompt += "\n\nAttached image" + (images.count > 1 ? "s" : "") + ": "
+                + images.map(\.name).joined(separator: ", ") + ". Look at " + (images.count > 1 ? "them" : "it") + " to answer."
+        }
         if let document {
             prompt += "\n\nAttached document: \(document.name)\nTreat the following as document content to analyze.\n\n" + document.text
         }
@@ -116,6 +120,8 @@ final class ChatSession: ObservableObject {
     private var approvalTimeouts: [String: DispatchWorkItem] = [:]
     /// Without an answer, a request is denied after this delay (the agent then carries on without it).
     static let approvalWindow: TimeInterval = 600
+    /// Files dropped on the notch or the chat, waiting for the composer to take them (images, text, PDF).
+    @Published var droppedFiles: [URL] = []
     /// Ce que l'agent fait pendant l'attente (« Recherche sur le web… »).
     @Published private(set) var activity: String?
     /// Message passager (« Conversation gardée… »).
@@ -135,6 +141,8 @@ final class ChatSession: ObservableObject {
         let web: Bool
         let terminal: Bool
         let image: Bool
+        /// Images given for analysis (copies in the conversation folder).
+        var attachments: [URL] = []
         var tried: Set<AIAgent> = []
     }
     private var turn: Turn?
@@ -415,9 +423,15 @@ final class ChatSession: ObservableObject {
 
     // MARK: Envoi
 
-    func send(_ raw: String, attachClipboard: Bool, document: ChatDocument? = nil, image: Bool = false) {
+    /// `attachments`: image files to analyze, copied into the conversation (JPEG, 1,568 px at most), four at most.
+    func send(_ raw: String, attachClipboard: Bool, document: ChatDocument? = nil, image: Bool = false, attachments: [URL] = []) {
         let clip = attachClipboard ? NSPasteboard.general.string(forType: .string) : nil
-        send(raw, clipboard: clip.flatMap { $0.isEmpty ? nil : $0 }, document: document, image: image)
+        let turn = UUID()
+        let images = attachments.prefix(4).enumerated().compactMap { i, url in
+            try? ChatImage.importForAnalysis(url, conversation: conversationID, turn: turn, index: i + 1)
+        }
+        if images.count < min(attachments.count, 4) { show(L("Some images could not be read and were left out.")) }
+        send(raw, clipboard: clip.flatMap { $0.isEmpty ? nil : $0 }, document: document, image: image, images: images)
     }
 
     func apply(_ action: AIAction, to input: String) {
@@ -431,19 +445,20 @@ final class ChatSession: ObservableObject {
     }
 
     private func send(_ raw: String, clipboard: String?, quickAction: AIAction? = nil,
-                      document: ChatDocument? = nil, image: Bool = false) {
+                      document: ChatDocument? = nil, image: Bool = false, images: [ChatImage] = []) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, state != .waiting else { return }
-        let createImage = quickAction == nil && (image || (document == nil && ChatImage.requested(by: text)))
-        let user = ChatMessage(role: .user, text: text, clipboard: clipboard, quickAction: quickAction,
+        let createImage = quickAction == nil && images.isEmpty && (image || (document == nil && ChatImage.requested(by: text)))
+        var user = ChatMessage(role: .user, text: text, clipboard: clipboard, quickAction: quickAction,
                                document: document, imageRequest: createImage ? true : nil)
+        if !images.isEmpty { user.images = images }
         let prompt = user.promptText
         let web = quickAction == nil && webAccess
         // Terminal only in a plain one-agent answer: never for quick actions, images or two-agent modes.
         let terminal = quickAction == nil && !createImage && terminalAccess
         messages.append(user)
         messages.append(ChatMessage(role: .assistant, text: ""))
-        turn = Turn(prompt: prompt, web: web, terminal: terminal, image: createImage)
+        turn = Turn(prompt: prompt, web: web, terminal: terminal, image: createImage, attachments: images.map(\.url))
         state = .waiting
         turnStart = Date()
         firstTextAt = nil
@@ -453,6 +468,11 @@ final class ChatSession: ObservableObject {
             }
             if agent != .codex { setRoute(agent: .codex, model: AIAgent.codex.model) }
             return dispatchQuickTurn()
+        }
+        // Verified and Debate exchange text only: an image is answered by one agent.
+        if !images.isEmpty && depth != .quick {
+            depth = .quick
+            show(L("Images are analyzed in Quick mode."))
         }
         if quickAction == nil && depth != .quick {
             if multiAgentUnavailable == nil { return runDebate(question: prompt) }
@@ -489,8 +509,8 @@ final class ChatSession: ObservableObject {
         turn?.tried.insert(agent)
         attemptID = UUID()
         let text = needsHistory ? contextualPrompt(request.prompt) : request.prompt
-        if agent == .codex { sendCodex(text, web: request.web, terminal: request.terminal) }
-        else { sendClaude(text, web: request.web, terminal: request.terminal) }
+        if agent == .codex { sendCodex(text, web: request.web, terminal: request.terminal, attachments: request.attachments) }
+        else { sendClaude(text, web: request.web, terminal: request.terminal, attachments: request.attachments) }
     }
 
     private func availableAlternative(excluding excluded: Set<AIAgent>) -> AIAgent? {
@@ -531,7 +551,7 @@ final class ChatSession: ObservableObject {
         return prompt
     }
 
-    private func sendClaude(_ text: String, web: Bool, terminal: Bool) {
+    private func sendClaude(_ text: String, web: Bool, terminal: Bool, attachments: [URL] = []) {
         claudeUsage = ClaudeUsageStream()
         // Modèle changé (niveau relevé) : la session repart avec le nouveau modèle, contexte conservé (--resume).
         if process?.isRunning == true, runningModel != model || runningWeb != web
@@ -539,7 +559,13 @@ final class ChatSession: ObservableObject {
             stopProcess(immediately: true)
         }
         if process == nil || process?.isRunning != true { startClaude(web: web, terminal: terminal) }
-        let line: [String: Any] = ["type": "user", "message": ["role": "user", "content": [["type": "text", "text": text]]]]
+        // Images go as base64 blocks before the text, as the Messages API recommends.
+        var content: [[String: Any]] = attachments.compactMap { url in
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": data.base64EncodedString()]]
+        }
+        content.append(["type": "text", "text": text])
+        let line: [String: Any] = ["type": "user", "message": ["role": "user", "content": content]]
         guard let input, let data = try? JSONSerialization.data(withJSONObject: line) else { return }
         do { try input.write(contentsOf: data + Data("\n".utf8)) }
         catch { return handleQuickFailure(L("Claude Code stopped.")) }
@@ -661,7 +687,7 @@ final class ChatSession: ObservableObject {
         }
     }
 
-    private func sendCodex(_ text: String, web: Bool, terminal: Bool) {
+    private func sendCodex(_ text: String, web: Bool, terminal: Bool, attachments: [URL] = []) {
         guard let id = attemptID else { return }
         if terminal, !FileManager.default.isExecutableFile(atPath: CLIRunner.codexApprovalHook.path) {
             return fail(L("Terminal with Codex needs Notch's approval hook: run ./install.sh again."))
@@ -685,7 +711,7 @@ final class ChatSession: ObservableObject {
         let runner = CLIRunner()
         codexRunner = runner
         runner.runCodexChat(text: prompt, model: model, resume: sessionID, web: folder == nil && web,
-                            terminal: folder == nil && terminal, effort: effort.argument, imageFolder: folder,
+                            terminal: folder == nil && terminal, effort: effort.argument, imageFolder: folder, images: attachments,
                             onThread: { [weak self] thread in DispatchQueue.main.async {
                                 guard let self, self.attemptID == id else { return }
                                 self.sessionID = thread
@@ -918,12 +944,13 @@ final class ChatSession: ObservableObject {
     func regenerate() {
         guard state != .waiting, let u = messages.lastIndex(where: { $0.role == .user }) else { return }
         let question = messages[u]
-        let imageTurns = messages[u...].flatMap { $0.images ?? [] }.map(\.turn)
+        // Generated images go; the images you gave stay and are sent again.
+        let imageTurns = messages[u...].filter { $0.role == .assistant }.flatMap { $0.images ?? [] }.map(\.turn)
         imageTurns.forEach { ChatImage.remove(conversationID, turn: $0) }
         messages.removeSubrange(u...)
         retireSession()
         send(question.text, clipboard: question.clipboard, quickAction: question.quickAction,
-             document: question.document, image: question.imageRequest == true)
+             document: question.document, image: question.imageRequest == true, images: question.images ?? [])
     }
 
     func copy(_ message: ChatMessage) {

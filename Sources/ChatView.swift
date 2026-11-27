@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import Carbon
+import UniformTypeIdentifiers
 
 /// Conversation dans l'île, à la façon de Messages : vos messages à droite, les réponses à gauche, au fil de l'eau.
 struct ChatView: View {
@@ -12,6 +13,9 @@ struct ChatView: View {
     @State private var fileLoading = false
     @State private var fileError: String?
     @State private var createImage = false
+    /// Images waiting to be sent for analysis (dropped or chosen), four at most.
+    @State private var pendingImages: [URL] = []
+    @State private var dropTargeted = false
     @State private var showUsage = false
     /// Row chosen with ↑↓ in the palette or the "/" suggestions (nil: Return sends the draft).
     @State private var selection: Int?
@@ -54,6 +58,25 @@ struct ChatView: View {
                 }
                 inputBar
             }
+        }
+        .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted, perform: drop)
+        .overlay {
+            if dropTargeted {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color(nsColor: .controlAccentColor), style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.black.opacity(0.55)))
+                    .overlay {
+                        Label(L("Drop to analyze"), systemImage: "arrow.down.doc")
+                            .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    }
+                    .padding(6)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onChange(of: chat.droppedFiles) { _, files in
+            guard !files.isEmpty else { return }
+            chat.droppedFiles = []
+            files.forEach(take)
         }
         .onChange(of: draft) { _, _ in selection = slashCommands.isEmpty ? nil : 0 }
         .onChange(of: isHome) { _, _ in selection = nil; focused = true }
@@ -136,40 +159,26 @@ struct ChatView: View {
             }
     }
 
-    /// En-tête sur deux lignes : modèle utilisé et fermeture, puis les commandes de la conversation.
+    /// One line: the model (menu), then the utilities. Everything about the message is in the composer.
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Image(systemName: "bubble.left.and.text.bubble.right.fill").foregroundStyle(Color(nsColor: .systemPurple))
-                Text(chat.label).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
-                    .lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 4)
-                iconButton("chart.bar.xaxis", L("Model usage")) { showUsage.toggle() }
-                    .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView() }
-                resizeMenu
-                iconButton("xmark", L("Close (Esc)")) { chat.close() }
+        HStack(spacing: 8) {
+            Image(systemName: "bubble.left.and.text.bubble.right.fill").foregroundStyle(Color(nsColor: .systemPurple))
+            routeMenu
+            if !chat.kept {
+                Label(L("Ephemeral"), systemImage: "eye.slash")
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(Color(nsColor: .systemPurple))
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(Color(nsColor: .systemPurple).opacity(0.18)))
+                    .fixedSize()
             }
-            HStack(spacing: 6) {
-                routeMenu
-                labelButton(chat.webAccess ? "globe.americas.fill" : "globe", "Web",
-                            help: chat.webAccess ? L("Web on: the agent can search and read pages") : L("Give web access (slower answers)"),
-                            tint: chat.webAccess ? Color(nsColor: .systemBlue) : nil) { chat.toggleWeb() }
-                labelButton(chat.terminalAccess ? "terminal.fill" : "terminal", "Terminal",
-                            help: chat.terminalAccess ? L("Terminal on: the agent can run commands on this Mac, each one approved by you")
-                                                      : L("Let the agent run commands on this Mac (you approve each one)"),
-                            tint: chat.terminalAccess ? Color(nsColor: .systemOrange) : nil) { chat.toggleTerminal() }
-                labelButton(chat.kept ? "eye" : "eye.slash", L("Ephemeral"),
-                            help: chat.kept ? L("Saved in history · click to make this conversation ephemeral")
-                                            : L("Ephemeral: not saved, erased when closed · click to save it"),
-                            tint: chat.kept ? nil : Color(nsColor: .systemPurple)) { chat.toggleEphemeral() }
-                if !isHome {
-                    labelButton("square.and.pencil", L("New"), help: L("New conversation · history and search (⌘N)")) {
-                        chat.newConversation()
-                    }
-                }
-                Spacer(minLength: 0)
-                labelButton("doc.on.doc", L("Copy"), help: L("Copy the last answer")) { chat.copyLast() }
+            Spacer(minLength: 4)
+            if !isHome {
+                iconButton("square.and.pencil", L("New conversation · history and search (⌘N)")) { chat.newConversation() }
             }
+            iconButton("chart.bar.xaxis", L("Model usage")) { showUsage.toggle() }
+                .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView() }
+            resizeMenu
+            iconButton("xmark", L("Close (Esc)")) { chat.close() }
         }
     }
 
@@ -226,144 +235,232 @@ struct ChatView: View {
                 Button(L("Retry two-agent modes")) { chat.retryMultiAgentModes() }
             }
         } label: {
-            Label(L("Model"), systemImage: "dial.medium")
-                .font(.system(size: 11, weight: .semibold))
+            Text(chat.label).lineLimit(1).truncationMode(.middle)
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.88))
         }
         .menuStyle(.borderlessButton)
-        .fixedSize()
+        .frame(maxWidth: 260, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
         .disabled(chat.state == .waiting || chat.depth != .quick)
         .help(L("Choose the model and effort for Quick chat"))
     }
 
     /// Profondeur : Rapide, Vérifié, Débat (⌘1, ⌘2, ⌘3), comme un sélecteur segmenté iOS.
-    private var depthPicker: some View {
-        HStack(spacing: 2) {
+    /// Answer depth, compact: Quick, Verified (reviewed by the other agent) or Debate. ⌘1 ⌘2 ⌘3.
+    private var depthMenu: some View {
+        Menu {
             ForEach(Array(AnswerDepth.allCases.enumerated()), id: \.element) { index, d in
                 Button { chat.selectDepth(d) } label: {
-                    Text(d.title).font(.system(size: 11, weight: .semibold))
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .foregroundStyle(chat.depth == d ? .black : .white.opacity(0.75))
-                        .background(Capsule().fill(chat.depth == d ? Color.white.opacity(0.9) : .clear))
-                        .opacity(d != .quick && chat.multiAgentUnavailable != nil ? 0.5 : 1)
+                    Label("\(d.title)  ⌘\(index + 1)", systemImage: chat.depth == d ? "checkmark" : "")
                 }
-                .buttonStyle(.plain)
-                .disabled(chat.state == .waiting || (d != .quick && chat.multiAgentUnavailable != nil))
-                .help((d != .quick ? chat.multiAgentUnavailable : nil) ?? "\(d.detail) (⌘\(index + 1))")
+                .disabled(d != .quick && chat.multiAgentUnavailable != nil)
             }
+        } label: {
+            Text(chat.depth.title)
+                .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(chat.depth == .quick ? .white.opacity(0.7) : Color(nsColor: .systemPurple))
         }
-        .padding(2)
-        .background(Capsule().fill(.white.opacity(0.1)))
-        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: chat.depth)
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(chat.state == .waiting)
+        .help(chat.depth.detail)
     }
 
+    /// Composer tool: icon only, tinted background when on.
+    private func tool(_ symbol: String, _ help: String, on: Bool = false, tint: NSColor = .controlAccentColor,
+                      action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .medium))
+                .foregroundStyle(on ? Color(nsColor: tint) : .white.opacity(0.55))
+                .frame(width: 26, height: 22)
+                .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color(nsColor: tint).opacity(0.18) : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    /// Composer as in current chat apps: the field, then one quiet row of tools, in a single card.
     private var inputBar: some View {
         VStack(alignment: .leading, spacing: 6) {
-        HStack {
-            depthPicker
-            Spacer(minLength: 6)
-            quickActionMenu
-        }
-        if let reason = chat.multiAgentUnavailable {
-            Label(reason, systemImage: "pause.circle")
-                .font(.system(size: 11)).foregroundStyle(Color(nsColor: .systemOrange))
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(reason)
-        }
-        if let fileError {
-            Label(fileError, systemImage: "exclamationmark.triangle").font(.system(size: 11))
-                .foregroundStyle(Color(nsColor: .systemOrange))
-        }
-        if let document {
-            HStack(spacing: 5) {
-                Label(document.name, systemImage: "doc.text").lineLimit(1)
-                Button { self.document = nil } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain).accessibilityLabel(L("Remove file"))
+            if let reason = chat.multiAgentUnavailable {
+                Label(reason, systemImage: "pause.circle")
+                    .font(.system(size: 11)).foregroundStyle(Color(nsColor: .systemOrange))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(reason)
             }
-            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
-        }
-        HStack(spacing: 8) {
-            iconButton("doc.on.clipboard", attach ? L("The clipboard will be attached") : L("Attach the clipboard"),
-                       tint: attach ? Color(nsColor: .controlAccentColor) : nil) { attach.toggle() }
-            iconButton("paperclip", L("Attach a file"), tint: document == nil ? nil : Color(nsColor: .controlAccentColor)) {
-                chooseDocument()
+            if let fileError {
+                Label(fileError, systemImage: "exclamationmark.triangle").font(.system(size: 11))
+                    .foregroundStyle(Color(nsColor: .systemOrange))
             }
-            .disabled(fileLoading || chat.state == .waiting)
-            iconButton("photo.badge.plus", createImage ? L("Image creation on · Codex") : L("Create an image with Codex"),
-                       tint: createImage ? Color(nsColor: .controlAccentColor) : nil) { createImage.toggle() }
-                .disabled(chat.state == .waiting)
-            TextField(isHome ? L("Ask, search your chats or type /…") : L("Ask… or type /"), text: $draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .foregroundStyle(.white)
-                .lineLimit(1...4)
-                .focused($focused)
-                .onSubmit(send)
-                .onKeyPress(keys: [.return], phases: .down) { press in
-                    if press.modifiers.contains(.option) || press.modifiers.contains(.shift) { return .ignored }
-                    if let selection, paletteItems.indices.contains(selection) { activate(paletteItems[selection]) }
-                    else { send() }
-                    return .handled
-                }
-                .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
-                    let items = paletteItems
-                    guard !items.isEmpty, !draft.contains("\n") else { return .ignored }
-                    let down = press.key == .downArrow
-                    switch selection {
-                    case nil: selection = down ? 0 : nil
-                    case let i?: selection = down ? min(i + 1, items.count - 1) : (i == 0 ? nil : i - 1)
+            VStack(alignment: .leading, spacing: 8) {
+                if document != nil || !pendingImages.isEmpty { attachmentStrip }
+                HStack(alignment: .bottom, spacing: 8) {
+                    TextField(isHome ? L("Ask, search your chats or type /…") : L("Ask… or type /"), text: $draft, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white)
+                        .lineLimit(1...4)
+                        .focused($focused)
+                        .onSubmit(send)
+                        .onKeyPress(keys: [.return], phases: .down) { press in
+                            if press.modifiers.contains(.option) || press.modifiers.contains(.shift) { return .ignored }
+                            if let selection, paletteItems.indices.contains(selection) { activate(paletteItems[selection]) }
+                            else { send() }
+                            return .handled
+                        }
+                        .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
+                            let items = paletteItems
+                            guard !items.isEmpty, !draft.contains("\n") else { return .ignored }
+                            let down = press.key == .downArrow
+                            switch selection {
+                            case nil: selection = down ? 0 : nil
+                            case let i?: selection = down ? min(i + 1, items.count - 1) : (i == 0 ? nil : i - 1)
+                            }
+                            return .handled
+                        }
+                        .onKeyPress(keys: [.tab], phases: .down) { _ in
+                            // Tab completes the "/" command so that text can follow.
+                            let commands = slashCommands
+                            guard !commands.isEmpty else { return .ignored }
+                            draft = commands[min(selection ?? 0, commands.count - 1)].name + " "
+                            return .handled
+                        }
+                        .padding(.vertical, 3)
+                    // Send, or stop while an answer is being written (as in current chat apps).
+                    Button { chat.state == .waiting ? chat.stop() : send() } label: {
+                        Image(systemName: chat.state == .waiting ? "stop.circle.fill" : "arrow.up.circle.fill")
+                            .font(.system(size: 22))
+                            .contentTransition(.symbolEffect(.replace))
+                            .foregroundStyle(chat.state == .waiting ? .white.opacity(0.85)
+                                             : draft.isEmpty ? .white.opacity(0.3) : Color(nsColor: .controlAccentColor))
                     }
-                    return .handled
+                    .buttonStyle(.plain)
+                    .disabled((draft.isEmpty && document == nil && pendingImages.isEmpty && chat.state != .waiting) || fileLoading)
+                    .help(chat.state == .waiting ? L("Stop") : L("Send"))
+                    .accessibilityLabel(chat.state == .waiting ? L("Stop") : L("Send"))
                 }
-                .onKeyPress(keys: [.tab], phases: .down) { _ in
-                    // Tab completes the "/" command so that text can follow.
-                    let commands = slashCommands
-                    guard !commands.isEmpty else { return .ignored }
-                    draft = commands[min(selection ?? 0, commands.count - 1)].name + " "
-                    return .handled
+                HStack(spacing: 2) {
+                    tool("doc.on.clipboard", attach ? L("The clipboard will be attached") : L("Attach the clipboard"), on: attach) {
+                        attach.toggle()
+                    }
+                    tool("paperclip", L("Attach images or a file (or drop them on the notch)"),
+                         on: document != nil || !pendingImages.isEmpty) { chooseDocument() }
+                        .disabled(fileLoading || chat.state == .waiting)
+                    tool("photo.badge.plus", createImage ? L("Image creation on · Codex") : L("Create an image with Codex"), on: createImage) {
+                        createImage.toggle()
+                    }
+                    .disabled(chat.state == .waiting)
+                    Divider().frame(height: 14).padding(.horizontal, 4)
+                    tool(chat.webAccess ? "globe.americas.fill" : "globe",
+                         chat.webAccess ? L("Web on: the agent can search and read pages") : L("Give web access (slower answers)"),
+                         on: chat.webAccess, tint: .systemBlue) { chat.toggleWeb() }
+                    tool("terminal", chat.terminalAccess ? L("Terminal on: the agent can run commands on this Mac, each one approved by you")
+                                                         : L("Let the agent run commands on this Mac (you approve each one)"),
+                         on: chat.terminalAccess, tint: .systemOrange) { chat.toggleTerminal() }
+                    tool("eye.slash", chat.kept ? L("Saved in history · click to make this conversation ephemeral")
+                                                : L("Ephemeral: not saved, erased when closed · click to save it"),
+                         on: !chat.kept, tint: .systemPurple) { chat.toggleEphemeral() }
+                    Spacer(minLength: 6)
+                    quickActionMenu
+                    depthMenu
                 }
-                .padding(.horizontal, 10).padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.1)))
-            // Send, or stop while an answer is being written (as in current chat apps).
-            Button { chat.state == .waiting ? chat.stop() : send() } label: {
-                Image(systemName: chat.state == .waiting ? "stop.circle.fill" : "arrow.up.circle.fill")
-                    .font(.system(size: 22))
-                    .contentTransition(.symbolEffect(.replace))
-                    .foregroundStyle(chat.state == .waiting ? .white.opacity(0.85)
-                                     : draft.isEmpty ? .white.opacity(0.3) : Color(nsColor: .controlAccentColor))
             }
-            .buttonStyle(.plain)
-            .disabled((draft.isEmpty && document == nil && chat.state != .waiting) || fileLoading)
-            .help(chat.state == .waiting ? L("Stop") : L("Send"))
-            .accessibilityLabel(chat.state == .waiting ? L("Stop") : L("Send"))
-        }
+            .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 6)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.1), lineWidth: 1))
         }
     }
 
     private func chooseDocument() {
         let picker = NSOpenPanel()
         picker.canChooseDirectories = false
-        picker.allowsMultipleSelection = false
-        picker.message = L("Choose a text file, CSV, code or a PDF with selectable text.")
+        picker.allowsMultipleSelection = true
+        picker.message = L("Choose images, a text file, CSV, code or a PDF with selectable text.")
         picker.begin { response in
-            guard response == .OK, let url = picker.url, chat.open else { return }
-            fileLoading = true
-            fileError = nil
-            Task {
-                let result = await Task.detached(priority: .userInitiated) { Result { try ChatDocument.read(url) } }.value
-                fileLoading = false
-                guard chat.open else { return }
-                switch result {
-                case .success(let selected):
-                    document = selected
-                case .failure(let error):
-                    switch error {
-                    case ChatDocument.ReadError.tooLarge: fileError = L("The file is too large to attach.")
-                    case ChatDocument.ReadError.noText: fileError = L("The file contains no extractable text.")
-                    default: fileError = L("This file could not be read as text or PDF.")
+            guard response == .OK, chat.open else { return }
+            picker.urls.forEach(take)
+        }
+    }
+
+    /// A file for the next message: images are kept as images (four at most), anything else is read as text or PDF.
+    private func take(_ url: URL) {
+        fileError = nil
+        if ChatImage.isImage(url) {
+            guard pendingImages.count < 4 else { fileError = L("Four images at most per message."); return }
+            if !pendingImages.contains(url) { pendingImages.append(url) }
+            focused = true
+            return
+        }
+        fileLoading = true
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { Result { try ChatDocument.read(url) } }.value
+            fileLoading = false
+            guard chat.open else { return }
+            switch result {
+            case .success(let selected):
+                document = selected
+            case .failure(let error):
+                switch error {
+                case ChatDocument.ReadError.tooLarge: fileError = L("The file is too large to attach.")
+                case ChatDocument.ReadError.noText: fileError = L("The file contains no extractable text.")
+                default: fileError = L("This file could not be read as text, PDF or image.")
+                }
+            }
+            focused = true
+        }
+    }
+
+    /// Drop on the chat: Finder files, or image data (from a browser or a screenshot preview), saved to a temporary file.
+    private func drop(_ providers: [NSItemProvider]) -> Bool {
+        var accepted = false
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                accepted = true
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    DispatchQueue.main.async { chat.droppedFiles.append(url) }
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                accepted = true
+                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                    guard let data else { return }
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("Dropped image \(UUID().uuidString.prefix(6))")
+                    guard (try? data.write(to: url)) != nil else { return }
+                    DispatchQueue.main.async { chat.droppedFiles.append(url) }
+                }
+            }
+        }
+        return accepted
+    }
+
+    private var attachmentStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(pendingImages, id: \.self) { url in
+                    ZStack(alignment: .topTrailing) {
+                        AttachmentThumbnail(url: url)
+                        Button { pendingImages.removeAll { $0 == url } } label: {
+                            Image(systemName: "xmark.circle.fill").font(.system(size: 13))
+                                .foregroundStyle(.white, .black.opacity(0.6))
+                        }
+                        .buttonStyle(.plain).offset(x: 4, y: -4)
+                        .accessibilityLabel(L("Remove image"))
                     }
                 }
-                focused = true
+                if let document {
+                    HStack(spacing: 5) {
+                        Label(document.name, systemImage: "doc.text").lineLimit(1)
+                        Button { self.document = nil } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).accessibilityLabel(L("Remove file"))
+                    }
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.08)))
+                }
             }
+            .padding(.top, 4).padding(.trailing, 4)
         }
     }
 
@@ -377,8 +474,8 @@ struct ChatView: View {
             }
             Menu(L("Clipboard")) { quickActions { NSPasteboard.general.string(forType: .string) ?? "" } }
         } label: {
-            Label(L("Quick actions"), systemImage: "bolt.fill")
-                .font(.system(size: 11, weight: .semibold))
+            Image(systemName: "bolt")
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.55))
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -453,14 +550,16 @@ struct ChatView: View {
             return run(parsed.command, rest: parsed.rest)
         }
         let text = draft
-        guard chat.state != .waiting, !fileLoading,
-              document != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard chat.state != .waiting, !fileLoading, document != nil || !pendingImages.isEmpty || !empty else { return }
         draft = ""
-        chat.send(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? L("Analyze this file.") : text,
-                  attachClipboard: attach, document: document, image: createImage)
+        let fallback = !pendingImages.isEmpty && document == nil
+            ? (pendingImages.count > 1 ? L("Analyze these images.") : L("Analyze this image.")) : L("Analyze this file.")
+        chat.send(empty ? fallback : text, attachClipboard: attach, document: document, image: createImage, attachments: pendingImages)
         attach = false
         createImage = false
         document = nil
+        pendingImages = []
         fileError = nil
     }
 
@@ -528,6 +627,35 @@ struct ApprovalCard: View {
     }
 }
 
+/// Small preview of an image to analyze, decoded at thumbnail size only.
+struct AttachmentThumbnail: View {
+    let url: URL
+    var size: CGFloat = 44
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image { Image(nsImage: image).resizable().scaledToFill() }
+            else { Image(systemName: "photo").foregroundStyle(.white.opacity(0.5)) }
+        }
+        .frame(width: size, height: size)
+        .background(.white.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .help(url.lastPathComponent)
+        .task(id: url) {
+            image = await Task.detached(priority: .utility) { () -> NSImage? in
+                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                      let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                          kCGImageSourceCreateThumbnailFromImageAlways: true,
+                          kCGImageSourceCreateThumbnailWithTransform: true,
+                          kCGImageSourceThumbnailMaxPixelSize: 192,
+                      ] as CFDictionary) else { return nil }
+                return NSImage(cgImage: cg, size: .zero)
+            }.value
+        }
+    }
+}
+
 struct Bubble: View {
     let message: ChatMessage
     let typing: Bool
@@ -542,6 +670,11 @@ struct Bubble: View {
                     }
                     if let document = message.document {
                         Label(document.name, systemImage: "paperclip").font(.system(size: 11, weight: .semibold))
+                    }
+                    if let images = message.images, !images.isEmpty {
+                        HStack(spacing: 4) {
+                            ForEach(images) { image in AttachmentThumbnail(url: image.url, size: 64) }
+                        }
                     }
                     Text(message.text + (message.clipboard != nil ? "\n📋 " + L("clipboard attached") : ""))
                         .font(.system(size: 12.5))

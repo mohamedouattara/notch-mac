@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import UniformTypeIdentifiers
 
 struct ChatImage: Codable, Identifiable, Equatable {
     let conversation: UUID
@@ -21,6 +22,33 @@ struct ChatImage: Codable, Identifiable, Equatable {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         return folder
+    }
+
+    /// Image given by the user for analysis (drop, file picker): copied into the conversation as a JPEG,
+    /// at most 1,568 px on its longest side (what the models read at full detail; smaller payload, any input format).
+    static func importForAnalysis(_ source: URL, conversation: UUID, turn: UUID, index: Int) throws -> Self {
+        guard let input = CGImageSourceCreateWithURL(source as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let image = CGImageSourceCreateThumbnailAtIndex(input, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: 1568,
+              ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
+        let folder = try prepare(conversation, turn: turn)
+        let base = source.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "/", with: "-")
+        let name = String(format: "%02d-%@.jpg", index, String(base.prefix(60)))
+        let url = folder.appendingPathComponent(name)
+        guard let output = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        CGImageDestinationAddImage(output, image, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        guard CGImageDestinationFinalize(output) else { throw CocoaError(.fileWriteUnknown) }
+        return .init(conversation: conversation, turn: turn, name: name)
+    }
+
+    /// True for files the chat sends as images rather than as text.
+    static func isImage(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType)?.conforms(to: .image)
+            ?? UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) ?? false
     }
 
     static func remove(_ conversation: UUID, turn: UUID? = nil) {

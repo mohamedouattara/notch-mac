@@ -211,6 +211,13 @@ final class IslandController {
         let sensorView = SensorView()
         sensorView.onEnter = { [weak self] in self?.mouseEnteredIsland() }
         sensorView.onExit = { [weak self] in self?.pending?.cancel() }   // simple passage : on n'ouvre pas
+        // A file dragged onto the notch opens the chat, which then takes the drop; a quick release lands here.
+        sensorView.onDragEnter = { [weak self] in self?.openChat() }
+        sensorView.onDrop = { [weak self] urls in
+            guard let self else { return }
+            self.openChat()
+            self.chat.droppedFiles.append(contentsOf: urls)
+        }
         sensorView.onClick = { [weak self] in
             guard let self else { return }
             if self.store.visible.isEmpty && self.store.agentRequests.isEmpty { self.openChat() }
@@ -589,6 +596,8 @@ final class IslandController {
 
 /// Capteur invisible : signale l'entrée et la sortie de la souris (zone de suivi, aucun calcul sinon).
 final class SensorView: NSView {
+    var onDragEnter: (() -> Void)?
+    var onDrop: (([URL]) -> Void)?
     var onEnter: (() -> Void)?
     var onExit: (() -> Void)?
     var onClick: (() -> Void)?
@@ -601,6 +610,23 @@ final class SensorView: NSView {
         let a = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
         addTrackingArea(a)
         area = a
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        registerForDraggedTypes([.fileURL])
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        onDragEnter?()
+        return .copy
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        guard !urls.isEmpty else { return false }
+        onDrop?(urls)
+        return true
     }
 
     override func mouseEntered(with event: NSEvent) { onEnter?() }

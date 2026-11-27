@@ -175,11 +175,11 @@ final class CLIRunner {
 
     /// Conversation avec Codex : un appel par message, en reprenant la session (`codex exec resume`).
     func runCodexChat(text: String, model: String, resume: String?, web: Bool = false, terminal: Bool = false,
-                      effort: String? = nil, imageFolder: URL? = nil,
+                      effort: String? = nil, imageFolder: URL? = nil, images: [URL] = [],
                       onThread: @escaping (String) -> Void,
                       onText: @escaping (String) -> Void, onFinish: @escaping (String?) -> Void) {
         run(agent: .codex, model: model, instructions: "", input: text, web: web, terminal: terminal, effort: effort,
-            codexResume: resume, onThread: onThread, imageFolder: imageFolder, onText: onText, onFinish: onFinish)
+            codexResume: resume, onThread: onThread, imageFolder: imageFolder, images: images, onText: onText, onFinish: onFinish)
     }
 
     /// `web` enables the provider's web tools for this request.
@@ -190,7 +190,7 @@ final class CLIRunner {
              effort: String? = nil,
              codexResume: String? = nil,
              onThread: ((String) -> Void)? = nil,
-             imageFolder: URL? = nil, trackUsage: Bool = true,
+             imageFolder: URL? = nil, images: [URL] = [], trackUsage: Bool = true,
              onText: @escaping (String) -> Void, onFinish: @escaping (String?) -> Void) {
         let name = agent.cliName
         guard let path = Self.executable(name) else {
@@ -235,6 +235,7 @@ final class CLIRunner {
             args += ["-c", web ? "web_search=\"live\"" : "web_search=\"disabled\""]
             args += CodexConfig.lightweightOverrides()
             if !model.isEmpty { args += ["-m", model] }
+            for image in images { args += ["-i", image.path] }   // images to analyze, attached to the prompt
             args.append("-")
             p.arguments = args
             stdinText = instructions.isEmpty ? input : instructions + "\n\n<texte>\n" + input + "\n</texte>"

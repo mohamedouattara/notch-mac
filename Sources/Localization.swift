@@ -107,6 +107,8 @@ private let frenchStrings: [String: String] = [
         "Try a demo activity": "Essayer une activité de démo",
         "Choose the model and effort for Quick chat": "Choisir le modèle et l’effort du mode Rapide",
         "Continuing with %@ · conversation kept": "Suite avec %@ · contexte conservé",
+        "%@ usage limit reached · continuing with %@ · conversation kept": "Limite d’usage de %@ atteinte · suite avec %@ · contexte conservé",
+        "Model switched": "Modèle changé",
         "Default effort": "Effort par défaut",
         "Demand level": "Niveau d’exigence",
         "Extra high effort": "Effort très élevé",

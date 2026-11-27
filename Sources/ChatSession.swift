@@ -19,6 +19,8 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var images: [ChatImage]? = nil
     var document: ChatDocument? = nil
     var imageRequest: Bool? = nil
+    /// Set when this answer comes from another agent because the first one hit its usage limit.
+    var switchNotice: String? = nil
 
     var promptText: String {
         if let quickAction {
@@ -490,6 +492,12 @@ final class ChatSession: ObservableObject {
             tier = d.tier
             setRoute(agent: .claudeCode, model: d.model)
             label = "Auto · \(d.tier.title) → \(TaskRouter.modelTitle(d.model)) · \(d.reason)"
+        } else if auto, agent == .codex, limitedAgents.contains(.claudeCode) {
+            // Claude still limited: Codex answers at the level the task needs (the effort only goes up).
+            let d = TaskRouter.decide(action: quickAction, text: quickAction == nil ? prompt : text, minimum: tier, forced: forcedTier)
+            tier = d.tier
+            let needed: ChatEffort = d.tier == .demanding ? .xhigh : d.tier == .light ? .medium : .high
+            if (ChatEffort.allCases.firstIndex(of: effort) ?? 0) < (ChatEffort.allCases.firstIndex(of: needed) ?? 0) { effort = needed }
         }
         if missingAgents.contains(agent), let alternative = availableAlternative(excluding: [agent]) {
             setRoute(agent: alternative, model: alternative.model)
@@ -513,6 +521,25 @@ final class ChatSession: ObservableObject {
         else { sendClaude(text, web: request.web, terminal: request.terminal, attachments: request.attachments) }
     }
 
+    /// Same level on the other side: Opus ↔ the flagship Codex model at high effort or more; Sonnet ↔ the flagship at
+    /// medium effort; Haiku ↔ low effort. An effort chosen by the user is kept as it is.
+    private func equivalentRoute(from previous: AIAgent, model current: String, to alternative: AIAgent) -> (model: String, effort: ChatEffort) {
+        let level: ChatEffort
+        switch (previous, current) {
+        case (.claudeCode, "opus"), (.claudeCode, ""): level = tier == .demanding ? .xhigh : .high
+        case (.claudeCode, "haiku"): level = .low
+        case (.claudeCode, _): level = .medium
+        default: level = effort == .automatic ? .high : effort
+        }
+        let kept = effort == .automatic ? level : effort
+        if alternative == .codex {
+            let available = CodexConfig.availableModels().map(\.id)
+            let flagship = available.contains(DebateEngine.codexModel) ? DebateEngine.codexModel : (available.first ?? "")
+            return (flagship, kept)
+        }
+        return ([.low].contains(kept) ? "sonnet" : "opus", effort == .automatic ? .automatic : kept)
+    }
+
     private func availableAlternative(excluding excluded: Set<AIAgent>) -> AIAgent? {
         AIAgent.chatAgents.first { !excluded.contains($0) && !missingAgents.contains($0) && !limitedAgents.contains($0) }
     }
@@ -521,16 +548,27 @@ final class ChatSession: ObservableObject {
         guard AgentUsageLimit.matches(error) else { return fail(error) }
         limitedAgents.insert(agent)
         guard let turn, !turn.image, let alternative = availableAlternative(excluding: turn.tried) else { return fail(error) }
-        activateFallback(alternative, model: alternative.model)
+        activateFallback(alternative, model: nil)
         dispatchQuickTurn()
     }
 
-    private func activateFallback(_ alternative: AIAgent, model: String) {
+    /// Switches to the other agent when one hits its usage limit, at the same level of intelligence and effort
+    /// (model nil: the equivalent model is chosen). The answer carries a visible notice of the switch.
+    private func activateFallback(_ alternative: AIAgent, model: String?) {
+        let previous = agent
+        let route = model.map { (model: $0, effort: effort) } ?? equivalentRoute(from: previous, model: self.model, to: alternative)
         discardPendingText()
-        if messages.last?.role == .assistant { messages[messages.count - 1].text = "" }
         depth = .quick
-        setRoute(agent: alternative, model: model)
-        show(String(format: L("Continuing with %@ · conversation kept"), alternative.title))
+        effort = route.effort
+        setRoute(agent: alternative, model: route.model)
+        let modelTitle = route.model.isEmpty ? alternative.modelLabel
+            : (alternative.models.first { $0.id == route.model }?.title ?? route.model)
+        let notice = String(format: L("%@ usage limit reached · continuing with %@ · conversation kept"), previous.title,
+                            [alternative.title, modelTitle, effort == .automatic ? nil : effort.title].compactMap { $0 }.joined(separator: " · "))
+        if messages.last?.role == .assistant {
+            messages[messages.count - 1].text = ""
+            messages[messages.count - 1].switchNotice = notice
+        }
         firstTextAt = nil
         activity = nil
     }

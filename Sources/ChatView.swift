@@ -700,6 +700,7 @@ struct Bubble: View {
                 .font(.system(size: 14, weight: .bold)).foregroundStyle(.white.opacity(0.7)).padding(.vertical, 4)
         } else {
             VStack(alignment: .leading, spacing: 7) {
+                if let notice = message.switchNotice { SwitchNotice(text: notice) }
                 if let debate = message.debate { DebateBadge(result: debate) }
                 MarkdownView(text: message.text, highlightCode: !typing)
                 ForEach(message.images ?? []) { image in ChatImagePreview(artifact: image) }
@@ -709,6 +710,24 @@ struct Bubble: View {
             .foregroundStyle(.white.opacity(0.95))
             .textSelection(.enabled)
         }
+    }
+}
+
+/// Above an answer given by the other agent after a usage limit: what happened, in one glance.
+struct SwitchNotice: View {
+    let text: String
+    @Environment(\.chatTextSize) private var size
+
+    var body: some View {
+        Label(text, systemImage: "arrow.triangle.2.circlepath")
+            .font(.system(size: max(11, size - 3), weight: .medium))
+            .foregroundStyle(Color(nsColor: .systemOrange))
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(Capsule().fill(Color(nsColor: .systemOrange).opacity(0.14)))
+            .overlay(Capsule().strokeBorder(Color(nsColor: .systemOrange).opacity(0.35), lineWidth: 1))
+            .fixedSize(horizontal: false, vertical: true)
+            .help(L("Model switched"))
+            .accessibilityLabel(text)
     }
 }
 

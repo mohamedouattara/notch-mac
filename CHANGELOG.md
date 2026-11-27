@@ -9,6 +9,8 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 - Learn model latency from user requests and drop the four automatic benchmark probes that could run when opening the chat.
 - Reuse unchanged Codex usage snapshots and combine overlapping disk refreshes.
 - Publish one activity update for the list and its visibility, and reuse the expiry timer while its deadline is unchanged.
+- Generate the title and optional project in one request. Generate missing history titles on demand, and defer background organization when neither agent has enough usage available.
+- Update handoff briefs with the existing brief and the messages written since it was made.
 
 ### Attention and chat
 

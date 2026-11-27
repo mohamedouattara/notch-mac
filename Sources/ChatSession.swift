@@ -99,6 +99,8 @@ struct SavedConversation: Identifiable, Codable {
     var renamed: Bool? = nil
     /// Brief written by an agent near its usage limit for the one taking over.
     var handoff: String? = nil
+    /// Number of messages actually covered by the brief, which can lag behind the saved transcript.
+    var handoffMessageCount: Int? = nil
     /// Title written by a model from the subject (not the start of the first message).
     var titled: Bool? = nil
     /// Project the conversation is grouped in, in the interface only. `projectManual`: chosen by the user,
@@ -211,12 +213,12 @@ final class ChatSession: ObservableObject {
     /// Claude Code tool call id → index in the answer's tool traces (to attach the result).
     private var toolIndex: [String: Int] = [:]
     /// Share of a usage window from which the next message goes to the other agent, before any interruption.
-    private static let usageThreshold = 0.95
     /// From this share, the agent writes a handoff brief in the background while it still can.
     /// (`defaults write com.mohamedouattara.Notch handoffThreshold -float 0` writes it after every answer, for testing.)
     private static var handoffThreshold: Double {
-        UserDefaults.standard.object(forKey: "handoffThreshold") as? Double ?? 0.85
+        UserDefaults.standard.object(forKey: "handoffThreshold") as? Double ?? backgroundUsageThreshold
     }
+    private static let backgroundUsageThreshold = 0.85
     /// Brief of the conversation for the next agent: directives, preferences, decisions, work in progress.
     private var handoffNote: String?
     /// Number of messages covered by the brief (a newer one is written after 6 more messages).
@@ -311,7 +313,7 @@ final class ChatSession: ObservableObject {
         depth = .quick
         needsHistory = c.sessionID == nil && !c.messages.isEmpty
         handoffNote = c.handoff
-        handoffCovers = c.handoff == nil ? 0 : c.messages.count
+        handoffCovers = c.handoff == nil ? 0 : min(c.messages.count, max(0, c.handoffMessageCount ?? 0))
         messages = c.messages
         kept = true
         state = .idle
@@ -350,6 +352,8 @@ final class ChatSession: ObservableObject {
         stopProcess()
         codexRunner?.cancel()
         codexRunner = nil
+        handoffRunner?.cancel()
+        handoffRunner = nil
         if kept {
             persist()
         } else {
@@ -367,6 +371,7 @@ final class ChatSession: ObservableObject {
         guard state != .waiting, !missingAgents.contains(agent) else { return }
         auto = false
         setRoute(agent: agent, model: model)
+        preferredRoute = nil
         if kept { persist() }
     }
 
@@ -449,7 +454,8 @@ final class ChatSession: ObservableObject {
     /// Groups before the last automatic organization, for "Undo".
     @Published private(set) var organizeUndo: [UUID: String?]?
     private var utilityRunners: [CLIRunner] = []
-    private var retitledOnce = false
+    private var attemptedTitles: Set<UUID> = []
+    private var titlesInFlight: Set<UUID> = []
 
     var projects: [String] {
         Array(Set(saved.compactMap(\.project))).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -491,11 +497,16 @@ final class ChatSession: ObservableObject {
 
     /// One short call to the quickest model: Haiku, or Codex when Claude is out of usage or missing.
     private func utilityCall(_ prompt: String, completion: @escaping ([String: Any]?) -> Void) {
-        let claude = !limitedAgents.contains(.claudeCode) && !missingAgents.contains(.claudeCode)
+        guard let agent = AIAgent.chatAgents.first(where: {
+            let pressure = usagePressure($0)
+            return !stillLimited.contains($0) && !missingAgents.contains($0) && !pressure.reached
+                && pressure.fraction < Self.backgroundUsageThreshold
+        }) else { return completion(nil) }
+        let claude = agent == .claudeCode
         let runner = CLIRunner()
         utilityRunners.append(runner)
         var text = ""
-        runner.run(agent: claude ? .claudeCode : .codex, model: claude ? "haiku" : "", instructions: "", input: prompt,
+        runner.run(agent: agent, model: claude ? "haiku" : "", instructions: "", input: prompt,
                    effort: claude ? nil : "low",
                    onText: { chunk in DispatchQueue.main.async { text += chunk } },
                    onFinish: { [weak self, weak runner] error in DispatchQueue.main.async {
@@ -507,41 +518,52 @@ final class ChatSession: ObservableObject {
     /// After the first answer: a title from the subject, and (auto-organize on) a project among the existing ones.
     private func titleIfNeeded() {
         guard kept, let c = saved.first(where: { $0.id == conversationID }), c.titled != true, c.renamed != true,
+              !titlesInFlight.contains(c.id),
+              !attemptedTitles.contains(c.id),
               c.messages.contains(where: { $0.role == .assistant && !$0.text.isEmpty }) else { return }
         let id = c.id
-        utilityCall(ChatOrganizer.titlePrompt([c])) { [weak self] json in
-            guard let self, let title = (json?[id.uuidString] as? String).flatMap(ChatOrganizer.cleanTitle),
-                  let i = self.saved.firstIndex(where: { $0.id == id }), self.saved[i].renamed != true else { return }
+        attemptedTitles.insert(id)
+        titlesInFlight.insert(id)
+        let groups = autoOrganize && c.project == nil && c.projectManual != true
+            ? Dictionary(grouping: saved.compactMap { chat in chat.project.map { (name: $0, title: chat.title) } },
+                         by: \.name).mapValues { $0.map(\.title) }
+            : [:]
+        utilityCall(ChatOrganizer.titlePrompt(c, projects: groups)) { [weak self] json in
+            guard let self else { return }
+            self.titlesInFlight.remove(id)
+            guard let title = (json?["title"] as? String).flatMap(ChatOrganizer.cleanTitle),
+                  let i = self.saved.firstIndex(where: { $0.id == id }), self.saved[i].renamed != true,
+                  self.saved[i].titled != true else { return }
             self.saved[i].title = title
             self.saved[i].titled = true
-            self.writeSaved()
-            if self.autoOrganize, self.saved[i].project == nil { self.place(id) }
-        }
-    }
-
-    /// Auto-organize: puts a new conversation in an existing project when it clearly belongs there.
-    private func place(_ id: UUID) {
-        let groups = Dictionary(grouping: saved.filter { $0.project != nil }, by: { $0.project! }).mapValues { $0.map(\.title) }
-        guard !groups.isEmpty, let c = saved.first(where: { $0.id == id }) else { return }
-        utilityCall(ChatOrganizer.placePrompt(c, existing: groups)) { [weak self] json in
-            guard let self, let name = json?["project"] as? String, groups[name] != nil,
-                  let i = self.saved.firstIndex(where: { $0.id == id }), self.saved[i].project == nil else { return }
-            self.saved[i].project = name
+            if self.autoOrganize, self.saved[i].project == nil, self.saved[i].projectManual != true,
+               let name = json?["project"] as? String, groups[name] != nil, self.projects.contains(name) {
+                self.saved[i].project = name
+            }
             self.writeSaved()
         }
     }
 
-    /// Conversations saved before titles existed (or while titling failed): titled in one call, 30 at a time.
+    private var untitledConversations: [SavedConversation] {
+        saved.filter { $0.titled != true && $0.renamed != true && $0.messages.count >= 2 && !titlesInFlight.contains($0.id) }
+    }
+
+    var canRetitleHistory: Bool { !untitledConversations.isEmpty }
+
+    /// On demand: title older conversations in one call, 30 at a time.
     func retitleOlderConversations() {
-        guard !retitledOnce else { return }
-        retitledOnce = true
-        let batch = Array(saved.filter { $0.titled != true && $0.renamed != true && $0.messages.count >= 2 }.prefix(30))
+        let batch = Array(untitledConversations.prefix(30))
         guard !batch.isEmpty else { return }
+        let ids = batch.map(\.id)
+        titlesInFlight.formUnion(ids)
         utilityCall(ChatOrganizer.titlePrompt(batch)) { [weak self] json in
-            guard let self, let json else { return }
+            guard let self else { return }
+            self.titlesInFlight.subtract(ids)
+            guard let json else { return self.show(L("Could not update conversation titles. Try again when usage is available.")) }
             for c in batch {
                 guard let title = (json[c.id.uuidString] as? String).flatMap(ChatOrganizer.cleanTitle),
-                      let i = self.saved.firstIndex(where: { $0.id == c.id }), self.saved[i].renamed != true else { continue }
+                      let i = self.saved.firstIndex(where: { $0.id == c.id }), self.saved[i].renamed != true,
+                      self.saved[i].titled != true else { continue }
                 self.saved[i].title = title
                 self.saved[i].titled = true
             }
@@ -570,7 +592,8 @@ final class ChatSession: ObservableObject {
                 let members = ids.compactMap(UUID.init(uuidString:)).filter(allowed.contains)
                 guard members.count >= 2 else { continue }
                 for id in members {
-                    if let i = self.saved.firstIndex(where: { $0.id == id }), self.saved[i].project != name {
+                    if let i = self.saved.firstIndex(where: { $0.id == id }), self.saved[i].projectManual != true,
+                       self.saved[i].project != name {
                         self.saved[i].project = name
                         moved += 1
                     }
@@ -781,39 +804,41 @@ final class ChatSession: ObservableObject {
     // MARK: Usage limits: switch before the limit, carry everything over, come back after the reset
 
     /// Live usage of an agent (windows not yet reset): highest share used, and when the busiest window resets.
-    private func usagePressure(_ agent: AIAgent) -> (fraction: Double, reached: Bool, resetsAt: Date?) {
+    private var usageClock: Date {
+        let fixture = UserDefaults.standard.object(forKey: "e2eUsageClock") as? Double
+        return fixture.map(Date.init(timeIntervalSince1970:)) ?? Date()
+    }
+
+    private func usagePressure(_ agent: AIAgent) -> UsagePressure {
         // End-to-end tests (tools/e2e): `defaults write … e2eUsage.<agent> -float 0.96` simulates a usage share,
         // with a reset after `e2eResetSeconds` (120 s by default).
         if let simulated = UserDefaults.standard.object(forKey: "e2eUsage." + agent.rawValue) as? Double {
             let reset = UserDefaults.standard.object(forKey: "e2eResetSeconds") as? Double ?? 120
-            return (simulated, simulated >= 1, Date().addingTimeInterval(reset))
+            return UsagePressure(fraction: simulated, reached: simulated >= 1, resetsAt: usageClock.addingTimeInterval(reset))
         }
-        let now = Date()
-        let live = (ModelUsage.shared.limits[agent] ?? [:]).values.filter { $0.resetsAt.map { $0 > now } ?? true }
-        let fraction = live.compactMap(\.fraction).max() ?? 0
-        let reached = live.contains(where: \.reached)
-        let busiest = live.filter { $0.reached || ($0.fraction ?? 0) >= Self.usageThreshold }.compactMap(\.resetsAt).max()
-        return (fraction, reached, busiest)
+        return UsagePressure.live(windows: Array((ModelUsage.shared.limits[agent] ?? [:]).values), now: usageClock)
     }
 
     private func markLimited(_ agent: AIAgent) {
         limitedAgents.insert(agent)
-        limitedUntil[agent] = usagePressure(agent).resetsAt ?? Date().addingTimeInterval(30 * 60)
+        let estimated = usagePressure(agent).resetsAt ?? usageClock.addingTimeInterval(30 * 60)
+        limitedUntil[agent] = max(limitedUntil[agent] ?? estimated, estimated)
     }
 
     /// Agents limited in an earlier conversation and not reset yet.
     private var stillLimited: Set<AIAgent> {
-        Set(limitedUntil.filter { $0.value > Date() }.keys)
+        let now = usageClock
+        return Set(limitedUntil.filter { $0.value > now }.keys)
     }
 
     /// Before sending: if the current agent has used 95 % of a window, or is still limited, the message goes
     /// straight to the other agent at the same level, so no answer is cut off.
     private func switchBeforeLimit() {
         let pressure = usagePressure(agent)
-        let near = pressure.reached || pressure.fraction >= Self.usageThreshold
+        let near = pressure.nearLimit
         guard near || limitedAgents.contains(agent) else { return }
         if near { markLimited(agent) }
-        guard let alternative = availableAlternative(excluding: [agent]) else { return }
+        guard let alternative = availableAlternative(excluding: [agent], needsHeadroom: true) else { return }
         let previous = agent
         let reset = limitedUntil[previous].map { $0.formatted(date: .omitted, time: .shortened) }
         let reason = pressure.reached || !near
@@ -824,12 +849,13 @@ final class ChatSession: ObservableObject {
 
     /// A limit whose reset time has passed is lifted; the conversation returns to the route used before it.
     private func returnFromResetLimits() -> (agent: AIAgent, model: String, effort: ChatEffort)? {
-        let now = Date()
+        let now = usageClock
         for (limited, until) in limitedUntil where until <= now {
             limitedUntil[limited] = nil
             limitedAgents.remove(limited)
         }
-        guard let preferred = preferredRoute, !limitedAgents.contains(preferred.agent), agent != preferred.agent else { return nil }
+        guard let preferred = preferredRoute, agent != preferred.agent, !missingAgents.contains(preferred.agent),
+              !limitedAgents.contains(preferred.agent), !usagePressure(preferred.agent).nearLimit else { return nil }
         preferredRoute = nil
         effort = preferred.effort
         if !auto { setRoute(agent: preferred.agent, model: preferred.model) }
@@ -922,8 +948,12 @@ final class ChatSession: ObservableObject {
         return ([.low].contains(kept) ? "sonnet" : "opus", effort == .automatic ? .automatic : kept)
     }
 
-    private func availableAlternative(excluding excluded: Set<AIAgent>) -> AIAgent? {
-        AIAgent.chatAgents.first { !excluded.contains($0) && !missingAgents.contains($0) && !limitedAgents.contains($0) }
+    private func availableAlternative(excluding excluded: Set<AIAgent>, needsHeadroom: Bool = false) -> AIAgent? {
+        let now = usageClock
+        return AIAgent.chatAgents.first {
+            !excluded.contains($0) && !missingAgents.contains($0) && !limitedAgents.contains($0)
+                && UsagePressure.available(usagePressure($0), blockedUntil: limitedUntil[$0], now: now, needsHeadroom: needsHeadroom)
+        }
     }
 
     private func handleQuickFailure(_ error: String) {
@@ -1482,7 +1512,7 @@ final class ChatSession: ObservableObject {
         codexRunner = nil
         if agent == .claudeCode { stopProcess(immediately: true) }
         retireSession()
-        finishTurn(usedNativeSession: false)
+        finishTurn(usedNativeSession: false, completed: false)
         if messages.last?.role == .assistant, messages.last?.text.isEmpty == true { messages.removeLast() }
     }
 
@@ -1493,6 +1523,12 @@ final class ChatSession: ObservableObject {
         // Generated images go; the images you gave stay and are sent again.
         let imageTurns = messages[u...].filter { $0.role == .assistant }.flatMap { $0.images ?? [] }.map(\.turn)
         imageTurns.forEach { ChatImage.remove(conversationID, turn: $0) }
+        handoffRunner?.cancel()
+        handoffRunner = nil
+        if handoffCovers > u {
+            handoffNote = nil
+            handoffCovers = 0
+        }
         messages.removeSubrange(u...)
         retireSession()
         send(question.text, clipboard: question.clipboard, quickAction: question.quickAction,
@@ -1570,7 +1606,7 @@ final class ChatSession: ObservableObject {
         return "Claude " + (model.isEmpty ? L("default") : TaskRouter.modelTitle(model)) + " · Claude Code CLI"
     }
 
-    private func finishTurn(usedNativeSession: Bool = true) {
+    private func finishTurn(usedNativeSession: Bool = true, completed: Bool = true) {
         denyPendingApprovals()
         activity = nil
         flush?.cancel()
@@ -1590,8 +1626,10 @@ final class ChatSession: ObservableObject {
         }
         if kept { persist() }
         resetIdleTimer()
-        prepareHandoffIfNeeded()
-        titleIfNeeded()
+        if completed {
+            prepareHandoffIfNeeded()
+            titleIfNeeded()
+        }
     }
 
     /// Near its usage limit, the agent writes a brief for the one that will take over: the user's directives and
@@ -1601,14 +1639,15 @@ final class ChatSession: ObservableObject {
         guard handoffRunner == nil, usagePressure(writer).fraction >= Self.handoffThreshold,
               messages.count >= 2, handoffNote == nil || messages.count >= handoffCovers + 6,
               availableAlternative(excluding: [writer]) != nil else { return }
-        let transcript = messages.map { ($0.role == .user ? "User: " : "Assistant: ") + $0.promptText }.joined(separator: "\n\n")
-        let previous = handoffNote.map { "\n\nEarlier brief to update:\n" + $0 } ?? ""
+        let transcript = messages.dropFirst(handoffCovers).map { ($0.role == .user ? "User: " : "Assistant: ") + $0.promptText }
+            .joined(separator: "\n\n")
+        let previous = handoffNote.map { "\n\nEarlier brief to update (keep still-relevant details):\n" + $0 } ?? ""
         let prompt = "You are about to hand this conversation over to another AI assistant, because your usage limit is close. "
             + "Write the handoff brief it needs to continue seamlessly, as if it had been there from the start. Include, when present: "
             + "the user's explicit directives and preferences (language, tone, format, level of detail, things to avoid), facts and "
             + "decisions established, what was tried and what failed, the work in progress and the next steps, open questions. "
             + "Be specific and faithful; do not invent anything. Bullet points, 400 words at most, in English. Output only the brief."
-            + "\n\nConversation:\n" + transcript + previous
+            + previous + "\n\nConversation messages to incorporate:\n" + transcript
         let covers = messages.count
         let conversation = conversationID
         var text = ""
@@ -1616,8 +1655,8 @@ final class ChatSession: ObservableObject {
         handoffRunner = runner
         runner.run(agent: writer, model: model, instructions: "", input: prompt, effort: "medium",
                    onText: { chunk in DispatchQueue.main.async { text += chunk } },
-                   onFinish: { [weak self] error in DispatchQueue.main.async {
-                       guard let self else { return }
+                   onFinish: { [weak self, weak runner] error in DispatchQueue.main.async {
+                       guard let self, let runner, self.handoffRunner === runner else { return }
                        self.handoffRunner = nil
                        let brief = text.trimmingCharacters(in: .whitespacesAndNewlines)
                        guard error == nil, !brief.isEmpty, self.conversationID == conversation else { return }
@@ -1680,6 +1719,7 @@ final class ChatSession: ObservableObject {
         c.project = previous?.project
         c.projectManual = previous?.projectManual
         c.handoff = handoffNote
+        c.handoffMessageCount = handoffNote == nil ? nil : handoffCovers
         saved.removeAll { $0.id == conversationID }
         saved.insert(c, at: 0)
         writeSaved()

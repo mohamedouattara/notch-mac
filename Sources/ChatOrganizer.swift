@@ -31,14 +31,15 @@ enum ChatOrganizer {
         """ + items.map { "id: \($0.id.uuidString)\ntitle: \($0.title)\n" + digest($0) }.joined(separator: "\n\n")
     }
 
-    /// Project for one new conversation among the existing ones (auto-organize on), or none.
-    static func placePrompt(_ c: SavedConversation, existing: [String: [String]]) -> String {
-        """
-        Here are the user's projects with some of their conversation titles. Does the new conversation clearly belong \
-        to one of them? Answer with JSON only: {"project": "<exact project name>"} or {"project": null}
-
-        """ + existing.map { "- \($0.key): " + $0.value.prefix(6).joined(separator: " · ") }.sorted().joined(separator: "\n")
-            + "\n\nNew conversation:\n" + digest(c)
+    /// Generate the title and, when enabled, choose a project from the same conversation digest.
+    static func titlePrompt(_ c: SavedConversation, projects: [String: [String]]) -> String {
+        let base = "Summarize the conversation subject in a short title of 2 to 6 words in its language. Use no quotes or final period."
+        let format = projects.isEmpty ? "Answer with JSON only: {\"title\": \"<title>\"}."
+            : "Choose an existing project only if the conversation clearly belongs there. Answer with JSON only: "
+                + "{\"title\": \"<title>\", \"project\": \"<exact project name>\" or null}."
+        let examples = projects.isEmpty ? "" : "\n\nExisting projects:\n"
+            + projects.map { "- \($0.key): " + $0.value.prefix(6).joined(separator: " · ") }.sorted().joined(separator: "\n")
+        return base + "\n" + format + examples + "\n\nConversation:\n" + digest(c)
     }
 
     /// First JSON object of a model answer (models sometimes wrap it in a code fence).

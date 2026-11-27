@@ -210,22 +210,26 @@ def test_limit_mid_answer_handoff():
 
 def test_switch_before_limit_and_return():
     new_chat()
+    clock = time.time()
+    defaults("e2eUsageClock", clock, "-float")
     defaults("e2eUsage.claudeCode", 0.96, "-float")
+    defaults("e2eUsage.codex", 0, "-float")
     defaults("e2eResetSeconds", 40, "-float")
     try:
         ask("Dis bonjour en un mot.", **HAIKU, **PLAIN)
         m = last(answered())
         assert m["switchNotice"] and "96" in m["switchNotice"], f"notice: {m['switchNotice']!r}"
         assert m["provider"] == "codex", m["provider"]
+        defaults("e2eUsageClock", clock + 41, "-float")
+        defaults("e2eUsage.claudeCode", 0, "-float")
+        ask("Dis au revoir en un mot.")
+        back = last(answered())
+        assert back["provider"] == "claudeCode", f"still on {back['provider']}"
+        assert back["switchNotice"], "no notice when coming back"
+        return f"switched at 96 % (« {m['switchNotice'][:50]}… ») · back on Claude after reset"
     finally:
-        defaults("e2eUsage.claudeCode")
-    time.sleep(45)  # the simulated window resets
-    ask("Dis au revoir en un mot.")
-    back = last(answered())
-    defaults("e2eResetSeconds")
-    assert back["provider"] == "claudeCode", f"still on {back['provider']}"
-    assert back["switchNotice"], "no notice when coming back"
-    return f"switched at 96 % (« {m['switchNotice'][:50]}… ») · back on Claude after reset"
+        for key in ("e2eUsageClock", "e2eUsage.claudeCode", "e2eUsage.codex", "e2eResetSeconds"):
+            defaults(key)
 
 
 def test_handoff_brief():
@@ -380,7 +384,7 @@ def main():
             print(f"{verdict}  {name}  ({seconds:.0f} s)  {detail}", flush=True)
     finally:
         new_chat()
-        for key in ["e2eLimitAfterText", "e2eUsage.claudeCode", "e2eResetSeconds", "handoffThreshold"]:
+        for key in ["e2eLimitAfterText", "e2eUsageClock", "e2eUsage.claudeCode", "e2eUsage.codex", "e2eResetSeconds", "handoffThreshold"]:
             defaults(key)
         for conv in list(created):
             if conv:

@@ -228,7 +228,6 @@ struct HomePalette: View {
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.9), value: deleting?.id)
         .animation(.spring(response: 0.3, dampingFraction: 0.9), value: deletingProject)
-        .onAppear { chat.retitleOlderConversations() }
     }
 
     /// Sections with the index of their first row, in the same order as the flat list used by the keyboard.
@@ -254,6 +253,8 @@ struct HomePalette: View {
             Menu {
                 Button(L("Organize into projects now")) { chat.organizeAutomatically() }
                 Toggle(L("Auto-organize new chats"), isOn: $chat.autoOrganize)
+                Button(L("Generate missing titles")) { chat.retitleOlderConversations() }
+                    .disabled(!chat.canRetitleHistory)
                 if chat.organizeUndo != nil { Button(L("Undo organization")) { chat.undoOrganize() } }
             } label: {
                 Label(L("Organize"), systemImage: "folder.badge.gearshape").font(.system(size: 10.5, weight: .semibold))

@@ -66,6 +66,8 @@ struct SavedConversation: Identifiable, Codable {
     var pinned: Bool? = nil
     /// Title chosen by the user: no longer replaced by the first message.
     var renamed: Bool? = nil
+    /// Brief written by an agent near its usage limit for the one taking over.
+    var handoff: String? = nil
 }
 
 enum ChatEffort: String, CaseIterable, Identifiable, Codable {
@@ -160,6 +162,16 @@ final class ChatSession: ObservableObject {
     private var toolIndex: [String: Int] = [:]
     /// Share of a usage window from which the next message goes to the other agent, before any interruption.
     private static let usageThreshold = 0.95
+    /// From this share, the agent writes a handoff brief in the background while it still can.
+    /// (`defaults write com.mohamedouattara.Notch handoffThreshold -float 0` writes it after every answer, for testing.)
+    private static var handoffThreshold: Double {
+        UserDefaults.standard.object(forKey: "handoffThreshold") as? Double ?? 0.85
+    }
+    /// Brief of the conversation for the next agent: directives, preferences, decisions, work in progress.
+    private var handoffNote: String?
+    /// Number of messages covered by the brief (a newer one is written after 6 more messages).
+    private var handoffCovers = 0
+    private var handoffRunner: CLIRunner?
     private var turn: Turn?
     private var attemptID: UUID?
 
@@ -220,6 +232,8 @@ final class ChatSession: ObservableObject {
         conversationID = UUID()
         sessionID = nil
         needsHistory = false
+        handoffNote = nil
+        handoffCovers = 0
         kept = true
         messages = []
         state = .idle
@@ -245,6 +259,8 @@ final class ChatSession: ObservableObject {
         checkLocalAgents()
         depth = .quick
         needsHistory = c.sessionID == nil && !c.messages.isEmpty
+        handoffNote = c.handoff
+        handoffCovers = c.handoff == nil ? 0 : c.messages.count
         messages = c.messages
         kept = true
         state = .idle
@@ -612,7 +628,8 @@ final class ChatSession: ObservableObject {
     private func contextualPrompt(_ question: String) -> String {
         let history = messages.dropLast(2).map { ($0.role == .user ? "User: " : "Assistant: ") + $0.promptText }
         guard !history.isEmpty else { return question }
-        return "Previous conversation (for context only):\n" + history.joined(separator: "\n\n")
+        let brief = handoffNote.map { "Handoff brief written by the previous assistant (follow its directives):\n" + $0 + "\n\n" } ?? ""
+        return brief + "Previous conversation (for context only):\n" + history.joined(separator: "\n\n")
             + "\n\nCurrent user message:\n" + question
     }
 
@@ -1199,6 +1216,41 @@ final class ChatSession: ObservableObject {
         }
         if kept { persist() }
         resetIdleTimer()
+        prepareHandoffIfNeeded()
+    }
+
+    /// Near its usage limit, the agent writes a brief for the one that will take over: the user's directives and
+    /// preferences, what was decided and learned, the work in progress. Written in the background, once per 6 messages.
+    private func prepareHandoffIfNeeded() {
+        let writer = agent
+        guard handoffRunner == nil, usagePressure(writer).fraction >= Self.handoffThreshold,
+              messages.count >= 2, handoffNote == nil || messages.count >= handoffCovers + 6,
+              availableAlternative(excluding: [writer]) != nil else { return }
+        let transcript = messages.map { ($0.role == .user ? "User: " : "Assistant: ") + $0.promptText }.joined(separator: "\n\n")
+        let previous = handoffNote.map { "\n\nEarlier brief to update:\n" + $0 } ?? ""
+        let prompt = "You are about to hand this conversation over to another AI assistant, because your usage limit is close. "
+            + "Write the handoff brief it needs to continue seamlessly, as if it had been there from the start. Include, when present: "
+            + "the user's explicit directives and preferences (language, tone, format, level of detail, things to avoid), facts and "
+            + "decisions established, what was tried and what failed, the work in progress and the next steps, open questions. "
+            + "Be specific and faithful; do not invent anything. Bullet points, 400 words at most, in English. Output only the brief."
+            + "\n\nConversation:\n" + transcript + previous
+        let covers = messages.count
+        let conversation = conversationID
+        var text = ""
+        let runner = CLIRunner()
+        handoffRunner = runner
+        runner.run(agent: writer, model: model, instructions: "", input: prompt, effort: "medium",
+                   onText: { chunk in DispatchQueue.main.async { text += chunk } },
+                   onFinish: { [weak self] error in DispatchQueue.main.async {
+                       guard let self else { return }
+                       self.handoffRunner = nil
+                       let brief = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                       guard error == nil, !brief.isEmpty, self.conversationID == conversation else { return }
+                       self.handoffNote = brief
+                       self.handoffCovers = covers
+                       if self.kept { self.persist() }
+                       self.show(String(format: L("%@ wrote a handoff brief for the other agent (usage near its limit)."), writer.title))
+                   } })
     }
 
     private func fail(_ message: String) {
@@ -1247,6 +1299,7 @@ final class ChatSession: ObservableObject {
                                   sessionID: sessionID, messages: messages, effort: effort)
         c.pinned = previous?.pinned
         c.renamed = previous?.renamed
+        c.handoff = handoffNote
         saved.removeAll { $0.id == conversationID }
         saved.insert(c, at: 0)
         writeSaved()

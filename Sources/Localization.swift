@@ -76,6 +76,7 @@ private let frenchStrings: [String: String] = [
         "Maximize chat": "Maximiser le chat",
         "Quick actions": "Actions rapides",
         "Reset chat size": "Rétablir la taille du chat",
+        "%@ wrote a handoff brief for the other agent (usage near its limit).": "%@ a rédigé une passation pour l’autre agent (usage proche de sa limite).",
         "%@ · continuing with %@ · conversation kept": "%@ · suite avec %@ · contexte conservé",
         "%@ usage limit reached": "Limite d’usage de %@ atteinte",
         "%@ usage limit reached (resets at %@)": "Limite d’usage de %@ atteinte (réinitialisation à %@)",

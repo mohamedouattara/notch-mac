@@ -189,8 +189,8 @@ struct ChatView: View {
             }
             routeMenu
             if !chat.kept {
-                Label(L("Ephemeral"), systemImage: "eye.slash")
-                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(Color(nsColor: .systemPurple))
+                Label { Text(L("Ephemeral")) } icon: { ChatIcon(name: "notch.ephemeral", size: 11) }
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Color(nsColor: .systemPurple))
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Capsule().fill(Color(nsColor: .systemPurple).opacity(0.18)))
                     .fixedSize()
@@ -231,7 +231,7 @@ struct ChatView: View {
             Picker(L("Appearance"), selection: $appearance) { ForEach(IslandAppearance.allCases) { Text($0.title).tag($0) } }
         } label: {
             Image(systemName: "textformat.size")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -310,10 +310,10 @@ struct ChatView: View {
     private func tool(_ symbol: String, _ help: String, on: Bool = false, tint: NSColor = .controlAccentColor,
                       action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 12, weight: .medium))
-                .foregroundStyle(on ? Color(nsColor: tint) : .ink.opacity(0.55))
-                .frame(width: 26, height: 22)
-                .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color(nsColor: tint).opacity(0.18) : .clear))
+            ChatIcon(name: symbol, size: 15)
+                .foregroundStyle(on ? Color(nsColor: tint) : .ink.opacity(0.6))
+                .frame(width: 34, height: 30)
+                .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color(nsColor: tint).opacity(0.18) : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -372,7 +372,7 @@ struct ChatView: View {
                     // Send, or stop while an answer is being written (as in current chat apps).
                     Button { chat.state == .waiting ? chat.stop() : send() } label: {
                         Image(systemName: chat.state == .waiting ? "stop.circle.fill" : "arrow.up.circle.fill")
-                            .font(.system(size: 22))
+                            .font(.system(size: 28))
                             .contentTransition(.symbolEffect(.replace))
                             .foregroundStyle(chat.state == .waiting ? .ink.opacity(0.85)
                                              : draft.isEmpty ? .ink.opacity(0.3) : Color(nsColor: .controlAccentColor))
@@ -400,7 +400,7 @@ struct ChatView: View {
                     tool("terminal", chat.terminalAccess ? L("Terminal on: the agent can run commands on this Mac, each one approved by you")
                                                          : L("Let the agent run commands on this Mac (you approve each one)"),
                          on: chat.terminalAccess, tint: .systemOrange) { chat.toggleTerminal() }
-                    tool("eye.slash", chat.kept ? L("Saved in history · click to make this conversation ephemeral")
+                    tool("notch.ephemeral", chat.kept ? L("Saved in history · click to make this conversation ephemeral")
                                                 : L("Ephemeral: not saved, erased when closed · click to save it"),
                          on: !chat.kept, tint: .systemPurple) { chat.toggleEphemeral() }
                     Spacer(minLength: 6)
@@ -606,9 +606,9 @@ struct ChatView: View {
 
     private func iconButton(_ symbol: String, _ help: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+            Image(systemName: symbol).font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(tint ?? .ink.opacity(0.7))
-                .frame(width: 24, height: 24)
+                .frame(width: 30, height: 30)
                 .background(Circle().fill(.ink.opacity(0.08)))
         }
         .buttonStyle(.plain)
@@ -794,9 +794,9 @@ struct MessageFooter: View {
 
     private func action(_ symbol: String, _ help: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(.ink.opacity(0.55))
+            Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(.ink.opacity(0.6))
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 20, height: 20)
+                .frame(width: 28, height: 28)
         }
         .buttonStyle(.plain)
         .help(help)

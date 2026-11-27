@@ -40,8 +40,44 @@ final class ChatWindowController: NSObject, NSWindowDelegate {
             w.setFrameAutosaveName("NotchChatWindow")
             window = w
         }
+        // While the chat has its window, Notch is a regular app: Dock icon (it can be kept in the Dock), ⌘Tab, menus.
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+            installMainMenu()
+        }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func installMainMenu() {
+        guard NSApp.mainMenu == nil || NSApp.mainMenu?.items.isEmpty == true else { return }
+        let main = NSMenu()
+        func submenu(_ title: String, _ items: [NSMenuItem]) {
+            let holder = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            holder.submenu = menu
+            main.addItem(holder)
+        }
+        func item(_ title: String, _ action: Selector, _ key: String, _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            i.keyEquivalentModifierMask = modifiers
+            return i
+        }
+        submenu("Notch", [item(L("Hide Notch chat"), #selector(NSApplication.hide(_:)), "h"), .separator(),
+                          item(L("Quit Notch"), #selector(NSApplication.terminate(_:)), "q")])
+        submenu(L("Edit"), [item(L("Undo"), Selector(("undo:")), "z"), item(L("Redo"), Selector(("redo:")), "z", [.command, .shift]),
+                            .separator(),
+                            item(L("Cut"), #selector(NSText.cut(_:)), "x"), item(L("Copy"), #selector(NSText.copy(_:)), "c"),
+                            item(L("Paste"), #selector(NSText.paste(_:)), "v"), item(L("Select All"), #selector(NSText.selectAll(_:)), "a")])
+        submenu(L("Window"), [item(L("Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m"),
+                              item(L("Close"), #selector(NSWindow.performClose(_:)), "w")])
+        NSApp.mainMenu = main
+    }
+
+    /// Back to a notch-only app: no Dock icon once the chat window is gone.
+    private func leaveRegularMode() {
+        if NSApp.activationPolicy() == .regular { NSApp.setActivationPolicy(.accessory) }
     }
 
     /// Hidden by Notch (chat closed or attached again): the conversation is not touched.
@@ -49,11 +85,13 @@ final class ChatWindowController: NSObject, NSWindowDelegate {
         hiding = true
         window?.orderOut(nil)
         hiding = false
+        leaveRegularMode()
     }
 
     /// The window's close button closes the conversation, as Esc does (it stays in history unless ephemeral).
     func windowWillClose(_ notification: Notification) {
         if !hiding, chat.open { chat.close() }
+        leaveRegularMode()
     }
 }
 

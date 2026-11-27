@@ -12,14 +12,14 @@ struct UsageGauge: View {
         let weekly = windows.first(where: \.isWeekly)
         HStack(spacing: 8) {
             if short == nil && weekly == nil {
-                Image(systemName: "chart.bar.xaxis").font(.system(size: 12, weight: .semibold))
+                Image(systemName: "chart.bar.xaxis").font(.system(size: 14, weight: .semibold))
             } else {
                 if let short { bar(L("5 h"), short) }
                 if let weekly { bar(L("Week"), weekly) }
             }
         }
         .foregroundStyle(.ink.opacity(0.75))
-        .padding(.horizontal, 8).frame(height: 24)
+        .padding(.horizontal, 10).frame(height: 30)
         .background(Capsule().fill(.ink.opacity(0.07)))
         .help(help(short: short, weekly: weekly))
         .accessibilityElement(children: .ignore)
@@ -29,14 +29,14 @@ struct UsageGauge: View {
     private func bar(_ title: String, _ limit: ModelUsage.Limit) -> some View {
         let fraction = limit.reached ? 1 : (limit.fraction ?? 0)
         return HStack(spacing: 4) {
-            Text(title).font(.system(size: 10, weight: .semibold)).foregroundStyle(.ink.opacity(0.55))
+            Text(title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.ink.opacity(0.55))
             ZStack(alignment: .leading) {
                 Capsule().fill(.ink.opacity(0.15))
-                Capsule().fill(Self.color(fraction)).frame(width: max(3, 26 * fraction))
+                Capsule().fill(Self.color(fraction)).frame(width: max(3, 30 * fraction))
             }
-            .frame(width: 26, height: 5)
+            .frame(width: 30, height: 6)
             Text(limit.fraction == nil && !limit.reached ? "—" : "\(Int((fraction * 100).rounded())) %")
-                .font(.system(size: 10, weight: .medium)).monospacedDigit()
+                .font(.system(size: 11.5, weight: .medium)).monospacedDigit()
         }
     }
 
@@ -63,12 +63,12 @@ struct UsageRefreshButton: View {
     var body: some View {
         Button { usage.refreshNow() } label: {
             Image(systemName: "arrow.clockwise")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .rotationEffect(.degrees(usage.refreshing ? 360 : 0))
                 .animation(usage.refreshing && !Motion.reduced
                            ? .linear(duration: 0.9).repeatForever(autoreverses: false) : .default, value: usage.refreshing)
                 .foregroundStyle(.ink.opacity(usage.refreshing ? 0.4 : 0.65))
-                .frame(width: 24, height: 24)
+                .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

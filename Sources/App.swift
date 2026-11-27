@@ -91,8 +91,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Notch opened again from the Dock, Launchpad or Finder: the chat opens in its window, like a regular app.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        island?.setHidden(false)
+        guard let island else { return false }
+        island.setHidden(false)
+        island.chat.detached = true
+        island.openChat()
         return false
     }
 

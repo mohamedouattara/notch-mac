@@ -61,7 +61,7 @@ enum SlashCommand: String, CaseIterable, Identifiable {
         case .quick: "hare"
         case .verified: "checkmark.seal"
         case .debate: "person.2.wave.2"
-        case .ephemeral: "eye.slash"
+        case .ephemeral: "notch.ephemeral"
         case .image: "photo.badge.plus"
         case .summarize, .rephrase, .translate, .explain: action!.symbol
         }
@@ -346,7 +346,7 @@ struct HomePalette: View {
     private func line(symbol: String, title: String, detail: String?, trailing: String?, selected: Bool,
                       @ViewBuilder accessory: () -> some View = { EmptyView() }) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: symbol).frame(width: 16).foregroundStyle(.ink.opacity(0.6))
+            ChatIcon(name: symbol, size: 12).frame(width: 16).foregroundStyle(.ink.opacity(0.6))
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).lineLimit(1).foregroundStyle(.ink.opacity(0.92))
                 if let detail {
@@ -389,7 +389,7 @@ struct SlashSuggestions: View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(commands.enumerated()), id: \.element.id) { i, command in
                 HStack(spacing: 8) {
-                    Image(systemName: command.symbol).frame(width: 16).foregroundStyle(.ink.opacity(0.6))
+                    ChatIcon(name: command.symbol, size: 12).frame(width: 16).foregroundStyle(.ink.opacity(0.6))
                     Text(command.name).foregroundStyle(.ink.opacity(0.92))
                     Text(command.title).foregroundStyle(.ink.opacity(0.5)).lineLimit(1)
                     Spacer(minLength: 0)

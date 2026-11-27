@@ -67,6 +67,11 @@ final class ModelUsage: ObservableObject {
            let saved = try? JSONDecoder().decode([String: [String: Limit]].self, from: data) {
             for (key, value) in saved { if let agent = AIAgent(rawValue: key) { limits[agent] = value } }
         }
+        // Codex readings saved before snapshots carried their own time were stamped with the read time: drop them once.
+        if !UserDefaults.standard.bool(forKey: "usageCodexTimestamps") {
+            UserDefaults.standard.set(true, forKey: "usageCodexTimestamps")
+            limits[.codex] = nil
+        }
         refreshFromDisk()
     }
 
@@ -177,6 +182,8 @@ final class ModelUsage: ObservableObject {
     func updateLimit(_ limit: Limit, agent: AIAgent) {
         var stamped = limit
         stamped.observedAt = stamped.observedAt ?? Date()
+        // Never replace a window with an older reading of it (a log file read out of order).
+        if let old = limits[agent]?[limit.window], let seen = old.observedAt, stamped.observedAt! < seen { return }
         if let old = limits[agent]?[limit.window], old == limit, old.observedAt ?? .distantPast > Date().addingTimeInterval(-60) { return }
         // A partial event (no share) keeps the last known share of that window.
         if stamped.fraction == nil, let old = limits[agent]?[limit.window], old.resetsAt == limit.resetsAt || limit.resetsAt == nil {
@@ -196,6 +203,8 @@ struct CodexUsageLog {
     /// Subscription and credit balance reported with the limits ("plus", credits "0").
     var plan: String?
     var credits: String?
+    /// Time of the quota snapshot (the event's own timestamp, not the file's).
+    var observedAt: Date?
 
     static func counts(_ usage: [String: Any]) -> TokenCounts {
         .init(input: TokenCounts.tokens(usage, "input_tokens"),
@@ -238,10 +247,11 @@ struct CodexUsageLog {
                 if date > recent { files.append((url, date)) }
             }
         }
-        for (file, _) in files.sorted(by: { $0.1 > $1.1 }).prefix(5) {
-            if let log = read(file: file), !log.limits.isEmpty { return log }
-        }
-        return nil
+        // File dates are not reliable (old sessions get touched): the newest snapshot by its own timestamp wins.
+        return files.sorted(by: { $0.1 > $1.1 }).prefix(60)
+            .compactMap { read(file: $0.0) }
+            .filter { !$0.limits.isEmpty }
+            .max { ($0.observedAt ?? .distantPast) < ($1.observedAt ?? .distantPast) }
     }
 
     static func read(file: URL) -> Self? {
@@ -261,6 +271,11 @@ struct CodexUsageLog {
                 snapshot.totals = counts(usage)
             }
             if snapshot.limits.isEmpty, let rates = payload["rate_limits"] as? [String: Any] {
+                if let stamp = root["timestamp"] as? String {
+                    let iso = ISO8601DateFormatter()
+                    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                    snapshot.observedAt = iso.date(from: stamp)
+                }
                 snapshot.plan = rates["plan_type"] as? String
                 if let credits = rates["credits"] as? [String: Any] {
                     snapshot.credits = credits["unlimited"] as? Bool == true ? "∞" : credits["balance"] as? String
@@ -269,7 +284,8 @@ struct CodexUsageLog {
                     guard let window = rates[key] as? [String: Any], let minutes = window["window_minutes"] as? Int,
                           let used = window["used_percent"] as? Double, (0...100).contains(used) else { return nil }
                     let reset = (window["resets_at"] as? Double).flatMap { $0.isFinite && $0 > 0 ? Date(timeIntervalSince1970: $0) : nil }
-                    return .init(window: String(minutes), fraction: used / 100, resetsAt: reset, reached: used == 100)
+                    return .init(window: String(minutes), fraction: used / 100, resetsAt: reset, reached: used == 100,
+                                 observedAt: snapshot.observedAt)
                 }
             }
             if snapshot.totals != nil, !snapshot.limits.isEmpty { break }

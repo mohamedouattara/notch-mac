@@ -120,7 +120,11 @@ final class ActivityStore: ObservableObject {
     /// Appelé quand une activité demande à être montrée (nouvelle, ou changement d'état avec `peek`).
     var onPeek: ((Activity) -> Void)?
     private var expiryTimer: Timer?
-    private(set) var latestIntegrationEvent: [String: Date] = [:]
+    private(set) var latestIntegrationEvent: [String: (name: String, date: Date)] = [:]
+
+    func noteIntegrationEvent(_ integration: String, name: String) {
+        latestIntegrationEvent[integration] = (name, Date())
+    }
 
     var agentRequests: [Activity] { activities.filter(\.isAgentRequest) }
 
@@ -159,7 +163,7 @@ final class ActivityStore: ObservableObject {
             updated: now,
             expires: input.ttl.map { now.addingTimeInterval($0) },
             detail: input.detail)
-        if ["claude-code", "codex", "sysmon"].contains(activity.source) { latestIntegrationEvent[activity.source] = now }
+        if activity.source == "sysmon" { noteIntegrationEvent("sysmon", name: activity.kind ?? "activity") }
         var updated = activities.filter { $0.id != id }
         updated.append(activity)
         updated.sort(by: Self.precedes)

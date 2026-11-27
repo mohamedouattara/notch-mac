@@ -164,6 +164,8 @@ The installer also adds a read-only observer to `~/.codex/hooks.json` for permis
 
 Notch shows waiting agent requests in the island and sends macOS banners when they arrive. Use **Notifications > Banners when an agent needs attention** to control desktop banners, and macOS System Settings to allow notifications from Notch.
 
+Use **Check integrations…** to see the last received events and check the completion and approval configurations separately. Notch keeps approval alerts visible when it cannot confirm the requesting terminal tab, including when the terminal is minimized.
+
 **In summary:** hooks for Claude Code, a transparent relay for Codex.
 
 ---

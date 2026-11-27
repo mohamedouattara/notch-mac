@@ -12,12 +12,11 @@ enum CodexAdapter {
             return
         }
         guard (payload["type"] as? String) == "agent-turn-complete" else { return }
+        store.noteIntegrationEvent("codex", name: "agent-turn-complete")
         let cwd = payload["cwd"] as? String ?? ""
         let thread = (payload["thread-id"] ?? payload["turn-id"]) as? String ?? cwd
         // The Codex terminal in front of the user already shows the end of the turn: stay silent.
-        let term = headers["x-term"]?.trimmingCharacters(in: .whitespaces) ?? ""
-        let tty = headers["x-tty"]?.trimmingCharacters(in: .whitespaces) ?? ""
-        if Actions.terminalIsFocused(term: term, tty: tty) { store.remove("codex-" + thread); return }
+        if Actions.terminalIsFocused(TerminalSession(headers: headers)) { store.remove("codex-" + thread); return }
         let project = cwd.isEmpty ? "Codex" : URL(fileURLWithPath: cwd).lastPathComponent
         let message = (payload["last-assistant-message"] as? String ?? "")
             .replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
@@ -38,10 +37,12 @@ enum CodexAdapter {
         let id = "codex-" + thread
         switch event {
         case "PermissionRequest":
+            store.noteIntegrationEvent("codex-permission", name: event)
             // Codex's own prompt is already in front of the user: stay silent.
-            let term = headers["x-term"]?.trimmingCharacters(in: .whitespaces) ?? ""
-            let tty = headers["x-tty"]?.trimmingCharacters(in: .whitespaces) ?? ""
-            if Actions.terminalIsFocused(term: term, tty: tty) { return }
+            if Actions.terminalIsFocused(TerminalSession(headers: headers), needsExactTab: true) {
+                if store.activity(id)?.isAgentRequest == true { store.remove(id) }
+                return
+            }
             let cwd = payload["cwd"] as? String ?? ""
             let project = cwd.isEmpty ? "Codex" : URL(fileURLWithPath: cwd).lastPathComponent
             let tool = payload["tool_name"] as? String
@@ -54,7 +55,7 @@ enum CodexAdapter {
             input.peek = true
             input.actions = [focusAction(cwd: cwd, headers: headers)]
             store.upsert(id: id, input)
-        case "PostToolUse", "Stop", "UserPromptSubmit", "SessionEnd", "Interrupt":
+        case "PostToolUse", "PostToolUseFailure", "Stop", "UserPromptSubmit", "SessionEnd", "Interrupt":
             if store.activity(id)?.isAgentRequest == true { store.remove(id) }
         default:
             break

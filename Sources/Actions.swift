@@ -72,28 +72,18 @@ enum Actions {
     /// True when the terminal of a session is the frontmost window: the request is already in front of the user.
     /// Checked once per event (no polling). Terminal and iTerm2 are matched down to the tab; other terminals by app only.
     /// An unknown terminal counts as not focused, so the alert is never lost.
-    static func terminalIsFocused(term: String, tty: String) -> Bool {
-        guard quietWhenFocused else { return false }
-        let device = tty.isEmpty || tty == "??" ? "" : (tty.hasPrefix("/dev/") ? tty : "/dev/" + tty)
-        let bundles = ["Apple_Terminal": "com.apple.Terminal", "iTerm.app": "com.googlecode.iterm2",
-                       "vscode": "com.microsoft.VSCode", "ghostty": "com.mitchellh.ghostty",
-                       "WarpTerminal": "dev.warp.Warp-Stable"]
-        let name = term.isEmpty && !device.isEmpty ? "Apple_Terminal" : term
-        guard let bundle = bundles[name], let front = NSWorkspace.shared.frontmostApplication,
-              front.bundleIdentifier == bundle,
-              // A minimized or hidden terminal can stay the active app with no window on screen: alert then.
-              ownsFrontWindow(front.processIdentifier) else { return false }
-        let script: String
-        switch name {
-        case "Apple_Terminal": script = "tell application \"Terminal\" to return tty of selected tab of front window"
-        case "iTerm.app": script = "tell application \"iTerm2\" to return tty of current session of current window"
-        default: return true
+    static func terminalIsFocused(_ terminal: TerminalSession, needsExactTab: Bool = false) -> Bool {
+        guard let front = NSWorkspace.shared.frontmostApplication else { return false }
+        return terminal.isFocused(enabled: quietWhenFocused, locked: LockScreen.shared.locked,
+                                  foregroundBundle: front.bundleIdentifier, needsExactTab: needsExactTab,
+                                  visibleWindow: { ownsFrontWindow(front.processIdentifier) }) { name in
+            let script = name == "Apple_Terminal"
+                ? "tell application \"Terminal\" to return tty of selected tab of front window"
+                : "tell application \"iTerm2\" to return tty of current session of current window"
+            var error: NSDictionary?
+            let selected = NSAppleScript(source: script)?.executeAndReturnError(&error).stringValue
+            return error == nil ? selected : nil
         }
-        guard !device.isEmpty else { return true }
-        var error: NSDictionary?
-        // When in doubt, alert: a missed request blocks the agent, an extra one costs a glance.
-        guard let selected = NSAppleScript(source: script)?.executeAndReturnError(&error).stringValue, error == nil else { return false }
-        return selected == device
     }
 
     /// True when the frontmost on-screen window of the normal level belongs to `pid`.

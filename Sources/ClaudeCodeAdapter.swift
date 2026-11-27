@@ -5,7 +5,7 @@ import Foundation
 /// et le tty du processus Claude (`X-TTY`), qui permettent de ramener le bon onglet au premier plan.
 @MainActor
 enum ClaudeCodeAdapter {
-    private static var terminals: [String: (term: String, tty: String)] = [:]
+    private static var terminals: [String: TerminalSession] = [:]
 
     static func handle(_ payload: [String: Any], headers: [String: String], store: ActivityStore) {
         guard let session = payload["session_id"] as? String, !session.isEmpty else { return }
@@ -14,21 +14,14 @@ enum ClaudeCodeAdapter {
         let cwd = payload["cwd"] as? String ?? ""
         let project = cwd.isEmpty ? "Claude Code" : URL(fileURLWithPath: cwd).lastPathComponent
 
-        let term = headers["x-term"]?.trimmingCharacters(in: .whitespaces) ?? ""
-        let tty = headers["x-tty"]?.trimmingCharacters(in: .whitespaces) ?? ""
-        if !term.isEmpty || (!tty.isEmpty && tty != "??") { terminals[session] = (term, tty) }
+        let terminal = TerminalSession(headers: headers).fillingMissingValues(from: terminals[session])
+        terminals[session] = terminal
+        if !event.isEmpty { store.noteIntegrationEvent("claude-code", name: event) }
         let current = store.activity(id)
-        // Evaluated lazily, once per event. Some hooks (PostToolUse…) send no terminal headers: use the one remembered
-        // for the session. In front of the user, Notch shows nothing for this session: it only speaks when you are elsewhere.
-        var focused: Bool {
-            let known = terminals[session]
-            return Actions.terminalIsFocused(term: term.isEmpty ? known?.term ?? "" : term,
-                                             tty: tty.isEmpty ? known?.tty ?? "" : tty)
-        }
 
         func publish(_ status: ActivityStatus, _ kind: String, _ subtitle: String, priority: ActivityPriority = .normal,
                      peek: Bool = false, ttl: Double? = nil) {
-            if focused { store.remove(id); return }
+            if Actions.terminalIsFocused(terminal, needsExactTab: status == .waiting) { store.remove(id); return }
             var input = ActivityInput(title: project)
             input.source = "claude-code"
             input.kind = kind
@@ -85,17 +78,18 @@ enum ClaudeCodeAdapter {
     /// Sans réponse dans le délai, Notch rend la main sans décider : la fenêtre du terminal prend le relais.
     static func handlePermission(_ payload: [String: Any], headers: [String: String], store: ActivityStore,
                                  respond: @escaping ActivityBus.Respond) {
-        guard window > 0, let session = payload["session_id"] as? String, !session.isEmpty else {
+        guard let session = payload["session_id"] as? String, !session.isEmpty else {
             return respond(.init(status: 200, json: [:]))
         }
+        store.noteIntegrationEvent("claude-permission", name: "PermissionRequest")
+        guard window > 0 else { return respond(.init(status: 200, json: [:])) }
         release(session, decision: nil)   // une nouvelle demande remplace la précédente
         let cwd = payload["cwd"] as? String ?? ""
         let project = cwd.isEmpty ? "Claude Code" : URL(fileURLWithPath: cwd).lastPathComponent
-        let term = headers["x-term"]?.trimmingCharacters(in: .whitespaces) ?? ""
-        let tty = headers["x-tty"]?.trimmingCharacters(in: .whitespaces) ?? ""
-        if !term.isEmpty || (!tty.isEmpty && tty != "??") { terminals[session] = (term, tty) }
+        let terminal = TerminalSession(headers: headers).fillingMissingValues(from: terminals[session])
+        terminals[session] = terminal
         // The terminal asking is the window in front of the user: its own prompt is enough, Notch stays silent.
-        if Actions.terminalIsFocused(term: term, tty: tty) {
+        if Actions.terminalIsFocused(terminal, needsExactTab: true) {
             store.remove("claude-" + session)
             return respond(.init(status: 200, json: [:]))
         }

@@ -12,8 +12,19 @@ struct ModelUsageView: View {
     var messages: [ChatMessage] = []
     @ObservedObject private var usage = ModelUsage.shared
     @State private var showTokens = false
+    @AppStorage(UIMode.key) private var mode = UIMode.simple
+    /// Simple mode: the technical view opened from "Technical details".
+    @State private var details = false
 
     var body: some View {
+        if mode == .simple && !details {
+            SimpleUsageView(selected: selected, details: $details)
+        } else {
+            advanced
+        }
+    }
+
+    private var advanced: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {

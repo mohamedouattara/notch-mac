@@ -793,7 +793,13 @@ struct MessageFooter: View {
         HStack(spacing: 10) {
             ModelChip(names: message.debate?.models ?? message.model.map { [$0] } ?? [],
                       seconds: message.debate?.seconds ?? message.seconds)
-            if let tokens = message.tokens, tokens.total > 0 { TokenChip(tokens: tokens, alert: message.tokenAlert) }
+            if let tokens = message.tokens, tokens.total > 0 {
+                if UIMode.current == .advanced { TokenChip(tokens: tokens, alert: message.tokenAlert) }
+                else if let alert = message.tokenAlert {
+                    Label(L("Used a lot"), systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(Color(nsColor: .systemOrange)).help(alert)
+                }
+            }
             Spacer(minLength: 4)
             action(copied ? "checkmark" : "doc.on.doc", L("Copy")) {
                 chat.copy(message)

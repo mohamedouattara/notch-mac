@@ -8,6 +8,7 @@ struct ModelPickerView: View {
     @Environment(\.dismiss) private var dismiss
     /// Agents whose whole model list is unfolded (Codex lists a dozen).
     @State private var showAll: Set<AIAgent> = []
+    @AppStorage(UIMode.key) private var mode = UIMode.simple
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -15,7 +16,7 @@ struct ModelPickerView: View {
                    title: L("Auto"), detail: L("Picks the fastest model fit for each message"), selected: chat.auto, enabled: true) {
                 chat.selectAutomatic()
             }
-            if chat.auto {
+            if chat.auto && mode == .advanced {
                 HStack {
                     Text(L("Demand level")).font(.system(size: 11)).foregroundStyle(.secondary)
                     Picker("", selection: $chat.forcedTier) {
@@ -37,15 +38,16 @@ struct ModelPickerView: View {
                 }
                 let all = chat.modelChoices[agent] ?? []
                 let current = !chat.auto && chat.agent == agent ? chat.model : nil
-                let shown = showAll.contains(agent) ? all
-                    : Array(all.prefix(4)) + all.dropFirst(4).filter { $0.id == current }
+                // Simple: the main models only (no "default", Codex's newest); Advanced: four, then the rest on demand.
+                let main = mode == .simple ? Array(all.filter { !$0.id.isEmpty }.prefix(agent == .codex ? 1 : 3)) : Array(all.prefix(4))
+                let shown = showAll.contains(agent) ? all : main + all.filter { $0.id == current && !main.map(\.id).contains($0.id) }
                 ForEach(shown, id: \.id) { model in
                     option(icon: AnyView(Color.clear), title: model.title, detail: Self.describe(agent, model.id),
                            selected: !chat.auto && chat.agent == agent && chat.model == model.id, enabled: reason == nil) {
                         chat.selectModel(agent: agent, model: model.id)
                     }
                 }
-                if all.count > shown.count || showAll.contains(agent) && all.count > 4 {
+                if mode == .advanced && (all.count > shown.count || showAll.contains(agent) && all.count > 4) {
                     Button {
                         withAnimation(.easeOut(duration: 0.2)) {
                             if showAll.contains(agent) { showAll.remove(agent) } else { showAll.insert(agent) }
@@ -59,6 +61,7 @@ struct ModelPickerView: View {
                     .padding(.leading, 38)
                 }
             }
+            if mode == .advanced {
             Divider()
             VStack(alignment: .leading, spacing: 6) {
                 Label(L("Reasoning effort"), systemImage: "brain").font(.system(size: 11)).foregroundStyle(.secondary)
@@ -66,6 +69,7 @@ struct ModelPickerView: View {
                     ForEach(ChatEffort.allCases) { Text($0.shortTitle).tag($0) }
                 }
                 .pickerStyle(.segmented).labelsHidden()
+            }
             }
             if chat.multiAgentUnavailable != nil {
                 Button { chat.retryMultiAgentModes() } label: { Label(L("Retry two-agent modes"), systemImage: "arrow.clockwise") }

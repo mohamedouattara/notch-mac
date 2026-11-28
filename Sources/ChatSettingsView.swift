@@ -15,8 +15,19 @@ struct ChatSettingsView: View {
     @AppStorage("usageWindow.claudeCode") private var claudeWindow = UsageWindowChoice.both
     @AppStorage("usageWindow.codex") private var codexWindow = UsageWindowChoice.both
 
+    @AppStorage(UIMode.key) private var mode = UIMode.simple
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            section(L("Mode"), "person.crop.circle") {
+                row(L("Display"), "eye") {
+                    Picker("", selection: $mode) { ForEach(UIMode.allCases) { Text($0.title).tag($0) } }
+                        .pickerStyle(.segmented).labelsHidden().frame(width: 200)
+                }
+                Text(mode == .simple ? L("Plain words and the essentials. Switch to Advanced for windows, tokens and effort.")
+                                     : L("Every detail: usage windows, tokens and cache, reasoning effort, all models."))
+                    .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26)
+            }
             section(L("Text"), "textformat") {
                 row(L("Size"), "textformat.size") {
                     HStack(spacing: 8) {
@@ -49,6 +60,7 @@ struct ChatSettingsView: View {
                         .pickerStyle(.segmented).labelsHidden()
                 }
             }
+            if mode == .advanced {
             section(L("Usage in the header"), "gauge.with.dots.needle.33percent") {
                 row(L("Style"), "chart.bar.xaxis") {
                     Picker("", selection: $usageStyle) {
@@ -64,6 +76,7 @@ struct ChatSettingsView: View {
                     Picker("", selection: $codexWindow) { ForEach(UsageWindowChoice.allCases) { Text($0.shortTitle).tag($0) } }
                         .pickerStyle(.segmented).labelsHidden()
                 }
+            }
             }
             section(L("Window"), "macwindow") {
                 HStack(spacing: 8) {

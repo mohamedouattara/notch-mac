@@ -13,6 +13,7 @@ struct UsageGauge: View {
     // Redrawn when the agents shown change.
     @AppStorage("usageWindow.claudeCode") private var claudeChoice = UsageWindowChoice.both
     @AppStorage("usageWindow.codex") private var codexChoice = UsageWindowChoice.both
+    @AppStorage(UIMode.key) private var mode = UIMode.simple
 
     var body: some View {
         HStack(spacing: 10) {
@@ -24,7 +25,8 @@ struct UsageGauge: View {
             }
             ForEach(Array(visible.enumerated()), id: \.element) { i, each in
                 if i > 0 { Rectangle().fill(.ink.opacity(0.12)).frame(width: 1, height: 16) }
-                AgentUsageBadge(agent: each, inUse: each == agent, compact: compact)
+                if mode == .simple && !compact { SimpleUsageBadge(agent: each, inUse: each == agent) }
+                else { AgentUsageBadge(agent: each, inUse: each == agent, compact: compact) }
             }
         }
         .padding(.horizontal, 10).frame(height: 30)

@@ -180,6 +180,9 @@ struct HomePalette: View {
 
     var body: some View {
       VStack(spacing: 0) {
+        if query.isEmpty, let store = chat.store {
+            AgentSessionsView(store: store).padding(.horizontal, 12).padding(.bottom, 6)
+        }
         if query.isEmpty {
             ClipboardCard(onAction: { action in
                 if let text = ClipboardWatcher.shared.text { chat.apply(action, to: text); ClipboardWatcher.shared.dismiss() }

@@ -75,7 +75,7 @@ struct ChatSettingsView: View {
                     }
                     Spacer()
                     Button { chat.detached.toggle() } label: {
-                        Label(detached ? L("Attach to the notch") : L("Detach into a window"), systemImage: detached ? "pip.enter" : "pip.exit")
+                        Label(detached ? L("Attach") : L("Detach"), systemImage: detached ? "pip.enter" : "pip.exit")
                     }
                 }
             }
@@ -116,7 +116,11 @@ extension ChatWidth {
 }
 extension ChatBubbleStyle { var shortTitle: String { self == .accent ? L("Accent") : L("Gray") } }
 extension IslandAppearance {
-    var shortTitle: String { switch self { case .system: L("System"); case .light: L("Light appearance"); case .dark: L("Dark appearance") } }
+    // "Light" alone already means "light task" in the French table: the short theme names are spelled here.
+    var shortTitle: String {
+        let fr = AppLanguage.resolved == .fr
+        switch self { case .system: return L("System"); case .light: return fr ? "Clair" : "Light"; case .dark: return fr ? "Sombre" : "Dark" }
+    }
 }
 extension UsageStyle { var shortTitle: String { switch self { case .bars: L("Bars"); case .rings: L("Rings"); case .remaining: L("Remaining") } } }
 extension UsageWindowChoice {

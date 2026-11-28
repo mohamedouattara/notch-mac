@@ -61,7 +61,8 @@ enum AIAgent: String, CaseIterable, Identifiable, Codable {
             let configured = CodexConfig.defaultModel.map { " (\($0))" } ?? ""
             return [("", L("Default") + configured)] + CodexConfig.availableModels()
         case .claudeCode:
-            return [("", L("Default (Claude Code setting)")), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
+            let byDefault = ClaudeModels.title("").map { L("Default") + " (\($0))" } ?? L("Default (Claude Code setting)")
+            return [("", byDefault)] + ["opus", "sonnet", "haiku"].map { ($0, ClaudeModels.title($0) ?? $0.capitalized) }
         case .api:
             return AIModel.allCases.map { ($0.rawValue, $0.title) }
         }
@@ -350,6 +351,7 @@ final class CLIRunner {
                 default: break
                 }
             } else {
+                ClaudeModels.observe(event, alias: model)
                 if trackUsage, let (model, delta) = claudeUsage.consume(event) {
                     DispatchQueue.main.async { ModelUsage.shared.add(delta, agent: .claudeCode, model: model) }
                 }

@@ -1130,6 +1130,7 @@ final class ChatSession: ObservableObject {
             let line = buffer[buffer.startIndex..<newline]
             buffer.removeSubrange(buffer.startIndex...newline)
             guard let event = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
+            ClaudeModels.observe(event, alias: runningModel ?? model)
             if let (model, delta) = claudeUsage.consume(event) { ModelUsage.shared.add(delta, agent: .claudeCode, model: model) }
             for limit in ClaudeUsageStream.limits(event) { ModelUsage.shared.updateLimit(limit, agent: .claudeCode) }
             switch event["type"] as? String {
@@ -1625,7 +1626,7 @@ final class ChatSession: ObservableObject {
             let title = CodexConfig.availableModels().first { $0.id == id }?.title ?? (id.isEmpty ? "Codex" : id)
             return title + " · Codex CLI"
         }
-        return "Claude " + (model.isEmpty ? L("default") : TaskRouter.modelTitle(model)) + " · Claude Code CLI"
+        return "Claude " + (ClaudeModels.title(model) ?? (model.isEmpty ? L("default") : TaskRouter.modelTitle(model))) + " · Claude Code CLI"
     }
 
     private func finishTurn(usedNativeSession: Bool = true, completed: Bool = true) {

@@ -26,8 +26,20 @@ struct ModelUsageView: View {
                 .disabled(usage.refreshing)
                 .help(L("Codex: read again from its logs. Claude: one tiny Haiku request returns the current windows."))
             }
+            UsageBars(selected: selected)
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.quaternary.opacity(0.6)))
             HStack(alignment: .top, spacing: 12) {
-                ForEach(AIAgent.chatAgents) { agent in card(agent) }
+                ForEach(AIAgent.chatAgents) { agent in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            if let icon = AppIcons.icon(agent.appBundle) { Image(nsImage: icon).resizable().frame(width: 14, height: 14) }
+                            Text(agent.title).font(.system(size: 12, weight: .semibold))
+                        }
+                        resetInfo(agent)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             DisclosureGroup(isExpanded: $showTokens) { tokens.padding(.top, 6) } label: {
                 Text(L("Tokens used in Notch since launch")).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
@@ -44,67 +56,6 @@ struct ModelUsageView: View {
             guard let short = usage.windows(agent).first(where: \.isShort), let f = short.fraction else { return nil }
             return (agent == .claudeCode ? "Claude" : "Codex") + " \(Int((f * 100).rounded())) %"
         }.joined(separator: " · ") + " " + L("of the 5-hour window")
-    }
-
-    private func card(_ agent: AIAgent) -> some View {
-        let windows = usage.windows(agent)
-        let short = windows.first(where: \.isShort)
-        let weekly = windows.first(where: \.isWeekly)
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                if let icon = AppIcons.icon(agent.appBundle) { Image(nsImage: icon).resizable().frame(width: 20, height: 20) }
-                Text(agent.title).font(.system(size: 13, weight: .semibold))
-                if agent == selected {
-                    Text(L("In use")).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(.quaternary))
-                }
-                Spacer()
-                UsageRings(short: short, weekly: weekly, size: 34, width: 3.5)
-            }
-            if short == nil && weekly == nil {
-                Text(L("No recent quota data from this provider.")).font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-            if let short { windowRow(L("5-hour window"), short) }
-            if let weekly { windowRow(L("Weekly window"), weekly) }
-            ForEach(windows.filter { !$0.isShort && !$0.isWeekly }, id: \.window) { windowRow(window($0.window), $0) }
-            Divider()
-            resetInfo(agent)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.quaternary.opacity(0.6)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(agent == selected ? Color.accentColor.opacity(0.45) : .clear, lineWidth: 1.5))
-    }
-
-    private func windowRow(_ title: String, _ limit: ModelUsage.Limit) -> some View {
-        let fraction = limit.reached ? 1 : (limit.fraction ?? 0)
-        return TimelineView(.everyMinute) { context in
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                    Spacer()
-                    Text(limit.reached ? L("Limit reached") : limit.fraction == nil ? "—" : "\(Int((fraction * 100).rounded())) %")
-                        .font(.system(size: 16, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(fraction >= 0.7 ? UsageGauge.color(fraction) : .primary)
-                }
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(.quaternary)
-                        Capsule().fill(UsageGauge.color(fraction)).frame(width: max(4, geo.size.width * fraction))
-                            .animation(.easeOut(duration: 0.5), value: fraction)
-                    }
-                }
-                .frame(height: 6)
-                if let reset = limit.resetsAt {
-                    Text(String(format: L("Resets in %@ · %@"), UsageGauge.countdown(to: reset, now: context.date),
-                                reset.formatted(date: .abbreviated, time: .shortened)))
-                        .font(.system(size: 10.5)).foregroundStyle(.secondary)
-                } else {
-                    Text(L("New window: starts with the next request")).font(.system(size: 10.5)).foregroundStyle(.secondary)
-                }
-            }
-        }
     }
 
     @ViewBuilder private var tokens: some View {

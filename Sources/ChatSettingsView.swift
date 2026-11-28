@@ -16,6 +16,8 @@ struct ChatSettingsView: View {
     @AppStorage("usageWindow.codex") private var codexWindow = UsageWindowChoice.both
 
     @AppStorage(UIMode.key) private var mode = UIMode.simple
+    @AppStorage(AssistantMode.enabledKey) private var assistantOn = false
+    @AppStorage(AssistantMode.autonomyKey) private var autonomy = AssistantAutonomy.ask
     @AppStorage(Speech.voiceKey) private var speechVoice = ""
     @ObservedObject private var rules = ApprovalRules.shared
     @AppStorage(AccentChoice.key) private var accent = AccentChoice.violet
@@ -33,6 +35,20 @@ struct ChatSettingsView: View {
                 Text(mode == .simple ? L("Plain words and the essentials. Switch to Advanced for windows, tokens and effort.")
                                      : L("Every detail: usage windows, tokens and cache, reasoning effort, all models."))
                     .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26)
+            }
+            section(L("Assistant mode"), "waveform") {
+                row(L("Like Siri"), "mic.fill") {
+                    Toggle(L("Hold ⌃⌥Space and speak"), isOn: $assistantOn).toggleStyle(.switch).controlSize(.mini)
+                }
+                if assistantOn {
+                    row(L("Autonomy"), "lock.shield") {
+                        Picker("", selection: $autonomy) { ForEach(AssistantAutonomy.allCases) { Text($0.title).tag($0) } }
+                            .pickerStyle(.segmented).labelsHidden().frame(width: 300)
+                    }
+                    Text(autonomy.detail).font(.system(size: 11))
+                        .foregroundStyle(autonomy == .full ? Color.notchWarning : .secondary)
+                        .fixedSize(horizontal: false, vertical: true).padding(.leading, 26)
+                }
             }
             section(L("Answers"), "character.bubble") {
                 row(L("Language"), "globe") {

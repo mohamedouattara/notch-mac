@@ -233,6 +233,8 @@ final class ChatSession: ObservableObject {
         /// Text the previous agent had already written when it hit its usage limit: the next one continues it.
         var partial = ""
         var browser = false
+        /// Spoken to the assistant: full tools, autonomy of the setting, answer read aloud.
+        var assistant = false
     }
     /// Agents out of usage until this date (shared by all conversations of this session).
     private var limitedUntil: [AIAgent: Date] = [:]
@@ -707,6 +709,19 @@ final class ChatSession: ObservableObject {
                        : L("Web off."))
     }
 
+    /// A request spoken in assistant mode: web, terminal and browser on for this message, the autonomy chosen
+    /// in the settings, and the answer read aloud.
+    func sendAsAssistant(_ text: String) {
+        guard state != .waiting else { return }
+        let (web, terminal, browser) = (webAccess, terminalAccess, browserAccess)
+        webAccess = true; terminalAccess = true; browserAccess = true
+        depth = .quick
+        assistantTurn = true
+        send(text, attachClipboard: false)
+        webAccess = web; terminalAccess = terminal; browserAccess = browser
+    }
+    private var assistantTurn = false
+
     func toggleBrowser() {
         browserAccess.toggle()
         if !browserAccess && !terminalAccess { allowAllTools = false }
@@ -801,6 +816,8 @@ final class ChatSession: ObservableObject {
         messages.append(ChatMessage(role: .assistant, text: ""))
         turn = Turn(prompt: prompt, web: web, terminal: terminal, image: createImage, attachments: images.map(\.url))
         turn?.browser = quickAction == nil && !createImage && browserAccess
+        turn?.assistant = assistantTurn
+        assistantTurn = false
         state = .waiting
         turnStart = Date()
         firstTextAt = nil
@@ -1128,6 +1145,7 @@ final class ChatSession: ObservableObject {
         if turn?.browser == true {
             prompt += " You can use the user's web browser with your browser tools: open and read pages, and when the user asks, click, type and fill forms. Reading runs freely; every action that clicks, types, sends or runs a script waits for the user's approval in the notch, and may be denied: then do not retry it. Say in one short sentence what you are about to do. Never enter passwords or payment details, never confirm a purchase, a payment, a deletion or a message to someone without the user's explicit instruction in this conversation; stop and ask instead. When done, report what you did and what you found, with the page links."
         }
+        if turn?.assistant == true { prompt += AssistantMode.instructions }
         if !web && !terminal && turn?.browser != true { prompt += " Do not use any tool." }
         return prompt
     }
@@ -1438,7 +1456,8 @@ final class ChatSession: ObservableObject {
             return rejectAutomatically(tool, reason: L("Terminal and Browser are off for this message, so Notch cannot ask you. Turn on Terminal or Browser under the message field, then ask again."), respond)
         }
         if allowAllTools || Self.isPassiveBrowserCall(tool: tool, input: input)
-            || ApprovalRules.shared.matches(tool: tool, input: input) { return respond(.allowed) }
+            || ApprovalRules.shared.matches(tool: tool, input: input)
+            || turn?.assistant == true && AssistantMode.autonomy.allows(tool: tool, input: input) { return respond(.allowed) }
         approvals.append(ToolApproval(id: id, agent: agent, tool: tool, detail: Self.describe(tool: tool, input: input), respond: respond,
                                       rule: ApprovalRules.rule(tool: tool, input: input)))
         let timeout = DispatchWorkItem { [weak self] in self?.settle(id, .timedOut) }
@@ -1773,6 +1792,7 @@ final class ChatSession: ObservableObject {
     }
 
     private func finishTurn(usedNativeSession: Bool = true, completed: Bool = true) {
+        let wasAssistant = turn?.assistant == true
         denyPendingApprovals()
         activity = nil
         flush?.cancel()
@@ -1792,6 +1812,9 @@ final class ChatSession: ObservableObject {
         }
         if kept { persist() }
         resetIdleTimer()
+        if completed, wasAssistant, let last = messages.last, last.role == .assistant, !last.text.isEmpty {
+            if !UserDefaults.standard.bool(forKey: "e2eMute") { Speech.shared.toggle(last.id, text: last.text) }   // answers aloud
+        }
         if completed {
             if usedNativeSession { checkTokenUse() }
             prepareHandoffIfNeeded()

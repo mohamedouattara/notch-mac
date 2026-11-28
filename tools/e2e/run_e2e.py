@@ -511,6 +511,31 @@ def test_project_instructions():
         bus("DELETE", f"/chat/project/{quoted}")
 
 
+def test_assistant_autonomy():
+    """Assistant mode: "always ask" shows a card; "safe" runs an ordinary command without one."""
+    target = "/tmp/notch-e2e-assistant.txt"
+    defaults("e2eMute", "true", "-bool")
+    try:
+        for autonomy, expect_card in (("ask", True), ("safe", False)):
+            if os.path.exists(target):
+                os.remove(target)
+            defaults("assistantAutonomy", autonomy)
+            new_chat()
+            ask(f"Crée le fichier {target} avec la commande touch.", **HAIKU, assistant=1)
+            s = wait(lambda s: s.get("approvals") or idle(s), timeout=120)
+            if expect_card:
+                assert s.get("approvals"), f"no card in « ask »: {last(s)['text'][:120]}"
+            else:
+                assert not s.get("approvals") and os.path.exists(target), f"« safe » did not run it: {s.get('approvals')}"
+        return "always ask: card shown · safe: touch ran without a card"
+    finally:
+        for key in ("e2eMute", "assistantAutonomy"):
+            defaults(key)
+        new_chat()
+        if os.path.exists(target):
+            os.remove(target)
+
+
 def test_answer_language_setting():
     new_chat()
     defaults("answerLanguage", "en")
@@ -558,7 +583,7 @@ TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mi
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
          test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
          test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_clipboard_offer_appears_then_folds,
-         test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_project_instructions, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
+         test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_project_instructions, test_assistant_autonomy, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
 
 
 def main():

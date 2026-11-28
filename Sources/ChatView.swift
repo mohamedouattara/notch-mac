@@ -57,6 +57,7 @@ struct ChatView: View {
     var body: some View {
         VStack(spacing: 8) {
             header
+            ListeningBanner()
             if isHome {
                 // Home: the field first, as in Spotlight; history and commands below, filtered as you type.
                 inputBar
@@ -905,11 +906,14 @@ final class GlobalHotKey {
     private var handlerRef: EventHandlerRef?
     private let identifier: UInt32
     private let action: () -> Void
+    /// Called when the shortcut is released (push-to-talk).
+    var onRelease: (() -> Void)?
 
     init(keyCode: UInt32 = UInt32(kVK_Space), modifiers: UInt32 = UInt32(controlKey | optionKey), action: @escaping () -> Void) {
         self.action = action
         identifier = keyCode
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        var specs = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+                     EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
         let context = Unmanaged.passUnretained(self).toOpaque()
         InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
             guard let event, let context else { return OSStatus(eventNotHandledErr) }
@@ -918,9 +922,10 @@ final class GlobalHotKey {
             guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
                                     MemoryLayout<EventHotKeyID>.size, nil, &pressed) == noErr,
                   pressed.signature == 0x4E544348, pressed.id == hotKey.identifier else { return OSStatus(eventNotHandledErr) }
-            DispatchQueue.main.async { hotKey.action() }
+            let released = GetEventKind(event) == UInt32(kEventHotKeyReleased)
+            DispatchQueue.main.async { if released { hotKey.onRelease?() } else { hotKey.action() } }
             return noErr
-        }, 1, &spec, context, &handlerRef)
+        }, 2, &specs, context, &handlerRef)
         let id = EventHotKeyID(signature: OSType(0x4E544348), id: identifier)   // « NTCH »
         RegisterEventHotKey(keyCode, modifiers, id, GetApplicationEventTarget(), 0, &ref)
     }

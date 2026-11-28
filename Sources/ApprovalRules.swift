@@ -10,7 +10,7 @@ final class ApprovalRules: ObservableObject {
     @Published private(set) var rules: [String] = UserDefaults.standard.stringArray(forKey: key) ?? []
 
     /// "Bash: git status", "mcp__claude-in-chrome__computer: left_click".
-    static func rule(tool: String, input: [String: Any]) -> String? {
+    nonisolated static func rule(tool: String, input: [String: Any]) -> String? {
         if let command = input["command"] as? String {
             let words = command.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").prefix(2).map(String.init)
             guard let first = words.first, !risky(command) else { return nil }
@@ -23,7 +23,7 @@ final class ApprovalRules: ObservableObject {
     }
 
     /// Commands never allowed for good: deletion, privileges, system changes, piping into a shell.
-    static func risky(_ command: String) -> Bool {
+    nonisolated static func risky(_ command: String) -> Bool {
         let lower = command.lowercased()
         return ["rm ", "sudo", "mkfs", "dd ", "chmod", "chown", "> /", "| sh", "| bash", "curl ", "wget ", "kill", "shutdown",
                 "reboot", "launchctl", "defaults write", "git push", "git reset --hard"].contains { lower.contains($0) }

@@ -58,7 +58,7 @@ Requests must be complete within 3 seconds, except deferred replies, which wait 
 
 `POST /chat/approval` is used by the `codex-approval` hook only: it waits for the user's answer in the chat and returns a Codex `PreToolUse` decision. There is no route to approve a command, so every approval comes from a click.
 
-`POST /chat` accepts `depth=quick|verified|debate`, `agent=claudeCode|codex`, an optional `model` for that agent, `effort=automatic|low|medium|high|xhigh`, `web=0|1`, `terminal=0|1`, `browser=0|1` `new=1` (start a new conversation instead of resuming one closed less than 30 minutes ago) `ephemeral=1` (not saved in the history) and, with `new=1`, `project=<name>` (the new conversation joins that project). These settings apply to the current chat. A busy chat or an unavailable two-agent mode returns HTTP 409 with a reason.
+`POST /chat` accepts `depth=quick|verified|debate`, `agent=claudeCode|codex`, an optional `model` for that agent, `effort=automatic|low|medium|high|xhigh`, `web=0|1`, `terminal=0|1`, `browser=0|1` `new=1` (start a new conversation instead of resuming one closed less than 30 minutes ago) `assistant=1` (as if spoken in assistant mode: all tools, the chosen autonomy, answer read aloud), `ephemeral=1` (not saved in the history) and, with `new=1`, `project=<name>` (the new conversation joins that project). These settings apply to the current chat. A busy chat or an unavailable two-agent mode returns HTTP 409 with a reason.
 
 ## 2. Activity fields
 

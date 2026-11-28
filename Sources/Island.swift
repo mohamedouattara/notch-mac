@@ -381,6 +381,20 @@ final class IslandController {
         return true
     }
 
+    // MARK: Assistant mode (push-to-talk)
+
+    func startListening() {
+        openChat()
+        VoiceInput.shared.start()
+    }
+
+    func stopListening() {
+        VoiceInput.shared.stop { [weak self] text in
+            guard let self, !text.isEmpty else { return }
+            self.chat.sendAsAssistant(text)
+        }
+    }
+
     // MARK: Screenshot into the chat
 
     /// ⌃⌥S or the composer button: Notch steps aside, you select an area or a window, and the picture is attached

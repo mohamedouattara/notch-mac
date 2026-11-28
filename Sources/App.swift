@@ -41,8 +41,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // ⌃⌥Espace : ouvrir (ou refermer) la conversation, depuis n'importe quelle application.
         hotKey = GlobalHotKey { [weak island] in
             guard let island else { return }
+            // Assistant mode: hold to speak (released below), as with Siri.
+            if AssistantMode.enabled { return island.startListening() }
             // Detached chat behind another window: ⌃⌥Space brings it to the front instead of closing it.
             if island.chat.open && (!island.chat.detached || island.chatWindowIsKey) { island.chat.close() } else { island.openChat() }
+        }
+        hotKey?.onRelease = { [weak island] in
+            guard AssistantMode.enabled else { return }
+            island?.stopListening()
         }
         activitiesHotKey = GlobalHotKey(keyCode: UInt32(kVK_ANSI_A)) { [weak island] in
             island?.openActivities(keyboard: true)
@@ -174,7 +180,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if value("ephemeral") == "1", chat.kept { chat.toggleEphemeral() }
             if let browser = value("browser") { chat.browserAccess = browser == "1" }
             // `action=summarize|rephrase|translate|explain|debug`: the quick action on the body, in the chat.
-            if let raw = value("action") {
+            if value("assistant") == "1" {
+                // As if it had been spoken in assistant mode (scripts, tests).
+                chat.sendAsAssistant(text)
+            } else if let raw = value("action") {
                 guard let action = AIAction(rawValue: raw) else { return .init(status: 400, json: ["error": "Unknown action"]) }
                 chat.apply(action, to: text)
             } else {

@@ -173,6 +173,9 @@ struct HomePalette: View {
     @State private var deleting: SavedConversation?
     /// Project whose deletion waits for confirmation.
     @State private var deletingProject: String?
+    /// Project whose instructions are being edited.
+    @State private var editingInstructions: String?
+    @State private var instructionsText = ""
     /// Conversation getting a new project name (inline field).
     @State private var projectFor: UUID?
     @State private var projectText = ""
@@ -228,7 +231,35 @@ struct HomePalette: View {
         }
       }
         .overlay {
-            if let project = deletingProject {
+            if let project = editingInstructions {
+                ZStack {
+                    Rectangle().fill(.islandBackground.opacity(0.7)).onTapGesture { editingInstructions = nil }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label(String(format: L("Instructions of « %@ »"), project), systemImage: "doc.text")
+                            .font(.system(size: 14, weight: .semibold)).foregroundStyle(.ink)
+                        Text(L("Context, rules and references given to Claude and Codex at the start of each conversation of this project."))
+                            .font(.system(size: 11)).foregroundStyle(.ink.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
+                        TextEditor(text: $instructionsText)
+                            .font(.system(size: 12.5)).scrollContentBackground(.hidden)
+                            .padding(8).frame(height: 180)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(.inset))
+                        HStack {
+                            Spacer()
+                            Button(L("Cancel")) { editingInstructions = nil }.keyboardShortcut(.cancelAction)
+                            Button(L("Save")) {
+                                chat.setInstructions(instructionsText, for: project)
+                                editingInstructions = nil
+                            }
+                            .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                        }
+                    }
+                    .padding(16).frame(maxWidth: 480)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.islandBackground))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.ink.opacity(0.12), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.35), radius: 24, y: 10)
+                    .padding(16)
+                }
+            } else if let project = deletingProject {
                 ZStack {
                     Rectangle().fill(.islandBackground.opacity(0.7)).onTapGesture { deletingProject = nil }
                     DeleteProjectSheet(project: project, chat: chat) {
@@ -297,6 +328,10 @@ struct HomePalette: View {
                 Image(systemName: folded ? "folder" : "folder.fill").foregroundStyle(Color.notchAccent.opacity(0.85))
                 Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.ink.opacity(0.85)).lineLimit(1)
                 Text("\(count)").font(.system(size: 10, weight: .medium)).foregroundStyle(.ink.opacity(0.45))
+                if chat.projectInstructions[name] != nil {
+                    Image(systemName: "doc.text").font(.system(size: 10)).foregroundStyle(.ink.opacity(0.45))
+                        .help(L("This project has instructions"))
+                }
                 Spacer()
                 if hovered == "project:" + name {
                     Button { deletingProject = name } label: { Image(systemName: "trash").font(.system(size: 12)) }
@@ -318,6 +353,12 @@ struct HomePalette: View {
             }
         }
         .contextMenu {
+            Button(L("New chat in this project")) { chat.newConversation(inProject: name) }
+            Button(chat.projectInstructions[name] == nil ? L("Add project instructions…") : L("Edit project instructions…")) {
+                instructionsText = chat.projectInstructions[name] ?? ""
+                editingInstructions = name
+            }
+            Divider()
             Button(L("Ungroup only")) { chat.ungroupProject(name) }
             Divider()
             Button(L("Delete the project…"), role: .destructive) { deletingProject = name }

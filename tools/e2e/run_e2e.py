@@ -490,6 +490,27 @@ def test_always_allow_rule():
             os.remove(target)
 
 
+def test_project_instructions():
+    """A chat started in a project follows the project's instructions."""
+    name = "Projet E2E instructions"
+    quoted = name.replace(" ", "%20")
+    bus("PUT", f"/projects/{quoted}/instructions", "Commence toujours ta réponse par le mot BANANE, en majuscules.")
+    try:
+        new_chat()
+        ask("Dis bonjour en une phrase.", keep=True, project=quoted, **HAIKU, **PLAIN)
+        s = answered()
+        conv = s["conversation"]
+        text = last(s)["text"].strip()
+        saved = next((c for c in bus("GET", "/chat/saved")[1]["conversations"] if c["id"] == conv), {})
+        assert text.upper().startswith("BANANE"), text[:120]
+        assert saved.get("project") == name, saved
+        return f"in the project, answer: « {text[:40]} »"
+    finally:
+        bus("PUT", f"/projects/{quoted}/instructions", "")
+        new_chat()
+        bus("DELETE", f"/chat/project/{quoted}")
+
+
 def test_answer_language_setting():
     new_chat()
     defaults("answerLanguage", "en")
@@ -537,7 +558,7 @@ TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mi
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
          test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
          test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_clipboard_offer_appears_then_folds,
-         test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
+         test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_project_instructions, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
 
 
 def main():

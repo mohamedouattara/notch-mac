@@ -166,6 +166,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let requestedDepth { chat.depth = requestedDepth }
             if let web = value("web") { chat.webAccess = web == "1" }
             if let terminal = value("terminal") { chat.terminalAccess = terminal == "1" }
+            // `project=Name` with `new=1`: the new conversation belongs to that project (and gets its instructions).
+            if let project = value("project"), query.contains(where: { $0.name == "new" && $0.value == "1" }) {
+                chat.newConversation(inProject: project)
+            }
             // `ephemeral=1`: this conversation is not saved (tests, scripts).
             if value("ephemeral") == "1", chat.kept { chat.toggleEphemeral() }
             if let browser = value("browser") { chat.browserAccess = browser == "1" }
@@ -236,6 +240,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let footprint = ConversationFootprint.scan(c)
             chat.deleteSaved(id, footprint: footprint)
             return .init(status: 200, json: ["ok": true, "removed": footprint.items.filter { !$0.outside }.flatMap(\.urls).map(\.path)])
+        case ("PUT", "projects", 3) where parts[2] == "instructions", ("POST", "projects", 3) where parts[2] == "instructions":
+            // Instructions of a project (body: the text; empty removes them).
+            guard let chat = island?.chat, let name = parts[1].removingPercentEncoding else { return .init(status: 400, json: [:]) }
+            chat.setInstructions(String(data: r.body, encoding: .utf8) ?? "", for: name)
+            return .init(status: 200, json: ["ok": true])
         case ("POST", "clipboard", 2) where parts[1] == "simulate":
             // Tests: as if the body had just been copied (the real clipboard is not touched).
             guard let island, let text = String(data: r.body, encoding: .utf8) else { return .init(status: 400, json: [:]) }

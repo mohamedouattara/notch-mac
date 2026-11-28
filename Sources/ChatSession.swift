@@ -317,6 +317,7 @@ final class ChatSession: ObservableObject {
         handoffNote = nil
         handoffCovers = 0
         kept = true
+        pendingProject = nil
         messages = []
         state = .idle
         label = auto ? L("Auto · the model adapts to each message")
@@ -516,6 +517,30 @@ final class ChatSession: ObservableObject {
         }
         collapsedProjects.remove(name)
         writeSaved()
+    }
+
+    // MARK: Project instructions
+
+    /// Instructions of each project (context, rules, references), given to both agents at the start of every
+    /// conversation of the project. Interface-only projects: nothing is written next to your files.
+    @Published var projectInstructions: [String: String] = UserDefaults.standard.dictionary(forKey: "projectInstructions") as? [String: String] ?? [:] {
+        didSet { UserDefaults.standard.set(projectInstructions, forKey: "projectInstructions") }
+    }
+    /// Project of a new conversation started from a project (saved with it at its first message).
+    private var pendingProject: String?
+
+    var currentProject: String? { saved.first { $0.id == conversationID }?.project ?? pendingProject }
+
+    func setInstructions(_ text: String, for project: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        projectInstructions[project] = t.isEmpty ? nil : String(t.prefix(8000))
+    }
+
+    /// "New chat in this project": the conversation joins the project and gets its instructions.
+    func newConversation(inProject project: String) {
+        guard state != .waiting else { return }
+        start(agent: agent, model: model, auto: auto)
+        pendingProject = project
     }
 
     func setProject(_ id: UUID, to name: String?) {
@@ -1009,6 +1034,10 @@ final class ChatSession: ObservableObject {
                 + " Continue it from exactly where it stops, in the same language, style and format. Do not repeat it, do not restart, do not mention the interruption.\n<partial>\n" + request.partial + "\n</partial>"
         }
         if let reminder = AnswerLanguage.turnReminder { text += "\n\n" + reminder }
+        // Project instructions at the start of each agent session (resumed sessions already have them).
+        if sessionID == nil || needsHistory, let project = currentProject, let rules = projectInstructions[project] {
+            text = "[Instructions of the project « \(project) » — follow them throughout this conversation:]\n" + rules + "\n\n" + text
+        }
         // The agent knows where it stands: past 70 % of a window it keeps the answer economical and finishes cleanly.
         let pressure = usagePressure(agent)
         if pressure.fraction >= 0.7 {
@@ -1854,7 +1883,7 @@ final class ChatSession: ObservableObject {
         c.pinned = previous?.pinned
         c.renamed = previous?.renamed
         c.titled = previous?.titled
-        c.project = previous?.project
+        c.project = previous?.project ?? pendingProject
         c.projectManual = previous?.projectManual
         c.handoff = handoffNote
         c.handoffMessageCount = handoffNote == nil ? nil : handoffCovers

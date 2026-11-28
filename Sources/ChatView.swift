@@ -398,6 +398,13 @@ struct ChatView: View {
                     tool("doc.on.clipboard", attach ? L("The clipboard will be attached") : L("Attach the clipboard"), on: attach) {
                         attach.toggle()
                     }
+                    tool("mic", L("Dictate (macOS dictation)")) {
+                        focused = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil)
+                        }
+                    }
+                    .disabled(chat.state == .waiting)
                     tool("camera.viewfinder", L("Screenshot: select an area or a window to add it (⌃⌥S)")) {
                         NotificationCenter.default.post(name: .notchCaptureScreen, object: nil)
                     }
@@ -805,6 +812,7 @@ struct MessageFooter: View {
     let message: ChatMessage
     let isLast: Bool
     @ObservedObject var chat: ChatSession
+    @ObservedObject private var speech = Speech.shared
     @State private var copied = false
 
     var body: some View {
@@ -819,6 +827,10 @@ struct MessageFooter: View {
                 }
             }
             Spacer(minLength: 4)
+            action(speech.speakingID == message.id ? "stop.circle" : "speaker.wave.2",
+                   speech.speakingID == message.id ? L("Stop reading") : L("Read aloud")) {
+                Speech.shared.toggle(message.id, text: message.text)
+            }
             action(copied ? "checkmark" : "doc.on.doc", L("Copy")) {
                 chat.copy(message)
                 copied = true

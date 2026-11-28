@@ -297,6 +297,41 @@ final class ChatSession: ObservableObject {
         if let data = try? Data(contentsOf: storeURL), let list = try? JSONDecoder().decode([SavedConversation].self, from: data) {
             saved = list
         }
+        if AssistantMode.enabled { applyAssistantTools() }
+        assistantObserver = UserDefaults.standard.observe(\.assistantMode, options: [.old, .new]) { [weak self] _, change in
+            guard change.oldValue != change.newValue, let on = change.newValue else { return }
+            Task { @MainActor in self?.assistantModeChanged(on) }
+        }
+    }
+    private var assistantObserver: NSKeyValueObservation?
+
+    // MARK: Assistant mode and its tools
+
+    /// Assistant mode on: the tools it uses turn on (the ones you kept out stay off); off: your previous choice returns.
+    func assistantModeChanged(_ on: Bool) {
+        if on {
+            UserDefaults.standard.set([webAccess, terminalAccess, browserAccess], forKey: "assistantPreviousAccess")
+            applyAssistantTools()
+            show(String(format: L("Assistant mode on: %@ turned on. Turn one off to keep it out of the assistant's reach."),
+                        AssistantMode.activeToolsTitle))
+        } else if let previous = UserDefaults.standard.array(forKey: "assistantPreviousAccess") as? [Bool], previous.count == 3 {
+            webAccess = previous[0]; terminalAccess = previous[1]; browserAccess = previous[2]
+            if !browserAccess && !terminalAccess { allowAllTools = false }
+            UserDefaults.standard.removeObject(forKey: "assistantPreviousAccess")
+        }
+    }
+
+    /// While assistant mode is on, each tool is on unless you kept it out.
+    func applyAssistantTools() {
+        webAccess = AssistantMode.uses(.web)
+        terminalAccess = AssistantMode.uses(.terminal)
+        browserAccess = AssistantMode.uses(.browser)
+    }
+
+    /// Settings › Assistant mode › Tools: keeps a tool in or out of the assistant's reach, applied right away.
+    func setAssistantTool(_ tool: AssistantTool, _ on: Bool) {
+        AssistantMode.setUses(tool, on)
+        if AssistantMode.enabled { applyAssistantTools() }
     }
 
     // MARK: Ouverture et fermeture
@@ -707,6 +742,7 @@ final class ChatSession: ObservableObject {
     /// Active ou coupe le web. Session en cours relancée au prochain message, contexte conservé (--resume).
     func toggleWeb() {
         webAccess.toggle()
+        if AssistantMode.enabled { AssistantMode.setUses(.web, webAccess) }
         show(webAccess ? L("Web on: the agent can search and read pages (slower answers, ≈ 10 to 15 s).")
                        : L("Web off."))
     }
@@ -759,6 +795,7 @@ final class ChatSession: ObservableObject {
 
     func toggleBrowser() {
         browserAccess.toggle()
+        if AssistantMode.enabled { AssistantMode.setUses(.browser, browserAccess) }
         if !browserAccess && !terminalAccess { allowAllTools = false }
         show(browserAccess ? L("Browser on: the agent reads pages freely and asks you before clicking, typing or sending anything.")
                            : L("Browser off."))
@@ -767,6 +804,7 @@ final class ChatSession: ObservableObject {
     /// Turns terminal access on or off. The running session restarts at the next message, context kept (--resume).
     func toggleTerminal() {
         terminalAccess.toggle()
+        if AssistantMode.enabled { AssistantMode.setUses(.terminal, terminalAccess) }
         if !terminalAccess { allowAllTools = false }
         show(terminalAccess ? L("Terminal on: the agent can run commands on this Mac. You approve each command here.")
                             : L("Terminal off."))
@@ -844,15 +882,17 @@ final class ChatSession: ObservableObject {
                                document: document, imageRequest: createImage ? true : nil)
         if !images.isEmpty { user.images = images }
         let prompt = user.promptText
-        // Assistant mode on: every message, typed or spoken, may use the web, the terminal and the browser.
+        // Assistant mode on: its tools are on (turned on with the mode), minus those the user kept out.
         let assistant = quickAction == nil && !createImage && (assistantTurn || AssistantMode.enabled)
-        let web = quickAction == nil && (webAccess || assistant)
+        // A spoken request (⌃⌥Space) always gets the assistant's tools, minus those kept out.
+        let spoken = assistant && assistantTurn
+        let web = quickAction == nil && (webAccess || (spoken && AssistantMode.uses(.web)))
         // Terminal only in a plain one-agent answer: never for quick actions, images or two-agent modes.
-        let terminal = quickAction == nil && !createImage && (terminalAccess || assistant)
+        let terminal = quickAction == nil && !createImage && (terminalAccess || (spoken && AssistantMode.uses(.terminal)))
         messages.append(user)
         messages.append(ChatMessage(role: .assistant, text: ""))
         turn = Turn(prompt: prompt, web: web, terminal: terminal, image: createImage, attachments: images.map(\.url))
-        turn?.browser = quickAction == nil && !createImage && (browserAccess || assistant)
+        turn?.browser = quickAction == nil && !createImage && (browserAccess || (spoken && AssistantMode.uses(.browser)))
         turn?.assistant = assistant
         turn?.spoken = assistantTurn
         assistantTurn = false
@@ -1168,7 +1208,7 @@ final class ChatSession: ObservableObject {
         activity = nil
     }
 
-    private static var basePrompt: String { "You are a chat assistant built into the Mac's notch. " + AnswerLanguage.instruction + " Be brief and directly useful. Use Markdown when it helps: headings, lists, tables, code blocks with a language tag." }
+    private static var basePrompt: String { "You are a chat assistant built into the Mac's notch. " + AnswerLanguage.instruction + " Be brief and directly useful. Use Markdown when it helps: headings, lists, tables, code blocks with a language tag. To show a chart, a diagram or a drawing, put it in the answer as a ```svg block (interactivity allowed: <title> tooltips, CSS :hover), a ```mermaid block, a ```vega-lite JSON block or a ```html block; Notch displays them live. Never give only a file path for a visual. If you also save it as a file, Notch shows the file too: do not add a link or tell the user to open it elsewhere." }
     /// Consigne selon les accès : sans web ni terminal, aucun outil ; avec le web, sources citées ;
     /// avec le terminal, commandes sur le Mac, chacune approuvée par l'utilisateur.
     private func systemPrompt(web: Bool, terminal: Bool) -> String {

@@ -79,6 +79,9 @@ struct ChatIcon: View {
 extension Color {
     /// The accent chosen in the settings (violet by default).
     static var notchAccent: Color { AccentChoice.current.color }
+    /// A second color paired with the accent (its harmonious counterpart), so Notch is not all one hue:
+    /// artifacts, highlights next to the accent, gradients.
+    static var notchSecondary: Color { AccentChoice.current.secondary }
     static let notchSuccess = Color(nsColor: .systemGreen)
     static let notchWarning = Color(nsColor: .systemOrange)
     static let notchDanger = Color(nsColor: .systemRed)
@@ -89,6 +92,18 @@ extension Color {
                                                     dark: NSColor(srgbRed: 0.25, green: 0.78, blue: 0.62, alpha: 1)))
 
     static func agent(_ agent: AIAgent) -> Color { agent == .codex ? .codexColor : .claudeColor }
+}
+
+/// Each composer option has its own color when it is on, so you can tell at a glance what is active.
+enum ToolTint {
+    static let web = Color(nsColor: .systemBlue)
+    static let terminal = Color(nsColor: .systemOrange)
+    static let browser = Color(nsColor: .systemTeal)
+    static let ephemeral = Color(nsColor: .systemIndigo)
+    static let clipboard = Color(nsColor: .systemGreen)
+    static let image = Color(nsColor: .systemPink)
+    static let attachment = Color(nsColor: .systemMint)
+    static var assistant: Color { .notchAccent }
 }
 
 /// Accent colors to choose from (settings › Appearance › Color): each with a light and a dark tone.
@@ -121,6 +136,22 @@ enum AccentChoice: String, CaseIterable, Identifiable {
         case .orange: return tone((0.86, 0.45, 0.08), (1.00, 0.64, 0.30))
         case .pink: return tone((0.84, 0.20, 0.50), (1.00, 0.47, 0.70))
         case .graphite: return tone((0.35, 0.37, 0.41), (0.70, 0.72, 0.76))
+        }
+    }
+
+    /// The counterpart of each accent: close enough to match, far enough to bring some variety.
+    var secondary: Color {
+        func tone(_ l: (CGFloat, CGFloat, CGFloat), _ d: (CGFloat, CGFloat, CGFloat)) -> Color {
+            Color(nsColor: .adaptive(light: NSColor(srgbRed: l.0, green: l.1, blue: l.2, alpha: 1),
+                                     dark: NSColor(srgbRed: d.0, green: d.1, blue: d.2, alpha: 1)))
+        }
+        switch self {
+        case .violet: return tone((0.05, 0.56, 0.60), (0.30, 0.82, 0.84))    // teal
+        case .blue: return tone((0.90, 0.38, 0.30), (1.00, 0.56, 0.48))      // coral
+        case .green: return tone((0.36, 0.33, 0.85), (0.58, 0.56, 1.00))     // indigo
+        case .orange: return tone((0.12, 0.47, 0.80), (0.42, 0.68, 1.00))    // blue
+        case .pink: return tone((0.40, 0.30, 0.85), (0.64, 0.55, 1.00))      // violet
+        case .graphite: return tone((0.10, 0.45, 0.90), (0.39, 0.66, 1.00))  // blue
         }
     }
 }

@@ -514,6 +514,16 @@ def test_project_instructions():
 def test_assistant_autonomy():
     """Assistant mode: "always ask" shows a card; "safe" runs an ordinary command without one."""
     target = "/tmp/notch-e2e-assistant.txt"
+    # The user's own settings come back afterwards.
+    saved = {}
+    for key, kind in (("e2eMute", "-bool"), ("assistantAutonomy", "-string"), ("assistantMode", "-bool"),
+                      ("assistantExcludedTools", "-string"), ("chatWebAccess", "-bool"), ("chatTerminalAccess", "-bool"),
+                      ("chatBrowserAccess", "-bool")):
+        r = subprocess.run(["defaults", "read", DOMAIN, key], capture_output=True, text=True)
+        value = r.stdout.strip()
+        if kind == "-bool":
+            value = "true" if value in ("1", "true", "YES") else "false"
+        saved[key] = [kind, value] if r.returncode == 0 else None
     defaults("e2eMute", "true", "-bool")
     try:
         for autonomy, expect_card in (("ask", True), ("safe", False)):
@@ -527,19 +537,28 @@ def test_assistant_autonomy():
                 assert s.get("approvals"), f"no card in « ask »: {last(s)['text'][:120]}"
             else:
                 assert not s.get("approvals") and os.path.exists(target), f"« safe » did not run it: {s.get('approvals')}"
-        # Typed, not spoken: with assistant mode on, a plain message gets the same access.
+        # Turning assistant mode on turns its tools on, minus the one kept out; a typed message then acts.
+        defaults("assistantExcludedTools", "browser")
+        defaults("assistantMode", "false", "-bool")
+        time.sleep(0.5)
         defaults("assistantMode", "true", "-bool")
+        s = wait(lambda s: s.get("terminal") and s.get("web"), timeout=10, step=0.5)
+        assert not s.get("browser"), "the browser was kept out but turned on"
         defaults("assistantAutonomy", "safe")
         if os.path.exists(target):
             os.remove(target)
         new_chat()
-        ask(f"Crée le fichier {target} avec la commande touch.", **HAIKU, web=0, terminal=0, browser=0)
+        ask(f"Crée le fichier {target} avec la commande touch.", **HAIKU)
         s = wait(lambda s: s.get("approvals") or idle(s), timeout=120)
         assert os.path.exists(target), f"typed message in assistant mode did not act: {last(s)['text'][:150]}"
-        return "always ask: card shown · safe: touch ran without a card · typed message acts too"
+        return "always ask: card shown · safe: touch ran without a card · mode on: web and terminal on, browser kept out · typed message acts"
     finally:
-        for key in ("e2eMute", "assistantAutonomy", "assistantMode"):
-            defaults(key)
+        # assistantMode last: turning it back on turns the tools on again, as the user had them.
+        for key, value in sorted(saved.items(), key=lambda kv: kv[0] == "assistantMode"):
+            if value is None:
+                defaults(key)
+            else:
+                subprocess.run(["defaults", "write", DOMAIN, key] + value, check=True)
         new_chat()
         if os.path.exists(target):
             os.remove(target)

@@ -140,6 +140,7 @@ struct ChatView: View {
                             let isLast = message.id == chat.messages.last?.id
                             VStack(alignment: .leading, spacing: 4) {
                                 Bubble(message: message, typing: chat.state == .waiting && isLast)
+                                    .environment(\.artifactsLive, isLast || message.id == chat.messages.last(where: { $0.role == .assistant })?.id)
                                 if message.role == .assistant, (!message.text.isEmpty || message.images?.isEmpty == false),
                                    !(chat.state == .waiting && isLast) {
                                     MessageFooter(message: message, isLast: isLast, chat: chat)
@@ -224,8 +225,8 @@ struct ChatView: View {
                     .font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.notchAccent)
                     .padding(.horizontal, 7).padding(.vertical, 3)
                     .background(Capsule().fill(Color.notchAccent.opacity(0.14)))
-                    .help(String(format: L("Assistant mode: web, terminal and browser for every message · %@ · hold ⌃⌥Space to speak"),
-                                 AssistantMode.autonomy.title))
+                    .help(String(format: L("Assistant mode: %@ · %@ · hold ⌃⌥Space to speak"),
+                                 AssistantMode.activeToolsTitle, AssistantMode.autonomy.title))
                     .fixedSize().layoutPriority(-1)
             }
             if !chat.kept {
@@ -332,13 +333,13 @@ struct ChatView: View {
 
     /// Composer tool: icon only, tinted background when on.
     /// Composer tool: icon only; when on, in the accent of Notch (the same for every option).
-    private func tool(_ symbol: String, _ help: String, on: Bool = false,
+    private func tool(_ symbol: String, _ help: String, on: Bool = false, tint: Color = .notchAccent,
                       action: @escaping () -> Void) -> some View {
         Button(action: action) {
             ChatIcon(name: symbol, size: 15)
-                .foregroundStyle(on ? Color.notchAccent : .ink.opacity(0.6))
+                .foregroundStyle(on ? tint : .ink.opacity(0.6))
                 .frame(width: 34, height: 30)
-                .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color.notchAccent.opacity(0.18) : .clear))
+                .background(RoundedRectangle(cornerRadius: 8).fill(on ? tint.opacity(0.18) : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.notchIcon)
@@ -384,12 +385,12 @@ struct ChatView: View {
             // What is on, as pills: one click turns it off.
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 5) {
-                    if chat.webAccess { pill(L("Web"), "globe") { chat.toggleWeb() } }
-                    if chat.terminalAccess { pill(L("Terminal"), "terminal") { chat.toggleTerminal() } }
-                    if chat.browserAccess { pill(L("Browser"), "macwindow.and.cursorarrow") { chat.toggleBrowser() } }
-                    if !chat.kept { pill(L("Ephemeral"), "eye.slash") { chat.toggleEphemeral() } }
-                    if attach { pill(L("Clipboard"), "doc.on.clipboard") { attach = false } }
-                    if createImage { pill(L("Image"), "photo") { createImage = false } }
+                    if chat.webAccess { pill(L("Web"), "globe", tint: ToolTint.web) { chat.toggleWeb() } }
+                    if chat.terminalAccess { pill(L("Terminal"), "terminal", tint: ToolTint.terminal) { chat.toggleTerminal() } }
+                    if chat.browserAccess { pill(L("Browser"), "macwindow.and.cursorarrow", tint: ToolTint.browser) { chat.toggleBrowser() } }
+                    if !chat.kept { pill(L("Ephemeral"), "eye.slash", tint: ToolTint.ephemeral) { chat.toggleEphemeral() } }
+                    if attach { pill(L("Clipboard"), "doc.on.clipboard", tint: ToolTint.clipboard) { attach = false } }
+                    if createImage { pill(L("Image"), "photo", tint: ToolTint.image) { createImage = false } }
                 }
             }
             Spacer(minLength: 6)
@@ -397,16 +398,16 @@ struct ChatView: View {
         }
     }
 
-    private func pill(_ title: String, _ symbol: String, off: @escaping () -> Void) -> some View {
+    private func pill(_ title: String, _ symbol: String, tint: Color = .notchAccent, off: @escaping () -> Void) -> some View {
         Button(action: off) {
             HStack(spacing: 4) {
                 Image(systemName: symbol)
                 Text(title)
                 Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).opacity(0.6)
             }
-            .font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.notchAccent)
+            .font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
             .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(Capsule().fill(Color.notchAccent.opacity(0.14)))
+            .background(Capsule().fill(tint.opacity(0.14)))
         }
         .buttonStyle(.notch)
         .help(String(format: L("Turn off: %@"), title))
@@ -513,7 +514,7 @@ struct ChatView: View {
                 }
                 if uiMode == .simple { simpleTools } else {
                 HStack(spacing: 2) {
-                    tool("doc.on.clipboard", attach ? L("The clipboard will be attached") : L("Attach the clipboard"), on: attach) {
+                    tool("doc.on.clipboard", attach ? L("The clipboard will be attached") : L("Attach the clipboard"), on: attach, tint: ToolTint.clipboard) {
                         attach.toggle()
                     }
                     tool("mic", L("Dictate (macOS dictation)")) {
@@ -528,25 +529,25 @@ struct ChatView: View {
                     }
                     .disabled(chat.state == .waiting || pendingImages.count >= 4)
                     tool("paperclip", L("Attach images or a file (or drop them on the notch)"),
-                         on: document != nil || !pendingImages.isEmpty) { chooseDocument() }
+                         on: document != nil || !pendingImages.isEmpty, tint: ToolTint.attachment) { chooseDocument() }
                         .disabled(fileLoading || chat.state == .waiting)
-                    tool("photo.badge.plus", createImage ? L("Image creation on · Codex") : L("Create an image with Codex"), on: createImage) {
+                    tool("photo.badge.plus", createImage ? L("Image creation on · Codex") : L("Create an image with Codex"), on: createImage, tint: ToolTint.image) {
                         createImage.toggle()
                     }
                     .disabled(chat.state == .waiting)
                     Divider().frame(height: 14).padding(.horizontal, 4)
                     tool(chat.webAccess ? "globe.americas.fill" : "globe",
                          chat.webAccess ? L("Web on: the agent can search and read pages") : L("Give web access (slower answers)"),
-                         on: chat.webAccess) { chat.toggleWeb() }
+                         on: chat.webAccess, tint: ToolTint.web) { chat.toggleWeb() }
                     tool("terminal", chat.terminalAccess ? L("Terminal on: the agent can run commands on this Mac, each one approved by you")
                                                          : L("Let the agent run commands on this Mac (you approve each one)"),
-                         on: chat.terminalAccess) { chat.toggleTerminal() }
+                         on: chat.terminalAccess, tint: ToolTint.terminal) { chat.toggleTerminal() }
                     tool("macwindow.and.cursorarrow", chat.browserAccess ? L("Browser on: the agent reads pages freely and asks you before clicking, typing or sending anything")
                                                                          : L("Let the agent use your web browser (you approve every click and entry)"),
-                         on: chat.browserAccess) { chat.toggleBrowser() }
+                         on: chat.browserAccess, tint: ToolTint.browser) { chat.toggleBrowser() }
                     tool("notch.ephemeral", chat.kept ? L("Saved in history · click to make this conversation ephemeral")
                                                 : L("Ephemeral: not saved, erased when closed · click to save it"),
-                         on: !chat.kept) { chat.toggleEphemeral() }
+                         on: !chat.kept, tint: ToolTint.ephemeral) { chat.toggleEphemeral() }
                     Spacer(minLength: 6)
                     quickActionMenu
                     depthMenu
@@ -898,7 +899,30 @@ struct Bubble: View {
                 if let tools = message.tools, !tools.isEmpty { ToolsUsedView(tools: tools) }
                 if let debate = message.debate { DebateBadge(result: debate) }
                 MarkdownView(text: message.text, highlightCode: !typing)
-                ForEach(message.images ?? []) { image in ChatImagePreview(artifact: image) }
+                // The agent is writing a visual file: the same animated card as for a block being written.
+                if typing, let kind = ArtifactFiles.beingWritten(message.tools), !ArtifactFiles.hasInline(message.text) {
+                    ArtifactGenerating(kind: kind, lines: 0)
+                }
+                // One card per visual: when the answer already shows it as a block, the copy saved as a file is not repeated.
+                let inline = !typing && ArtifactFiles.hasInline(message.text)
+                if !typing && !inline {
+                    // Files the agent wrote (.svg, .html) and named in its answer: previewed here.
+                    ForEach(ArtifactFiles.find(in: message.text), id: \.self) { url in
+                        if let code = try? String(contentsOf: url, encoding: .utf8) {
+                            ArtifactCard(kind: url.pathExtension.lowercased() == "svg" ? .svg : .html, code: code, file: url)
+                        }
+                    }
+                }
+                ForEach(message.images ?? []) { image in
+                    // A generated SVG is a live artifact (hover, tooltips), not a flattened picture.
+                    if image.url.pathExtension.lowercased() == "svg", inline {
+                        EmptyView()
+                    } else if image.url.pathExtension.lowercased() == "svg", let code = try? String(contentsOf: image.url, encoding: .utf8) {
+                        ArtifactCard(kind: .svg, code: code, file: image.url)
+                    } else {
+                        ChatImagePreview(artifact: image)
+                    }
+                }
                 if let debate = message.debate { DebateDetails(result: debate) }
             }
             .font(.system(size: size))

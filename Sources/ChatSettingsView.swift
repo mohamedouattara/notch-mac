@@ -17,6 +17,7 @@ struct ChatSettingsView: View {
 
     @AppStorage(UIMode.key) private var mode = UIMode.simple
     @AppStorage(AssistantMode.enabledKey) private var assistantOn = false
+    @AppStorage(AssistantMode.excludedKey) private var assistantExcluded = ""
     @AppStorage(AssistantMode.autonomyKey) private var autonomy = AssistantAutonomy.ask
     @AppStorage(Speech.voiceKey) private var speechVoice = Speech.systemVoice
     @ObservedObject private var rules = ApprovalRules.shared
@@ -41,6 +42,19 @@ struct ChatSettingsView: View {
                     Toggle(L("Hold ⌃⌥Space and speak"), isOn: $assistantOn).toggleStyle(.switch).controlSize(.mini)
                 }
                 if assistantOn {
+                    row(L("Tools"), "wrench.and.screwdriver") {
+                        HStack(spacing: 10) {
+                            ForEach(AssistantTool.allCases) { tool in
+                                Toggle(isOn: Binding(get: { _ = assistantExcluded; return AssistantMode.uses(tool) },
+                                                     set: { chat.setAssistantTool(tool, $0) })) {
+                                    Label(tool.title.capitalized, systemImage: tool.symbol)
+                                }
+                                .toggleStyle(.checkbox)
+                            }
+                        }
+                    }
+                    Text(L("Turned on with assistant mode. Untick a tool to keep it out of the assistant's reach."))
+                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26)
                     row(L("Autonomy"), "lock.shield") {
                         Picker("", selection: $autonomy) { ForEach(AssistantAutonomy.allCases) { Text($0.title).tag($0) } }
                             .pickerStyle(.segmented).labelsHidden().frame(width: 300)

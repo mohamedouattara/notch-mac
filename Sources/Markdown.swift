@@ -59,7 +59,14 @@ struct MarkdownView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         case .code(let language, let code):
-            CodeBlock(language: language, code: code, highlight: highlightCode, size: base)
+            // A finished answer's SVG, HTML, Mermaid or chart block is shown live, as an artifact.
+            if highlightCode, let kind = ArtifactKind(language: language, code: code) {
+                ArtifactCard(kind: kind, code: code)
+            } else {
+                CodeBlock(language: language, code: code, highlight: highlightCode, size: base)
+            }
+        case .generating(let kind, let lines):
+            ArtifactGenerating(kind: kind, lines: lines)
         case .table(let header, let rows):
             TableBlock(header: header, rows: rows, size: base)
         case .rule:
@@ -85,6 +92,8 @@ enum MarkdownBlock {
     struct NumberedItem { var number: String; var text: String }
     case heading(Int, String), paragraph(String), bullets([Item]), numbered([NumberedItem])
     case quote(String), code(String, String), table([String], [[String]]), rule
+    /// An artifact fence still being written (streaming): shown as an animated card, not as raw code.
+    case generating(ArtifactKind, Int)
 
     static func parse(_ text: String) -> [MarkdownBlock] {
         var blocks: [MarkdownBlock] = []
@@ -110,7 +119,12 @@ enum MarkdownBlock {
                 var code: [String] = []
                 i += 1
                 while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") { code.append(lines[i]); i += 1 }
-                blocks.append(.code(language, code.joined(separator: "\n")))
+                let body = code.joined(separator: "\n")
+                if i >= lines.count, let kind = ArtifactKind(language: language, code: body.isEmpty && language.isEmpty ? "-" : body) {
+                    blocks.append(.generating(kind, code.count))
+                } else {
+                    blocks.append(.code(language, body))
+                }
                 i += 1
                 continue
             }
@@ -391,8 +405,22 @@ enum InlineLinks {
         return full.count <= 42 ? full : host + "/…/" + String(parts.last!.prefix(28))
     }
 
+    /// A .svg or .html file on this Mac (a file:// link, a bare path or a Finder link): Notch shows it itself.
+    static func localVisual(_ url: URL) -> URL? {
+        var path: String?
+        if url.scheme == fileScheme {
+            path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "path" }?.value
+        } else if url.isFileURL || url.scheme == nil {
+            path = url.path.removingPercentEncoding ?? url.path
+        }
+        guard let p = path.map({ ($0 as NSString).expandingTildeInPath }), ["svg", "html", "htm"].contains((p as NSString).pathExtension.lowercased()),
+              FileManager.default.fileExists(atPath: p) else { return nil }
+        return URL(fileURLWithPath: p)
+    }
+
     /// Handles the Finder links of the chat; other links open as usual.
     static let openAction = OpenURLAction { url in
+        if let local = localVisual(url) { ArtifactViewer.show(file: local); return .handled }
         guard url.scheme == fileScheme,
               let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "path" })?.value
         else { return .systemAction }

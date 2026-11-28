@@ -11,7 +11,50 @@ enum AssistantMode {
     static var enabled: Bool { UserDefaults.standard.bool(forKey: enabledKey) }
     static var autonomy: AssistantAutonomy { AssistantAutonomy(rawValue: UserDefaults.standard.string(forKey: autonomyKey) ?? "") ?? .ask }
 
+    /// Tools the user kept out of the assistant's reach (the others turn on with the mode).
+    static let excludedKey = "assistantExcludedTools"
+    static var excluded: Set<AssistantTool> {
+        Set((UserDefaults.standard.string(forKey: excludedKey) ?? "").split(separator: ",").compactMap { AssistantTool(rawValue: String($0)) })
+    }
+    static func uses(_ tool: AssistantTool) -> Bool { !excluded.contains(tool) }
+    static func setUses(_ tool: AssistantTool, _ on: Bool) {
+        var set = excluded
+        if on { set.remove(tool) } else { set.insert(tool) }
+        UserDefaults.standard.set(set.map(\.rawValue).sorted().joined(separator: ","), forKey: excludedKey)
+    }
+    /// "web, terminal and browser", or "no tool".
+    static var activeToolsTitle: String {
+        let names = AssistantTool.allCases.filter(uses).map(\.title)
+        guard let last = names.last else { return L("no tool") }
+        return names.count == 1 ? last : names.dropLast().joined(separator: ", ") + L(" and ") + last
+    }
+
     static let instructions = " You are the user's voice assistant on their Mac, like Siri. Keep answers short and easy to listen to: plain sentences, no tables, no code unless asked. Do what the user asks with your tools (terminal, browser, web), one step at a time, then say in one sentence what you did or found."
+}
+
+/// The tools assistant mode turns on; each can be kept out of its reach.
+enum AssistantTool: String, CaseIterable, Identifiable {
+    case web, terminal, browser
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .web: L("web")
+        case .terminal: L("terminal")
+        case .browser: L("browser")
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .web: "globe"
+        case .terminal: "terminal"
+        case .browser: "macwindow.and.cursorarrow"
+        }
+    }
+}
+
+extension UserDefaults {
+    /// Observed by the chat: turning assistant mode on turns its tools on.
+    @objc dynamic var assistantMode: Bool { bool(forKey: AssistantMode.enabledKey) }
 }
 
 /// How much the assistant may do on the Mac without a click.

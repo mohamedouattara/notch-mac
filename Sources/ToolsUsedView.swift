@@ -66,7 +66,7 @@ struct ToolsUsedView: View {
                 .background(Capsule().fill(.ink.opacity(0.06)))
                 .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.notch)
             .help(open ? L("Hide the tools used") : L("Show the tools used for this answer"))
             .accessibilityLabel(L("Tools used") + " : " + counts.map { $0.0.label($0.1) }.joined(separator: ", "))
             if open {

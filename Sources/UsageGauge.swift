@@ -356,7 +356,7 @@ struct UsageRefreshButton: View {
                 .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notch)
         .disabled(usage.refreshing)
         .help(L("Refresh usage"))
         .accessibilityLabel(L("Refresh usage"))

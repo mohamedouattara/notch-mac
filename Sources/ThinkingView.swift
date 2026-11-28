@@ -29,7 +29,7 @@ struct ThinkingView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.notch)
             .help(open ? L("Hide the reasoning") : L("Show the reasoning"))
             .accessibilityLabel(active ? L("Thinking…") : L("Thinking"))
             if open {

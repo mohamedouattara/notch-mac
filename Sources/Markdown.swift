@@ -238,7 +238,7 @@ struct CodeBlock: View {
                         .font(.system(size: max(11, size - 3.5), weight: .semibold)).foregroundStyle(.ink.opacity(0.6))
                         .contentTransition(.symbolEffect(.replace))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.notch)
             }
             .padding(.horizontal, 12).padding(.vertical, 7)
             .background(.ink.opacity(0.06))
@@ -280,7 +280,7 @@ struct CodeBlock: View {
             Label(title, systemImage: symbol)
                 .font(.system(size: max(11, size - 3.5), weight: .semibold)).foregroundStyle(.ink.opacity(0.6))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notch)
         .padding(.trailing, 8)
     }
 

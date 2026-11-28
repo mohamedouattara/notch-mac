@@ -257,7 +257,7 @@ struct ChatView: View {
     private func usageControls(compact: Bool) -> some View {
         HStack(spacing: 2) {
             Button { showUsage.toggle() } label: { UsageGauge(agent: chat.agent, compact: compact) }
-                .buttonStyle(.plain)
+                .buttonStyle(.notch)
                 .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView(selected: chat.agent, messages: chat.messages) }
             UsageRefreshButton()
         }
@@ -294,7 +294,7 @@ struct ChatView: View {
             .contentShape(Capsule())
             .fixedSize()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notch)
         .popover(isPresented: $showModels, arrowEdge: .bottom) { ModelPickerView(chat: chat) }
         .disabled(chat.state == .waiting || chat.depth != .quick)
         .help(chat.label)
@@ -340,7 +340,7 @@ struct ChatView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color.notchAccent.opacity(0.18) : .clear))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notchIcon)
         .help(help)
         .accessibilityLabel(help)
     }
@@ -407,7 +407,7 @@ struct ChatView: View {
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(Capsule().fill(Color.notchAccent.opacity(0.14)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notch)
         .help(String(format: L("Turn off: %@"), title))
     }
 
@@ -467,7 +467,7 @@ struct ChatView: View {
                             .foregroundStyle(chat.state == .waiting ? .ink.opacity(0.85)
                                              : draft.isEmpty ? .ink.opacity(0.3) : Color.notchAccent)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.notch)
                     .disabled((draft.isEmpty && document == nil && pendingImages.isEmpty && chat.state != .waiting) || fileLoading)
                     .help(chat.state == .waiting ? L("Stop") : L("Send"))
                     .accessibilityLabel(chat.state == .waiting ? L("Stop") : L("Send"))
@@ -592,7 +592,7 @@ struct ChatView: View {
                             Image(systemName: "xmark.circle.fill").font(.system(size: 13))
                                 .foregroundStyle(.white, .black.opacity(0.6))
                         }
-                        .buttonStyle(.plain).offset(x: 4, y: -4)
+                        .buttonStyle(.notch).offset(x: 4, y: -4)
                         .accessibilityLabel(L("Remove image"))
                     }
                 }
@@ -600,7 +600,7 @@ struct ChatView: View {
                     HStack(spacing: 5) {
                         Label(document.name, systemImage: "doc.text").lineLimit(1)
                         Button { self.document = nil } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.plain).accessibilityLabel(L("Remove file"))
+                            .buttonStyle(.notch).accessibilityLabel(L("Remove file"))
                     }
                     .font(.system(size: 11)).foregroundStyle(.ink.opacity(0.8))
                     .padding(.horizontal, 8).padding(.vertical, 6)
@@ -649,7 +649,7 @@ struct ChatView: View {
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .background(Capsule().fill(.ink.opacity(0.08)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notch)
         .help(help)
         .accessibilityLabel(help)
     }
@@ -718,7 +718,7 @@ struct ChatView: View {
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(.ink.opacity(0.08)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notch)
         .help(help)
         .accessibilityLabel(help)
     }
@@ -935,9 +935,9 @@ struct MessageFooter: View {
         Button(action: run) {
             Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(.ink.opacity(0.6))
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 28, height: 28)
+                .frame(width: 30, height: 30)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notchIcon)
         .help(help)
         .accessibilityLabel(help)
     }
@@ -1134,7 +1134,7 @@ struct DebateExchangeView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.notch)
             .help(open ? L("Hide the exchange") : L("Show the exchange between the models"))
             if open {
                 VStack(alignment: .leading, spacing: 12) {

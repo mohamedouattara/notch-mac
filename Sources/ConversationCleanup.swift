@@ -211,7 +211,7 @@ struct DeleteConversationSheet: View {
                     Image(systemName: ticked ? "checkmark.square.fill" : "square")
                         .foregroundStyle(ticked ? Color.notchDanger : .ink.opacity(0.5))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.notch)
                 .accessibilityLabel(item.title)
                 .accessibilityValue(ticked ? L("Will be moved to the Trash") : L("Kept"))
             }
@@ -226,7 +226,7 @@ struct DeleteConversationSheet: View {
                 Button { NSWorkspace.shared.activateFileViewerSelecting(item.urls) } label: {
                     Image(systemName: "magnifyingglass")
                 }
-                .buttonStyle(.plain).foregroundStyle(.ink.opacity(0.6))
+                .buttonStyle(.notch).foregroundStyle(.ink.opacity(0.6))
                 .help(L("Show in Finder"))
             } else if toggle == nil {
                 Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.notchDanger.opacity(0.8))
@@ -321,7 +321,7 @@ struct DeleteProjectSheet: View {
                                 }
                                 .padding(.horizontal, 12).padding(.vertical, 7).contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.notch)
                         }
                     }
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.inset))

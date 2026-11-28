@@ -132,7 +132,7 @@ struct ClipboardCard: View {
                     Button { withAnimation(.easeOut(duration: 0.2)) { clipboard.dismiss() } } label: {
                         Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
                     }
-                    .buttonStyle(.plain).foregroundStyle(.ink.opacity(0.45)).help(L("Hide until the next copy"))
+                    .buttonStyle(.notch).foregroundStyle(.ink.opacity(0.45)).help(L("Hide until the next copy"))
                 }
                 ViewThatFits(in: .horizontal) {
                     imageChips(url, labels: true, onImageAction)
@@ -157,7 +157,7 @@ struct ClipboardCard: View {
                     Button { withAnimation(.easeOut(duration: 0.2)) { clipboard.dismiss() } } label: {
                         Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
                     }
-                    .buttonStyle(.plain).foregroundStyle(.ink.opacity(0.45)).help(L("Hide until the next copy"))
+                    .buttonStyle(.notch).foregroundStyle(.ink.opacity(0.45)).help(L("Hide until the next copy"))
                 }
                 // Every action visible: labels when they fit, icons only otherwise (names in the tooltips).
                 ViewThatFits(in: .horizontal) {
@@ -199,7 +199,7 @@ struct ClipboardCard: View {
                 .foregroundStyle(prominent ? Color.white : .ink.opacity(0.85))
                 .background(Capsule().fill(prominent ? Color.notchAccent : .ink.opacity(0.08)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notch)
         .help(title)
     }
 }

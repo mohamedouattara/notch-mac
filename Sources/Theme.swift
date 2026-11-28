@@ -124,3 +124,48 @@ enum AccentChoice: String, CaseIterable, Identifiable {
         }
     }
 }
+
+/// How every clickable thing in Notch responds: the pointing hand on hover, a soft highlight (icon buttons), and a
+/// slight press when clicked, so it is always clear what can be clicked and that the click was taken.
+struct NotchButtonStyle: ButtonStyle {
+    /// Icon-only buttons: a rounded background appears on hover.
+    var highlight = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        Pressable(configuration: configuration, highlight: highlight)
+    }
+
+    private struct Pressable: View {
+        let configuration: ButtonStyle.Configuration
+        let highlight: Bool
+        @State private var hovering = false
+        @State private var cursorPushed = false
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            configuration.label
+                .background {
+                    if highlight {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(.ink.opacity(configuration.isPressed ? 0.14 : hovering && enabled ? 0.08 : 0))
+                    }
+                }
+                .scaleEffect(configuration.isPressed && !Motion.reduced ? 0.95 : 1)
+                .opacity(configuration.isPressed ? 0.8 : 1)
+                .animation(.spring(response: 0.2, dampingFraction: 0.7), value: configuration.isPressed)
+                .animation(.easeOut(duration: 0.12), value: hovering)
+                .contentShape(Rectangle())
+                .onHover { inside in
+                    hovering = inside
+                    if inside && enabled && !cursorPushed { NSCursor.pointingHand.push(); cursorPushed = true }
+                    else if !inside && cursorPushed { NSCursor.pop(); cursorPushed = false }
+                }
+                .onDisappear { if cursorPushed { NSCursor.pop(); cursorPushed = false } }
+        }
+    }
+}
+
+extension ButtonStyle where Self == NotchButtonStyle {
+    static var notch: NotchButtonStyle { NotchButtonStyle() }
+    static var notchIcon: NotchButtonStyle { NotchButtonStyle(highlight: true) }
+}

@@ -107,7 +107,7 @@ struct ChatSettingsView: View {
                                     .overlay(Circle().strokeBorder(.white, lineWidth: accent == choice ? 2 : 0))
                                     .overlay(Circle().strokeBorder(choice.color, lineWidth: accent == choice ? 1 : 0).padding(-3))
                             }
-                            .buttonStyle(.plain).help(choice.title).accessibilityLabel(choice.title)
+                            .buttonStyle(.notch).help(choice.title).accessibilityLabel(choice.title)
                         }
                     }
                 }
@@ -164,7 +164,7 @@ struct ChatSettingsView: View {
                         Text(rule.replacingOccurrences(of: "Bash: ", with: "")).font(.system(size: 12, design: .monospaced))
                         Spacer()
                         Button { rules.remove(rule) } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.plain).foregroundStyle(.secondary).help(L("Ask again for this command"))
+                            .buttonStyle(.notch).foregroundStyle(.secondary).help(L("Ask again for this command"))
                     }
                 }
             }

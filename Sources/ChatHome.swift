@@ -302,7 +302,7 @@ struct HomePalette: View {
                 Text(L("Organizing…")).font(.system(size: 10.5)).foregroundStyle(.ink.opacity(0.55))
             } else if chat.organizeUndo != nil {
                 Button(L("Undo organization")) { chat.undoOrganize() }
-                    .buttonStyle(.plain).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.ink.opacity(0.6))
+                    .buttonStyle(.notch).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.ink.opacity(0.6))
             }
             Menu {
                 Button(L("Organize into projects now")) { chat.organizeAutomatically() }
@@ -336,14 +336,14 @@ struct HomePalette: View {
                 Spacer()
                 if hovered == "project:" + name {
                     Button { deletingProject = name } label: { Image(systemName: "trash").font(.system(size: 12)) }
-                        .buttonStyle(.plain).foregroundStyle(.ink.opacity(0.6))
+                        .buttonStyle(.notch).foregroundStyle(.ink.opacity(0.6))
                         .help(L("Delete the project…")).accessibilityLabel(L("Delete the project…"))
                         .transition(.opacity)
                 }
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notch)
         .foregroundStyle(.ink.opacity(0.6))
         .padding(.horizontal, 8).padding(.vertical, 3)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.ink.opacity(hovered == "project:" + name ? 0.06 : 0.0001)))
@@ -486,7 +486,7 @@ struct HomePalette: View {
 
     private func smallButton(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 11)) }
-            .buttonStyle(.plain).foregroundStyle(.ink.opacity(0.7))
+            .buttonStyle(.notch).foregroundStyle(.ink.opacity(0.7))
             .help(help).accessibilityLabel(help)
     }
 

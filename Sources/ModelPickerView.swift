@@ -57,7 +57,7 @@ struct ModelPickerView: View {
                               systemImage: showAll.contains(agent) ? "chevron.up" : "chevron.down")
                             .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.notch)
                     .padding(.leading, 38)
                 }
             }
@@ -97,7 +97,7 @@ struct ModelPickerView: View {
             .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Color.notchAccent.opacity(0.10) : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notch)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.45)
     }

@@ -30,7 +30,7 @@ struct AgentSessionsView: View {
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(Capsule().fill(.ink.opacity(0.06)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.notch)
         } else if !list.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Label(String(format: L("Your agents in the terminal · %d"), list.count), systemImage: "terminal")
@@ -78,7 +78,7 @@ struct AgentSessionsView: View {
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.ink.opacity(0.05)))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notch)
         .help(L("Go back to its terminal"))
     }
 

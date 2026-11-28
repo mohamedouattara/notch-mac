@@ -1,6 +1,18 @@
 # Notch
 
-A "Dynamic Island" for the Mac notch, built to tell you **what needs your attention right now** (your AI coding agents, your battery, quick AI answers) with event-driven updates and limited background work.
+**Claude Code and Codex, working as one.**
+
+Notch is one chat for your two AI subscriptions on the Mac. Ask once: Notch picks the right model, and when one agent reaches its usage limit, the other carries on with the whole conversation. It lives in the notch, so your agents, their usage and their requests are always one glance away.
+
+| | What it means |
+|---|---|
+| **One chat, two agents** | Claude Code and Codex through the CLIs on your Mac and your Claude and ChatGPT subscriptions. No API key, no credits. Quick, Verified (one checks the other) or Debate. |
+| **Never stuck** | At 95 % of a usage window, or when a limit hits mid-answer, the other agent takes over at the same level, with the context, the tools used, the images and a handoff brief. |
+| **See everything** | Both agents' 5-hour and weekly usage with countdowns, the reasoning, the tools behind each answer, the debate between the models. |
+| **Act on your Mac** | Web, your own Chrome and the terminal when you turn them on; every click, entry and command waits for your approval. |
+| **Always there** | The notch shows what needs you: agent requests, activity, usage. One click opens the chat; it can also live in its own window. |
+
+The notch started as a "Dynamic Island" for the Mac; it is still how Notch tells you what needs your attention, with event-driven updates and limited background work.
 
 > [!NOTE]
 > Notch is a personal project. It is built and signed locally with a free Apple developer team and is not distributed on the Mac App Store.

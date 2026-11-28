@@ -470,6 +470,26 @@ def test_screenshot_offer():
             os.remove(shot)
 
 
+def test_always_allow_rule():
+    """A command allowed for good runs without a card; without the rule, the card is shown."""
+    target = "/tmp/notch-e2e-rule.txt"
+    if os.path.exists(target):
+        os.remove(target)
+    subprocess.run(["defaults", "write", DOMAIN, "approvalRules", "-array", "Bash: touch"], check=True)
+    try:
+        new_chat()
+        ask(f"Lance exactement cette commande shell : touch {target}", **HAIKU, web=0, terminal=1, browser=0)
+        s = wait(lambda s: s.get("approvals") or idle(s), timeout=120)
+        assert not s.get("approvals"), f"a card was shown despite the rule: {s['approvals']}"
+        assert os.path.exists(target), "the command did not run"
+        return "« touch » ran without a card thanks to the rule"
+    finally:
+        defaults("approvalRules")
+        new_chat()
+        if os.path.exists(target):
+            os.remove(target)
+
+
 def test_answer_language_setting():
     new_chat()
     defaults("answerLanguage", "en")
@@ -517,7 +537,7 @@ TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mi
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
          test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
          test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_clipboard_offer_appears_then_folds,
-         test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
+         test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
 
 
 def main():

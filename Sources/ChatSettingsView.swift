@@ -16,6 +16,7 @@ struct ChatSettingsView: View {
     @AppStorage("usageWindow.codex") private var codexWindow = UsageWindowChoice.both
 
     @AppStorage(UIMode.key) private var mode = UIMode.simple
+    @ObservedObject private var rules = ApprovalRules.shared
     @AppStorage(AccentChoice.key) private var accent = AccentChoice.violet
     @AppStorage(ClipboardOffer.enabledKey) private var clipboardOffer = true
     @AppStorage(AnswerLanguage.key) private var answerLanguage = AnswerLanguage.auto
@@ -110,6 +111,21 @@ struct ChatSettingsView: View {
                             Text("5 s").tag(5.0); Text("10 s").tag(10.0); Text("20 s").tag(20.0)
                         }
                         .pickerStyle(.segmented).labelsHidden().frame(width: 180)
+                    }
+                }
+            }
+            section(L("Approvals"), "checkmark.shield") {
+                if rules.rules.isEmpty {
+                    Text(L("No command is always allowed. Use « Always allow » on an approval card."))
+                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26)
+                }
+                ForEach(rules.rules, id: \.self) { rule in
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.notchSuccess).frame(width: 18)
+                        Text(rule.replacingOccurrences(of: "Bash: ", with: "")).font(.system(size: 12, design: .monospaced))
+                        Spacer()
+                        Button { rules.remove(rule) } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.plain).foregroundStyle(.secondary).help(L("Ask again for this command"))
                     }
                 }
             }

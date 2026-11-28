@@ -96,6 +96,11 @@ enum ClaudeCodeAdapter {
 
         let tool = payload["tool_name"] as? String ?? L("a tool")
         let input = payload["tool_input"] as? [String: Any] ?? [:]
+        // An "always allow" rule of the user: allowed at once, nothing shown.
+        if ApprovalRules.shared.matches(tool: tool, input: input) {
+            return respond(.init(status: 200, json: ["hookSpecificOutput": ["hookEventName": "PermissionRequest",
+                                                                             "decision": ["behavior": "allow"]]]))
+        }
         let detail = (input["command"] ?? input["file_path"] ?? input["url"] ?? input["pattern"]) as? String
         let subtitle = tool + (detail.map { " · " + $0.replacingOccurrences(of: "\n", with: " ").prefix(80) } ?? "")
 

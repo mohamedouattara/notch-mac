@@ -672,6 +672,14 @@ struct ApprovalCard: View {
             HStack(spacing: 8) {
                 Button(L("Deny")) { chat.decide(approval.id, allow: false) }
                 Spacer(minLength: 4)
+                if let rule = approval.rule {
+                    Button(L("Always allow")) {
+                        ApprovalRules.shared.add(rule)
+                        chat.decide(approval.id, allow: true)
+                    }
+                    .help(String(format: L("Allow « %@ » from now on, in the chat and in your terminals (Settings › Approvals to remove it)"),
+                                 rule.replacingOccurrences(of: "Bash: ", with: "")))
+                }
                 Button(L("Allow for this chat")) { chat.decide(approval.id, allow: true, always: true) }
                     .help(L("Run this command and the next ones of this conversation without asking"))
                 Button(L("Allow")) { chat.decide(approval.id, allow: true) }

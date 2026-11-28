@@ -70,6 +70,8 @@ struct ToolApproval: Identifiable {
     /// What exactly would run: the whole command, or the file and its new content.
     let detail: String
     fileprivate let respond: (ApprovalOutcome) -> Void
+    /// The "always allow" rule this request would create (nil for risky commands).
+    var rule: String? = nil
 }
 
 /// How a tool request ended. Only `.denied` is the user's refusal: the other cases are told as they are, to the
@@ -1406,8 +1408,10 @@ final class ChatSession: ObservableObject {
         guard turn?.terminal == true || turn?.browser == true else {
             return rejectAutomatically(tool, reason: L("Terminal and Browser are off for this message, so Notch cannot ask you. Turn on Terminal or Browser under the message field, then ask again."), respond)
         }
-        if allowAllTools || Self.isPassiveBrowserCall(tool: tool, input: input) { return respond(.allowed) }
-        approvals.append(ToolApproval(id: id, agent: agent, tool: tool, detail: Self.describe(tool: tool, input: input), respond: respond))
+        if allowAllTools || Self.isPassiveBrowserCall(tool: tool, input: input)
+            || ApprovalRules.shared.matches(tool: tool, input: input) { return respond(.allowed) }
+        approvals.append(ToolApproval(id: id, agent: agent, tool: tool, detail: Self.describe(tool: tool, input: input), respond: respond,
+                                      rule: ApprovalRules.rule(tool: tool, input: input)))
         let timeout = DispatchWorkItem { [weak self] in self?.settle(id, .timedOut) }
         approvalTimeouts[id] = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.approvalWindow, execute: timeout)

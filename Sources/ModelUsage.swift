@@ -153,7 +153,7 @@ final class ModelUsage: ObservableObject {
         }
         // 3 s latency: a busy Codex session writes often; one read per burst is enough.
         guard let stream = FSEventStreamCreate(nil, callback, &context, [sessions] as CFArray,
-                                               FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 3,
+                                               FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 10,
                                                UInt32(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes))
         else { return }
         FSEventStreamSetDispatchQueue(stream, DispatchQueue.global(qos: .utility))

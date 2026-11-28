@@ -69,6 +69,8 @@ final class IslandModel: ObservableObject {
     /// Clipboard card above the bar of the open island, when text was copied.
     static let clipboardHeight: CGFloat = 86
     @Published var clipboardCard = false
+    /// The island opened by itself because text was just copied.
+    @Published var clipboardPeek = false
     static let aiResultHeight: CGFloat = 280
     /// Wide enough for a 15 pt reading column, as in the Claude and ChatGPT apps.
     static let defaultChatSize = CGSize(width: 680, height: 600)
@@ -113,6 +115,9 @@ final class IslandModel: ObservableObject {
     func islandSize(visibleCount: Int, totalCount: Int, detailHeight: CGFloat = 0) -> CGSize {
         let g = geometry.notch
         if expanded {
+            if clipboardPeek && !chatShowing && peeking == nil {
+                return CGSize(width: IslandModel.expandedWidth, height: g.height + IslandModel.clipboardHeight + 22)
+            }
             if chatShowing && peeking == nil {
                 return CGSize(width: chatSize.width, height: g.height + chatSize.height)
             }
@@ -214,7 +219,8 @@ final class IslandController {
                               onAction: { [weak self] url in self?.perform(url) },
                               onDismiss: { store.remove($0) },
                               onChat: { [weak self] in self?.openChat() },
-                              onChatResize: { [weak self] in self?.resizeChat($0) })
+                              onChatResize: { [weak self] in self?.resizeChat($0) },
+                              onClipboardDone: { [weak self] in self?.clipboardUsed() })
         let hosting = FirstMouseHostingView(rootView: view)
         hosting.onEnter = { [weak self] in self?.cancelClose() }
         hosting.onExit = { [weak self] in self?.scheduleClose() }
@@ -260,6 +266,13 @@ final class IslandController {
             }
         }.store(in: &cancellables)
         chat.store = store
+        updateClipboardWatch()
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, (self.clipboardTimer != nil) != ClipboardOffer.enabled else { return }
+                self.updateClipboardWatch()
+            }
+        }
         ClipboardWatcher.shared.$text.dropFirst().sink { [weak self] text in
             DispatchQueue.main.async {
                 guard let self, self.model.clipboardCard != (text != nil) else { return }
@@ -339,6 +352,86 @@ final class IslandController {
         refresh()
     }
 
+    // MARK: Clipboard: a proposal when text is copied
+
+    /// macOS has no notification for a copy: the change counter is read once a second (a single integer, with
+    /// tolerance), only while the proposal is on.
+    private var clipboardTimer: Timer?
+    private var clipboardCount = NSPasteboard.general.changeCount
+    private var clipboardEnd: DispatchWorkItem?
+
+    func updateClipboardWatch() {
+        clipboardTimer?.invalidate()
+        clipboardTimer = nil
+        guard ClipboardOffer.enabled else { return }
+        clipboardCount = NSPasteboard.general.changeCount
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.clipboardTick() }
+        }
+        timer.tolerance = 0.5
+        RunLoop.main.add(timer, forMode: .common)
+        clipboardTimer = timer
+    }
+
+    private func clipboardTick() {
+        guard !LockScreen.shared.locked, !isHidden else { return }   // nobody to offer it to
+        let count = NSPasteboard.general.changeCount
+        guard count != clipboardCount else { return }
+        clipboardCount = count
+        // Copies made in Notch itself (copy buttons, chat) are not offered back.
+        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
+        ClipboardWatcher.shared.refresh()
+        guard ClipboardWatcher.shared.text != nil else { return }
+        showClipboardOffer()
+    }
+
+    /// Bus (tests): behaves as if `text` had just been copied, without touching the clipboard.
+    func simulateCopy(_ text: String) {
+        guard ClipboardOffer.enabled else { return }
+        ClipboardWatcher.shared.simulate(text)
+        showClipboardOffer()
+    }
+
+    var islandState: [String: Any] {
+        ["expanded": model.expanded, "clipboardOffer": model.clipboardPeek, "clipboardCard": model.clipboardCard,
+         "aiShowing": model.aiShowing]
+    }
+
+    private func showClipboardOffer() {
+        guard !isHidden, !LockScreen.shared.locked, !chat.open, !model.aiShowing, model.peeking == nil,
+              !(interactive && model.expanded) else { return }
+        withAnimation(Self.openAnimation) { model.clipboardPeek = true }
+        setInteractive(true)
+        setExpanded(true)
+        scheduleClipboardEnd(after: ClipboardOffer.seconds)
+    }
+
+    /// Folds after the chosen time, unless the pointer is on it (then a little later).
+    private func scheduleClipboardEnd(after seconds: Double) {
+        clipboardEnd?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.model.clipboardPeek else { return }
+            if self.mouseOverIsland(margin: 4) { return self.scheduleClipboardEnd(after: 2) }
+            self.endClipboardOffer()
+        }
+        clipboardEnd = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    /// An action was chosen on the card: the island shows its result (or the chat), no longer folds on a timer.
+    private func clipboardUsed() {
+        clipboardEnd?.cancel()
+        withAnimation(Self.openAnimation) { model.clipboardPeek = false }
+        refresh()
+    }
+
+    func endClipboardOffer() {
+        clipboardEnd?.cancel()
+        guard model.clipboardPeek else { return }
+        withAnimation(Self.closeAnimation) { model.clipboardPeek = false }
+        if !model.aiShowing { closeActivities() }
+    }
+
     private func peek(_ activity: Activity) {
         guard !interactive, !isHidden, !LockScreen.shared.locked else { return }
         if !store.agentRequests.isEmpty && !activity.isAgentRequest { return }
@@ -385,7 +478,7 @@ final class IslandController {
     }
 
     private func scheduleClose() {
-        guard interactive, !keyboardOpen, !model.chatShowing, !model.aiShowing, pendingClose == nil else { return }
+        guard interactive, !keyboardOpen, !model.chatShowing, !model.aiShowing, !model.clipboardPeek, pendingClose == nil else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.pendingClose = nil
@@ -437,6 +530,9 @@ final class IslandController {
 
     private func closeActivities() {
         cancelClose()
+        // Folding ends a clipboard proposal too (it used to stay on, invisible, and block the next ones).
+        clipboardEnd?.cancel()
+        if model.clipboardPeek { model.clipboardPeek = false }
         if keyboardOpen { panel.resignKey() }
         keyboardOpen = false
         setInteractive(false)

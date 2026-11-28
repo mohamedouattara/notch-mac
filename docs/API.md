@@ -48,6 +48,8 @@ The host name (`notch`) is ignored.
 | `GET` | `/usage` | — | 5-hour and weekly usage windows of each agent |
 | `POST` | `/usage/refresh` | — | Reads Codex's logs again and asks Claude for its current windows |
 | `POST` | `/chat/organize` | — | Groups saved chats into projects, in Notch's interface only |
+| `POST` | `/clipboard/simulate` | Text | Tests: shows the copy proposal as if the text had just been copied (the clipboard is not touched) |
+| `GET` | `/island` | — | Island state: expanded, clipboard proposal shown |
 | `POST` | `/usage/claude` | Claude Code status line JSON | Updates Claude's 5-hour and weekly usage (sent by `notch-statusline`) |
 | `POST` | `/hide`, `/show`, `/quit` | — | Hides or shows the island, quits Notch |
 

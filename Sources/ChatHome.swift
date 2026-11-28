@@ -4,7 +4,7 @@ import AppKit
 /// Commands typed after "/" in the chat field: toggles, answer depth and quick actions, without the mouse.
 /// French and English names are both accepted, accents optional (`/débat`, `/debat`, `/debate`).
 enum SlashCommand: String, CaseIterable, Identifiable {
-    case new, web, terminal, browser, quick, verified, debate, ephemeral, image, summarize, rephrase, translate, explain
+    case new, web, terminal, browser, quick, verified, debate, ephemeral, image, summarize, rephrase, translate, explain, debug
 
     var id: String { rawValue }
 
@@ -23,6 +23,7 @@ enum SlashCommand: String, CaseIterable, Identifiable {
         case .rephrase: "reformuler"
         case .translate: "traduire"
         case .explain: "expliquer"
+        case .debug: "deboguer"
         }
     }
 
@@ -52,7 +53,7 @@ enum SlashCommand: String, CaseIterable, Identifiable {
         case .debate: L("Debate between Claude and Codex")
         case .ephemeral: L("Ephemeral conversation")
         case .image: L("Create an image with Codex")
-        case .summarize, .rephrase, .translate, .explain: String(format: L("%@ the text or the clipboard"), action!.title)
+        case .summarize, .rephrase, .translate, .explain, .debug: String(format: L("%@ the text or the clipboard"), action!.title)
         }
     }
 
@@ -67,7 +68,7 @@ enum SlashCommand: String, CaseIterable, Identifiable {
         case .debate: "person.2.wave.2"
         case .ephemeral: "notch.ephemeral"
         case .image: "photo.badge.plus"
-        case .summarize, .rephrase, .translate, .explain: action!.symbol
+        case .summarize, .rephrase, .translate, .explain, .debug: action!.symbol
         }
     }
 
@@ -77,6 +78,7 @@ enum SlashCommand: String, CaseIterable, Identifiable {
         case .rephrase: .rephrase
         case .translate: .translate
         case .explain: .explain
+        case .debug: .debug
         default: nil
         }
     }
@@ -376,9 +378,7 @@ struct HomePalette: View {
                     }
                 } else {
                     // Tools this conversation used: one small icon per kind.
-                    let kinds = ToolsUsedView.Kind.allCases.filter { kind in
-                        c.messages.contains { ($0.tools ?? []).contains { ToolsUsedView.Kind.of($0) == kind } }
-                    }
+                    let kinds = ToolKindsCache.kinds(c)
                     if !kinds.isEmpty {
                         HStack(spacing: 4) {
                             ForEach(kinds, id: \.self) { Image(systemName: $0.symbol) }
@@ -471,5 +471,20 @@ struct SlashSuggestions: View {
         .padding(6)
         .background(RoundedRectangle(cornerRadius: 10).fill(.inset))
         .padding(.horizontal, 12)
+    }
+}
+
+/// Kinds of tools each saved conversation used, computed once per version of the conversation: the history is
+/// redrawn on every hover, and scanning every message each time made moving the mouse costly.
+@MainActor
+enum ToolKindsCache {
+    private static var cache: [UUID: (stamp: Date, count: Int, kinds: [ToolsUsedView.Kind])] = [:]
+
+    static func kinds(_ c: SavedConversation) -> [ToolsUsedView.Kind] {
+        if let hit = cache[c.id], hit.stamp == c.date, hit.count == c.messages.count { return hit.kinds }
+        let used = Set(c.messages.flatMap { ($0.tools ?? []).map(ToolsUsedView.Kind.of) })
+        let kinds = ToolsUsedView.Kind.allCases.filter(used.contains)
+        cache[c.id] = (c.date, c.messages.count, kinds)
+        return kinds
     }
 }

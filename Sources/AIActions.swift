@@ -6,7 +6,7 @@ import Security
 /// Sobriété : rien ne tourne en arrière-plan ; la clé n'est lue qu'au moment de l'action ; l'affichage du texte
 /// reçu est regroupé (10 fois par seconde au plus) au lieu d'être redessiné à chaque fragment.
 enum AIAction: String, CaseIterable, Identifiable, Codable {
-    case summarize, rephrase, translate, explain
+    case summarize, rephrase, translate, explain, debug
     var id: String { rawValue }
 
     var title: String {
@@ -15,6 +15,7 @@ enum AIAction: String, CaseIterable, Identifiable, Codable {
         case .rephrase: L("Rephrase")
         case .translate: L("Translate")
         case .explain: L("Explain")
+        case .debug: L("Debug")
         }
     }
 
@@ -23,7 +24,8 @@ enum AIAction: String, CaseIterable, Identifiable, Codable {
         case .summarize: "text.alignleft"
         case .rephrase: "wand.and.stars"
         case .translate: "character.book.closed"
-        case .explain: "ladybug"
+        case .explain: "lightbulb"
+        case .debug: "ladybug"
         }
     }
 
@@ -36,7 +38,10 @@ enum AIAction: String, CaseIterable, Identifiable, Codable {
         case .translate:
             "If the provided text is in French, translate it into English; otherwise, translate it into French. Keep the formatting. Return only the translation."
         case .explain:
-            "The provided text is an error message (stack trace, SQL, dbt, Python, Azure…). Explain briefly, in the language of the user interface (" + (AppLanguage.resolved == .fr ? "French" : "English") + "): the likely cause, then the concrete fix."
+            // Any concept, in plain words, placed in the user's context; a question back when the context is unclear.
+            "Explain the concept in the provided text in plain, easy " + AnswerLanguage.actionLanguage + ", for someone who is not a specialist: what it is, why it matters, one concrete everyday example, and the 2 or 3 words to remember. Take the context into account (the text around it, the user's field). If the term can mean different things depending on the context and the text does not say which, start with one short question asking for the context, then give the most likely explanation."
+        case .debug:
+            "The provided text is an error message (stack trace, SQL, dbt, Python, Azure…). Explain briefly, in " + AnswerLanguage.actionLanguage + ": the likely cause, then the concrete fix, with the command or code to change."
         }
     }
 }

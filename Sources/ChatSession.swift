@@ -210,6 +210,7 @@ final class ChatSession: ObservableObject {
     private var runningWeb: Bool?
     private var runningTerminal: Bool?
     private var runningBrowser: Bool?
+    private var runningLanguage: AnswerLanguage?
     /// Web, terminal and browser access of the Claude session in use.
     private var sessionAccess: [Bool]?
     private var runningEffort: ChatEffort?
@@ -760,6 +761,7 @@ final class ChatSession: ObservableObject {
                       document: ChatDocument? = nil, image: Bool = false, images: [ChatImage] = []) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, state != .waiting else { return }
+        if quickAction == nil { AnswerLanguage.noteWritten(text) }
         let createImage = quickAction == nil && images.isEmpty && (image || (document == nil && ChatImage.requested(by: text)))
         var user = ChatMessage(role: .user, text: text, clipboard: clipboard, quickAction: quickAction,
                                document: document, imageRequest: createImage ? true : nil)
@@ -1004,6 +1006,7 @@ final class ChatSession: ObservableObject {
             text += "\n\n[Handoff] Another assistant started this answer and was stopped by a usage limit. The user already sees its partial answer, between the <partial> tags." + tools
                 + " Continue it from exactly where it stops, in the same language, style and format. Do not repeat it, do not restart, do not mention the interruption.\n<partial>\n" + request.partial + "\n</partial>"
         }
+        if let reminder = AnswerLanguage.turnReminder { text += "\n\n" + reminder }
         // The agent knows where it stands: past 70 % of a window it keeps the answer economical and finishes cleanly.
         let pressure = usagePressure(agent)
         if pressure.fraction >= 0.7 {
@@ -1076,7 +1079,7 @@ final class ChatSession: ObservableObject {
         activity = nil
     }
 
-    private static let basePrompt = "You are a chat assistant built into the Mac's notch. Always answer in the language of the user's last message (French or English). Be brief and directly useful. Use Markdown when it helps: headings, lists, tables, code blocks with a language tag."
+    private static var basePrompt: String { "You are a chat assistant built into the Mac's notch. " + AnswerLanguage.instruction + " Be brief and directly useful. Use Markdown when it helps: headings, lists, tables, code blocks with a language tag." }
     /// Consigne selon les accès : sans web ni terminal, aucun outil ; avec le web, sources citées ;
     /// avec le terminal, commandes sur le Mac, chacune approuvée par l'utilisateur.
     private func systemPrompt(web: Bool, terminal: Bool) -> String {
@@ -1102,7 +1105,9 @@ final class ChatSession: ObservableObject {
         claudeUsage = ClaudeUsageStream()
         // Modèle changé (niveau relevé) : la session repart avec le nouveau modèle, contexte conservé (--resume).
         if process?.isRunning == true, runningModel != model || runningWeb != web
-            || runningTerminal != terminal || runningEffort != effort || runningBrowser != (turn?.browser == true) {
+            || runningTerminal != terminal || runningEffort != effort || runningBrowser != (turn?.browser == true)
+            || runningLanguage != AnswerLanguage.current {
+            // The answer language is in the session's instructions: a change starts a new session.
             stopProcess(immediately: true)
         }
         if process == nil || process?.isRunning != true { startClaude(web: web, terminal: terminal) }
@@ -1195,6 +1200,7 @@ final class ChatSession: ObservableObject {
         runningTerminal = terminal
         runningBrowser = turn?.browser == true
         runningEffort = effort
+        runningLanguage = AnswerLanguage.current
         input = inp.fileHandleForWriting
     }
 

@@ -15,14 +15,28 @@ final class ClipboardWatcher: ObservableObject {
         guard board.changeCount != seenCount else { return }
         seenCount = board.changeCount
         let value = board.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        text = board.changeCount == dismissedCount || value?.isEmpty != false ? nil : value
+        // Passwords and one-time codes: password managers mark them concealed or transient; never shown.
+        let types = Set(board.types?.map(\.rawValue) ?? [])
+        let secret = types.contains("org.nspasteboard.ConcealedType") || types.contains("org.nspasteboard.TransientType")
+        text = board.changeCount == dismissedCount || secret || value?.isEmpty != false ? nil : value
     }
+
+    /// A copy simulated by the bus (tests): shown as if it came from the clipboard, which is not touched.
+    func simulate(_ value: String) { text = value }
 
     /// Hidden until the clipboard changes.
     func dismiss() {
         dismissedCount = NSPasteboard.general.changeCount
         text = nil
     }
+}
+
+/// Settings of the proposal shown when text is copied.
+enum ClipboardOffer {
+    static let enabledKey = "clipboardOffer"
+    static let secondsKey = "clipboardOfferSeconds"
+    static var enabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
+    static var seconds: Double { UserDefaults.standard.object(forKey: secondsKey) as? Double ?? 10 }
 }
 
 /// The clipboard card: a preview of the copied text and one-click actions (summarize, translate, rephrase, explain,

@@ -59,7 +59,10 @@ final class DebateEngine {
     private var usageLimitError: String?
 
     /// Les agents répondent dans la langue de la question et terminent par une ligne normalisée.
-    static let answerRule = "Answer in the same language as the question. End your reply with a final line « ANSWER: <the value alone, no unit, no sentence> »."
+    static var answerRule: String {
+        (AnswerLanguage.current == .auto ? "Answer in the same language as the question." : AnswerLanguage.instruction)
+            + " End your reply with a final line « ANSWER: <the value alone, no unit, no sentence> »."
+    }
     static let base = "You are a rigorous assistant. Be concise."
 
     // MARK: Modèles : capacité d'abord

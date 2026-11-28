@@ -36,6 +36,8 @@ struct IslandView: View {
     let onDismiss: (String) -> Void
     let onChat: () -> Void
     let onChatResize: (ChatResize) -> Void
+    /// The clipboard proposal was used: the island stops treating it as a proposal.
+    var onClipboardDone: () -> Void = {}
 
     private var visibleIDs: Set<String> { Set(store.visible.map(\.id)) }
     private var ordered: [Activity] {
@@ -122,7 +124,12 @@ struct IslandView: View {
     private var expandedContent: some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: model.geometry.notch.height)   // zone de la caméra
-            if chat.open && !chat.detached && model.peeking == nil {
+            if model.clipboardPeek && !(chat.open && !chat.detached) && !ai.isShowing && model.peeking == nil {
+                // Text just copied: the card alone, then the island folds after the chosen time.
+                ClipboardCard(onAction: { ai.run($0); ClipboardWatcher.shared.dismiss(); onClipboardDone() },
+                              onAsk: { onChat(); onClipboardDone() })
+                    .padding(.horizontal, 12).padding(.top, 6)
+            } else if chat.open && !chat.detached && model.peeking == nil {
                 ChatView(chat: chat, onResize: onChatResize).frame(height: max(1, model.chatSize.height - 8))
             } else if ai.isShowing && model.peeking == nil {
                 AIResultView(ai: ai).frame(height: IslandModel.aiResultHeight)

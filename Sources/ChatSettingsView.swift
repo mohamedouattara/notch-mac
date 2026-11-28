@@ -16,6 +16,9 @@ struct ChatSettingsView: View {
     @AppStorage("usageWindow.codex") private var codexWindow = UsageWindowChoice.both
 
     @AppStorage(UIMode.key) private var mode = UIMode.simple
+    @AppStorage(ClipboardOffer.enabledKey) private var clipboardOffer = true
+    @AppStorage(AnswerLanguage.key) private var answerLanguage = AnswerLanguage.auto
+    @AppStorage(ClipboardOffer.secondsKey) private var clipboardSeconds = 10.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -27,6 +30,12 @@ struct ChatSettingsView: View {
                 Text(mode == .simple ? L("Plain words and the essentials. Switch to Advanced for windows, tokens and effort.")
                                      : L("Every detail: usage windows, tokens and cache, reasoning effort, all models."))
                     .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26)
+            }
+            section(L("Answers"), "character.bubble") {
+                row(L("Language"), "globe") {
+                    Picker("", selection: $answerLanguage) { ForEach(AnswerLanguage.allCases) { Text($0.title).tag($0) } }
+                        .labelsHidden().frame(width: 200)
+                }
             }
             section(L("Text"), "textformat") {
                 row(L("Size"), "textformat.size") {
@@ -77,6 +86,19 @@ struct ChatSettingsView: View {
                         .pickerStyle(.segmented).labelsHidden()
                 }
             }
+            }
+            section(L("Clipboard"), "doc.on.clipboard") {
+                row(L("When I copy text"), "sparkles") {
+                    Toggle(L("Offer actions in the notch"), isOn: $clipboardOffer).toggleStyle(.switch).controlSize(.mini)
+                }
+                if clipboardOffer {
+                    row(L("Shown for"), "timer") {
+                        Picker("", selection: $clipboardSeconds) {
+                            Text("5 s").tag(5.0); Text("10 s").tag(10.0); Text("20 s").tag(20.0)
+                        }
+                        .pickerStyle(.segmented).labelsHidden().frame(width: 180)
+                    }
+                }
             }
             section(L("Window"), "macwindow") {
                 HStack(spacing: 8) {

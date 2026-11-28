@@ -164,7 +164,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // `ephemeral=1`: this conversation is not saved (tests, scripts).
             if value("ephemeral") == "1", chat.kept { chat.toggleEphemeral() }
             if let browser = value("browser") { chat.browserAccess = browser == "1" }
-            chat.send(text, attachClipboard: false)
+            // `action=summarize|rephrase|translate|explain|debug`: the quick action on the body, in the chat.
+            if let raw = value("action") {
+                guard let action = AIAction(rawValue: raw) else { return .init(status: 400, json: ["error": "Unknown action"]) }
+                chat.apply(action, to: text)
+            } else {
+                chat.send(text, attachClipboard: false)
+            }
             return .init(status: 200, json: ["ok": true])
         case ("POST", "chat", 2) where parts[1] == "organize":
             // Groups the history into projects (interface only), as the "Organize" menu does.
@@ -225,6 +231,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let footprint = ConversationFootprint.scan(c)
             chat.deleteSaved(id, footprint: footprint)
             return .init(status: 200, json: ["ok": true, "removed": footprint.items.filter { !$0.outside }.flatMap(\.urls).map(\.path)])
+        case ("POST", "clipboard", 2) where parts[1] == "simulate":
+            // Tests: as if the body had just been copied (the real clipboard is not touched).
+            guard let island, let text = String(data: r.body, encoding: .utf8) else { return .init(status: 400, json: [:]) }
+            island.simulateCopy(text)
+            return .init(status: 200, json: ["ok": true])
+        case ("GET", "island", 1):
+            return .init(status: 200, json: island?.islandState ?? [:])
         case ("POST", "usage", 2) where parts[1] == "claude":
             // Claude Code status line (`notch-statusline`): live 5-hour and weekly shares, from every terminal session.
             guard let json = (try? JSONSerialization.jsonObject(with: r.body)) as? [String: Any] else { return .init(status: 400, json: [:]) }

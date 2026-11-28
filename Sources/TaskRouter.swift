@@ -63,6 +63,8 @@ enum TaskRouter {
         case .summarize?:
             return words > 1500 ? (.standard, L("summary of a long text")) : (.light, L("summary of a short text"))
         case .explain?:
+            return (.standard, L("explanation of a concept"))
+        case .debug?:
             return words > 3000 ? (.demanding, L("long, complex error")) : (.standard, L("error explanation"))
         case nil:
             if technical { return (.standard, L("code, SQL or error detected")) }

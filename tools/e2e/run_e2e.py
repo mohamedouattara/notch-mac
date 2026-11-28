@@ -409,6 +409,69 @@ def test_debate_exchange_live():
     return f"live contributions seen: {seen} · kept: {m['debateSteps']}"
 
 
+def island():
+    return bus("GET", "/island")[1]
+
+
+def test_clipboard_offer_appears_then_folds():
+    new_chat()
+    time.sleep(2)   # the chat's closing animation and folding are over
+    defaults("clipboardOfferSeconds", 3, "-float")
+    try:
+        bus("POST", "/clipboard/simulate", "Le cache de prompts réduit le coût des longues conversations.")
+        time.sleep(0.8)
+        shown = island()
+        assert shown.get("clipboardOffer") and shown.get("expanded"), shown
+        end = time.time() + 15
+        while time.time() < end and island().get("clipboardOffer"):
+            time.sleep(0.5)
+        folded = island()
+        assert not folded.get("clipboardOffer"), folded
+        return f"shown on copy, folded after the chosen time ({folded})"
+    finally:
+        defaults("clipboardOfferSeconds")
+
+
+def test_clipboard_offer_can_be_turned_off():
+    defaults("clipboardOffer", "false", "-bool")
+    try:
+        time.sleep(0.5)
+        bus("POST", "/clipboard/simulate", "Texte copié pendant que l’option est désactivée.")
+        time.sleep(0.8)
+        state = island()
+        assert not state.get("clipboardOffer"), state
+        return "no proposal while turned off"
+    finally:
+        defaults("clipboardOffer")
+
+
+def test_answer_language_setting():
+    new_chat()
+    defaults("answerLanguage", "en")
+    try:
+        ask("Quelle est la couleur du ciel par beau temps ? Une phrase.", **HAIKU, **PLAIN)
+        m = last(answered())
+    finally:
+        defaults("answerLanguage")
+    text = m["text"].lower()
+    assert "sky" in text or "blue" in text, m["text"]
+    assert "ciel" not in text, m["text"]
+    return f"French question, English answer: « {m['text'].strip()[:60]} »"
+
+
+def test_explain_and_debug_actions():
+    new_chat()
+    ask("Le principe d’idempotence", **HAIKU, **PLAIN, action="explain")
+    explain = last(answered())["text"]
+    new_chat()
+    ask("Traceback (most recent call last):\n  File \"app.py\", line 3, in <module>\n    print(items[5])\nIndexError: list index out of range",
+        **HAIKU, **PLAIN, action="debug")
+    debug = last(answered())["text"]
+    assert len(explain) > 80 and "indexerror" not in explain.lower(), explain[:200]
+    assert "index" in debug.lower() and ("len(" in debug or "range" in debug.lower()), debug[:300]
+    return f"Explain: « {explain.strip()[:50]}… » · Debug: « {debug.strip()[:50]}… »"
+
+
 def test_delete_cleans_up():
     # A saved conversation of its own, deleted with its traces.
     new_chat()
@@ -428,7 +491,8 @@ TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mi
          test_browser_click_needs_approval, test_terminal_needs_approval, test_agent_switch_keeps_context,
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
          test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
-         test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_delete_cleans_up]
+         test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_clipboard_offer_appears_then_folds,
+         test_clipboard_offer_can_be_turned_off, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
 
 
 def main():
@@ -447,7 +511,8 @@ def main():
             print(f"{verdict}  {name}  ({seconds:.0f} s)  {detail}", flush=True)
     finally:
         new_chat()
-        for key in ["e2eLimitAfterText", "e2eUsageClock", "e2eUsage.claudeCode", "e2eUsage.codex", "e2eResetSeconds", "handoffThreshold"]:
+        for key in ["e2eLimitAfterText", "e2eUsageClock", "e2eUsage.claudeCode", "e2eUsage.codex", "e2eResetSeconds", "handoffThreshold",
+                    "clipboardOfferSeconds", "answerLanguage"]:
             defaults(key)
         for conv in list(created):
             if conv:

@@ -211,24 +211,40 @@ struct ChatView: View {
             }
             routeMenu
             if !chat.kept {
-                Label { Text(L("Ephemeral")) } icon: { ChatIcon(name: "notch.ephemeral", size: 11) }
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Color(nsColor: .systemPurple))
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(Capsule().fill(Color(nsColor: .systemPurple).opacity(0.18)))
-                    .fixedSize()
+                ViewThatFits(in: .horizontal) {
+                    Label { Text(L("Ephemeral")) } icon: { ChatIcon(name: "notch.ephemeral", size: 11) }
+                        .padding(.horizontal, 6).padding(.vertical, 2).fixedSize()
+                    ChatIcon(name: "notch.ephemeral", size: 11).padding(5).help(L("Ephemeral"))
+                }
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(Color(nsColor: .systemPurple))
+                .background(Capsule().fill(Color(nsColor: .systemPurple).opacity(0.18)))
+                .layoutPriority(-2)
             }
             Spacer(minLength: 4)
-            HStack(spacing: 2) {
-                Button { showUsage.toggle() } label: { UsageGauge(agent: chat.agent) }
-                    .buttonStyle(.plain)
+            // The usage fits the room left: full, then compact (bars only), then a single button. The back button
+            // and the model picker keep their place (they used to be pushed off the narrow island).
+            ViewThatFits(in: .horizontal) {
+                usageControls(compact: false)
+                usageControls(compact: true)
+                iconButton("chart.bar.xaxis", L("Model usage")) { showUsage.toggle() }
                     .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView(selected: chat.agent) }
-                UsageRefreshButton()
             }
+            .layoutPriority(-1)
             resizeMenu
             iconButton(detached ? "pip.enter" : "pip.exit",
                        detached ? L("Attach to the notch") : L("Detach into a window")) { chat.detached.toggle() }
             iconButton("xmark", L("Close (Esc)")) { chat.close() }
         }
+    }
+
+    private func usageControls(compact: Bool) -> some View {
+        HStack(spacing: 2) {
+            Button { showUsage.toggle() } label: { UsageGauge(agent: chat.agent, compact: compact) }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView(selected: chat.agent) }
+            UsageRefreshButton()
+        }
+        .fixedSize()
     }
 
     /// Display settings: a panel that stays open while options change (a menu closed after each choice).

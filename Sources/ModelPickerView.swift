@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Model picker, as in the ChatGPT and Claude apps: Auto first, then each agent's models with a short description,
-/// then the reasoning effort (and the demand level in Auto) as segmented controls. Choosing a model closes it.
+/// then the reasoning effort (and the demand level in Auto) as segmented controls. It stays open: model, then
+/// effort, in one go (a click outside closes it).
 struct ModelPickerView: View {
     @ObservedObject var chat: ChatSession
     @Environment(\.dismiss) private var dismiss
@@ -12,7 +13,7 @@ struct ModelPickerView: View {
         VStack(alignment: .leading, spacing: 10) {
             option(icon: AnyView(Image(systemName: "sparkles").foregroundStyle(Color(nsColor: .systemPurple))),
                    title: L("Auto"), detail: L("Picks the fastest model fit for each message"), selected: chat.auto, enabled: true) {
-                chat.selectAutomatic(); dismiss()
+                chat.selectAutomatic()
             }
             if chat.auto {
                 HStack {
@@ -41,7 +42,7 @@ struct ModelPickerView: View {
                 ForEach(shown, id: \.id) { model in
                     option(icon: AnyView(Color.clear), title: model.title, detail: Self.describe(agent, model.id),
                            selected: !chat.auto && chat.agent == agent && chat.model == model.id, enabled: reason == nil) {
-                        chat.selectModel(agent: agent, model: model.id); dismiss()
+                        chat.selectModel(agent: agent, model: model.id)
                     }
                 }
                 if all.count > shown.count || showAll.contains(agent) && all.count > 4 {

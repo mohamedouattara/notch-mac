@@ -7,6 +7,8 @@ import SwiftUI
 struct UsageGauge: View {
     /// Agent answering in the chat.
     let agent: AIAgent
+    /// Narrow header: icon and bar only.
+    var compact = false
     @ObservedObject private var usage = ModelUsage.shared
     // Redrawn when the agents shown change.
     @AppStorage("usageWindow.claudeCode") private var claudeChoice = UsageWindowChoice.auto
@@ -22,7 +24,7 @@ struct UsageGauge: View {
             }
             ForEach(Array(visible.enumerated()), id: \.element) { i, each in
                 if i > 0 { Rectangle().fill(.ink.opacity(0.12)).frame(width: 1, height: 16) }
-                AgentUsageBadge(agent: each, inUse: each == agent)
+                AgentUsageBadge(agent: each, inUse: each == agent, compact: compact)
             }
         }
         .padding(.horizontal, 10).frame(height: 30)
@@ -95,13 +97,15 @@ enum UsageWindowChoice: String, CaseIterable, Identifiable {
 struct AgentUsageBadge: View {
     let agent: AIAgent
     let inUse: Bool
+    var compact = false
     @ObservedObject private var usage = ModelUsage.shared
     @AppStorage(UsageStyle.key) private var style = UsageStyle.bars
     @AppStorage private var choice: UsageWindowChoice
 
-    init(agent: AIAgent, inUse: Bool) {
+    init(agent: AIAgent, inUse: Bool, compact: Bool = false) {
         self.agent = agent
         self.inUse = inUse
+        self.compact = compact
         _choice = AppStorage(wrappedValue: .auto, UsageWindowChoice.key(agent))
     }
 
@@ -114,6 +118,9 @@ struct AgentUsageBadge: View {
             }
             if shown.isEmpty {
                 Text("—").font(.system(size: 11, weight: .medium)).foregroundStyle(.ink.opacity(0.45))
+            } else if compact {
+                // Narrow header: one short bar per window, the numbers are in the tooltip and the panel.
+                ForEach(shown, id: \.window) { UsageBar(fraction: UsageBars.share($0), width: 22, height: 5) }
             } else {
                 switch style {
                 case .bars: ForEach(shown, id: \.window) { bars($0, labelled: shown.count > 1 || $0.isWeekly) }

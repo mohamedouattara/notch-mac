@@ -198,11 +198,12 @@ final class CLIRunner {
                       effort: String? = nil, imageFolder: URL? = nil, images: [URL] = [],
                       onThread: @escaping (String) -> Void,
                       onText: @escaping (String) -> Void, onTool: ((ToolTrace) -> Void)? = nil,
+                      onUsage: ((TokenCounts) -> Void)? = nil,
                       onThinking: ((String) -> Void)? = nil,
                       onFinish: @escaping (String?) -> Void) {
         run(agent: .codex, model: model, instructions: "", input: text, web: web, terminal: terminal, browser: browser, effort: effort,
             codexResume: resume, onThread: onThread, imageFolder: imageFolder, images: images, onText: onText,
-            onTool: onTool, onThinking: onThinking, onFinish: onFinish)
+            onTool: onTool, onUsage: onUsage, onThinking: onThinking, onFinish: onFinish)
     }
 
     /// `web` enables the provider's web tools for this request.
@@ -215,6 +216,7 @@ final class CLIRunner {
              onThread: ((String) -> Void)? = nil,
              imageFolder: URL? = nil, images: [URL] = [], trackUsage: Bool = true,
              onText: @escaping (String) -> Void, onTool: ((ToolTrace) -> Void)? = nil,
+             onUsage: ((TokenCounts) -> Void)? = nil,
              onThinking: ((String) -> Void)? = nil,
              onFinish: @escaping (String?) -> Void) {
         let name = agent.cliName
@@ -406,6 +408,7 @@ final class CLIRunner {
                 if let totals, let codexBaseline {
                     let delta = totals.increase(from: codexBaseline)
                     DispatchQueue.main.async { ModelUsage.shared.add(delta, agent: .codex, model: model) }
+                    onUsage?(delta)
                 }
                 if !limits.isEmpty {
                     DispatchQueue.main.async {

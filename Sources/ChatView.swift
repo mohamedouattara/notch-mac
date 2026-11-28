@@ -227,7 +227,7 @@ struct ChatView: View {
                 usageControls(compact: false)
                 usageControls(compact: true)
                 iconButton("chart.bar.xaxis", L("Model usage")) { showUsage.toggle() }
-                    .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView(selected: chat.agent) }
+                    .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView(selected: chat.agent, messages: chat.messages) }
             }
             .layoutPriority(-1)
             resizeMenu
@@ -241,7 +241,7 @@ struct ChatView: View {
         HStack(spacing: 2) {
             Button { showUsage.toggle() } label: { UsageGauge(agent: chat.agent, compact: compact) }
                 .buttonStyle(.plain)
-                .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView(selected: chat.agent) }
+                .popover(isPresented: $showUsage, arrowEdge: .bottom) { ModelUsageView(selected: chat.agent, messages: chat.messages) }
             UsageRefreshButton()
         }
         .fixedSize()
@@ -736,8 +736,12 @@ struct Bubble: View {
                     .background(RoundedRectangle(cornerRadius: size * 1.25, style: .continuous).fill(bubbleStyle.fill))
             }
         } else if message.text.isEmpty && typing && (message.thinking ?? "").isEmpty {
-            Image(systemName: "ellipsis").symbolEffect(.variableColor.iterative, options: .repeating, isActive: !Motion.reduced)
-                .font(.system(size: 14, weight: .bold)).foregroundStyle(.ink.opacity(0.7)).padding(.vertical, 4)
+            // Waiting for the first words: the notice of a switch or of a queued message stays visible above the dots.
+            VStack(alignment: .leading, spacing: 7) {
+                if let notice = message.switchNotice { SwitchNotice(text: notice) }
+                Image(systemName: "ellipsis").symbolEffect(.variableColor.iterative, options: .repeating, isActive: !Motion.reduced)
+                    .font(.system(size: 14, weight: .bold)).foregroundStyle(.ink.opacity(0.7)).padding(.vertical, 4)
+            }
         } else {
             VStack(alignment: .leading, spacing: 7) {
                 if let notice = message.switchNotice { SwitchNotice(text: notice) }
@@ -789,6 +793,7 @@ struct MessageFooter: View {
         HStack(spacing: 10) {
             ModelChip(names: message.debate?.models ?? message.model.map { [$0] } ?? [],
                       seconds: message.debate?.seconds ?? message.seconds)
+            if let tokens = message.tokens, tokens.total > 0 { TokenChip(tokens: tokens, alert: message.tokenAlert) }
             Spacer(minLength: 4)
             action(copied ? "checkmark" : "doc.on.doc", L("Copy")) {
                 chat.copy(message)
@@ -1042,5 +1047,25 @@ struct DebateExchangeView: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+    }
+}
+
+/// Tokens of an answer, beside the model: "12 K tokens · 84 % cached"; orange with a warning when it used much more
+/// of the limit than usual (the explanation is in the tooltip).
+struct TokenChip: View {
+    let tokens: TurnTokens
+    let alert: String?
+
+    var body: some View {
+        HStack(spacing: 3) {
+            if alert != nil { Image(systemName: "exclamationmark.triangle.fill") }
+            Text(String(format: L("%@ tokens · %d %% cached"), tokens.total.formatted(.number.notation(.compactName)),
+                        Int((tokens.cacheShare * 100).rounded())))
+                .monospacedDigit()
+        }
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(alert != nil ? Color(nsColor: .systemOrange) : .ink.opacity(0.4))
+        .help(alert ?? String(format: L("Read %@ (%@ from the cache) · wrote %@"), tokens.input.formatted(), tokens.cached.formatted(),
+                                tokens.output.formatted()))
     }
 }

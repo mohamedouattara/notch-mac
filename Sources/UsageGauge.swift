@@ -11,8 +11,8 @@ struct UsageGauge: View {
     var compact = false
     @ObservedObject private var usage = ModelUsage.shared
     // Redrawn when the agents shown change.
-    @AppStorage("usageWindow.claudeCode") private var claudeChoice = UsageWindowChoice.auto
-    @AppStorage("usageWindow.codex") private var codexChoice = UsageWindowChoice.auto
+    @AppStorage("usageWindow.claudeCode") private var claudeChoice = UsageWindowChoice.both
+    @AppStorage("usageWindow.codex") private var codexChoice = UsageWindowChoice.both
 
     var body: some View {
         HStack(spacing: 10) {
@@ -106,7 +106,7 @@ struct AgentUsageBadge: View {
         self.agent = agent
         self.inUse = inUse
         self.compact = compact
-        _choice = AppStorage(wrappedValue: .auto, UsageWindowChoice.key(agent))
+        _choice = AppStorage(wrappedValue: .both, UsageWindowChoice.key(agent))
     }
 
     var body: some View {
@@ -122,12 +122,12 @@ struct AgentUsageBadge: View {
                 // Narrow header: one short bar per window, the numbers are in the tooltip and the panel.
                 ForEach(shown, id: \.window) { UsageBar(fraction: UsageBars.share($0), width: 22, height: 5) }
             } else {
-                switch style {
-                case .bars: ForEach(shown, id: \.window) { bars($0, labelled: shown.count > 1 || $0.isWeekly) }
-                case .rings: rings(shown)
-                case .remaining: TimelineView(.everyMinute) { context in
-                    HStack(spacing: 8) { ForEach(shown, id: \.window) { remaining($0, labelled: shown.count > 1, now: context.date) } }
-                }
+                // Both windows: two aligned lines (5 h above, week below), the same in every style.
+                if style == .rings { UsageRings(short: shown.first(where: \.isShort), weekly: shown.first(where: \.isWeekly), size: 22, width: 2.6) }
+                TimelineView(.everyMinute) { context in
+                    VStack(alignment: .leading, spacing: shown.count > 1 ? 1 : 0) {
+                        ForEach(shown, id: \.window) { line($0, now: context.date) }
+                    }
                 }
             }
         }
@@ -138,6 +138,27 @@ struct AgentUsageBadge: View {
         .accessibilityLabel(UsageBars.help(agent, all, inUse: inUse))
     }
 
+    /// One window on one line: "5 h ▬▬ 23 % ↻ 1 h 50" (bars), "5 h 23 % ↻ 1 h 50" (rings, the ring is beside),
+    /// "5 h 77 % left ↻ 1 h 50" (remaining).
+    private func line(_ limit: ModelUsage.Limit, now: Date) -> some View {
+        let used = UsageBars.share(limit)
+        let shown = style == .remaining ? 1 - used : used
+        let color = UsageGauge.color(used)
+        return HStack(spacing: 4) {
+            Text(limit.isWeekly ? L("Week") : L("5 h")).font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(.ink.opacity(0.5)).frame(width: 30, alignment: .leading)
+            if style == .bars { UsageBar(fraction: used, width: 34, height: 4) }
+            Text(style == .remaining ? String(format: L("%d %% left"), Int((shown * 100).rounded())) : "\(Int((shown * 100).rounded())) %")
+                .font(.system(size: 10.5, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(used >= 0.7 ? color : .ink.opacity(0.85))
+            if let reset = limit.resetsAt {
+                Text("↻ " + UsageGauge.countdown(to: reset, now: now)).font(.system(size: 9.5)).monospacedDigit()
+                    .foregroundStyle(.ink.opacity(0.42))
+            }
+        }
+        .lineLimit(1).fixedSize()
+    }
+
     private func percent(_ fraction: Double) -> some View {
         Text("\(Int((fraction * 100).rounded())) %")
             .font(.system(size: 11.5, weight: .semibold)).monospacedDigit()
@@ -145,7 +166,7 @@ struct AgentUsageBadge: View {
     }
 
     private func tag(_ limit: ModelUsage.Limit) -> some View {
-        Text(limit.isWeekly ? L("Wk") : L("5 h")).font(.system(size: 9.5, weight: .bold)).foregroundStyle(.ink.opacity(0.45))
+        Text(limit.isWeekly ? L("Week") : L("5 h")).font(.system(size: 10, weight: .semibold)).foregroundStyle(.ink.opacity(0.5))
     }
 
     private func bars(_ limit: ModelUsage.Limit, labelled: Bool) -> some View {
@@ -192,8 +213,8 @@ struct AgentUsageBadge: View {
 /// The usage settings: style, then the window shown for each agent.
 struct UsageDisplayMenu: View {
     @AppStorage(UsageStyle.key) private var style = UsageStyle.bars
-    @AppStorage("usageWindow.claudeCode") private var claude = UsageWindowChoice.auto
-    @AppStorage("usageWindow.codex") private var codex = UsageWindowChoice.auto
+    @AppStorage("usageWindow.claudeCode") private var claude = UsageWindowChoice.both
+    @AppStorage("usageWindow.codex") private var codex = UsageWindowChoice.both
 
     var body: some View {
         Picker(L("Usage display"), selection: $style) { ForEach(UsageStyle.allCases) { Text($0.title).tag($0) } }

@@ -28,6 +28,10 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var thinkingSeconds: Double? = nil
     /// Verified or Debate in progress: each model's contribution as it is written.
     var debateLive: [DebateStep]? = nil
+    /// Tokens of this answer (input, of which read from the cache, and output).
+    var tokens: TurnTokens? = nil
+    /// The answer consumed far more than usual with little cache (shown under it).
+    var tokenAlert: String? = nil
 
     var promptText: String {
         if let quickAction {
@@ -45,6 +49,17 @@ struct ChatMessage: Identifiable, Codable, Equatable {
         if role == .assistant, let tools, !tools.isEmpty { prompt += "\n\n" + ToolTrace.transcript(tools) }
         return prompt
     }
+}
+
+/// Tokens behind one answer. `cached` is the part of `input` read from the prompt cache (cheap and fast): a low share
+/// on a long conversation means the cache was lost and the answer cost much more of the usage window.
+struct TurnTokens: Codable, Equatable {
+    var input = 0
+    var cached = 0
+    var output = 0
+    var total: Int { input + output }
+    var cacheShare: Double { input > 0 ? Double(cached) / Double(input) : 0 }
+    mutating func add(_ d: TokenCounts) { input += d.input; cached += d.cached; output += d.output }
 }
 
 /// Tool call waiting for the user's decision in the chat (Terminal on): shell command, file edit…
@@ -355,6 +370,9 @@ final class ChatSession: ObservableObject {
     private var lastClosed: (id: UUID, date: Date)?
 
     private func endConversation() {
+        queueWork?.cancel()
+        queueWork = nil
+        queuedUntil = nil
         if kept && !messages.isEmpty { lastClosed = (conversationID, Date()) }
         denyPendingApprovals()
         allowAllTools = false
@@ -808,6 +826,11 @@ final class ChatSession: ObservableObject {
                 messages[i].switchNotice = L("Browser · answered by Claude in Chrome (Codex's browser is not installed: ./install.sh --browser) · conversation kept")
             }
         }
+        // Both agents out of usage: the message waits and leaves on its own at the first reset.
+        if !createImage, limitedAgents.contains(agent) || usagePressure(agent).reached,
+           availableAlternative(excluding: [agent]) == nil {
+            return queueUntilReset()
+        }
         if let returning, agent == returning.agent, routeBefore != agent, let i = messages.indices.last {
             messages[i].switchNotice = String(format: L("%@ usage limit reset · back to %@ · conversation kept"),
                                               returning.agent.title, routeTitle(agent, model))
@@ -836,6 +859,49 @@ final class ChatSession: ObservableObject {
     private func markLimited(_ agent: AIAgent) {
         limitedAgents.insert(agent)
         limitedUntil[agent] = usagePressure(agent).nextRetry(previous: limitedUntil[agent], now: usageClock)
+    }
+
+    /// The message waiting for a usage reset (both agents limited), and when it leaves.
+    @Published private(set) var queuedUntil: Date?
+    private var queueWork: DispatchWorkItem?
+
+    /// Both agents are out of usage: the message stays in the chat and is sent at the first reset, to whichever agent
+    /// is available then. Stop cancels it. The wait uses the wall clock, so it also runs after the Mac wakes.
+    private func queueUntilReset() {
+        discardPendingText()
+        for a in AIAgent.chatAgents where limitedUntil[a] == nil && !missingAgents.contains(a) { markLimited(a) }
+        let until = AIAgent.chatAgents.compactMap { limitedUntil[$0] }.min() ?? Date().addingTimeInterval(30 * 60)
+        queuedUntil = until
+        turn?.tried = []
+        turn?.partial = ""
+        if let i = messages.indices.last, messages[i].role == .assistant {
+            messages[i].switchNotice = String(format: L("Both agents reached their usage limit · this message leaves on its own at %@ (in %@)"),
+                                              until.formatted(date: .omitted, time: .shortened), UsageGauge.countdown(to: until))
+        }
+        activity = String(format: L("Waiting for the usage reset · %@"), until.formatted(date: .omitted, time: .shortened))
+        queueWork?.cancel()
+        let conversation = conversationID
+        // Bound to this conversation: closing it or starting another cancels the wait.
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.conversationID == conversation else { return }
+            self.sendQueued()
+        }
+        queueWork = work
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + max(1, until.timeIntervalSince(usageClock)) + 15, execute: work)
+    }
+
+    private func sendQueued() {
+        queueWork = nil
+        queuedUntil = nil
+        guard state == .waiting, turn != nil else { return }
+        _ = returnFromResetLimits()
+        if limitedAgents.contains(agent) || usagePressure(agent).reached, let alternative = availableAlternative(excluding: []) {
+            setRoute(agent: alternative, model: equivalentRoute(from: agent, model: model, to: alternative).model)
+        }
+        guard !limitedAgents.contains(agent), !usagePressure(agent).reached else { return queueUntilReset() }   // next reset
+        if let i = messages.indices.last { messages[i].switchNotice = L("Usage reset · the waiting message has been sent") }
+        activity = nil
+        dispatchQuickTurn()
     }
 
     /// Agents limited in an earlier conversation and not reset yet.
@@ -938,6 +1004,12 @@ final class ChatSession: ObservableObject {
             text += "\n\n[Handoff] Another assistant started this answer and was stopped by a usage limit. The user already sees its partial answer, between the <partial> tags." + tools
                 + " Continue it from exactly where it stops, in the same language, style and format. Do not repeat it, do not restart, do not mention the interruption.\n<partial>\n" + request.partial + "\n</partial>"
         }
+        // The agent knows where it stands: past 70 % of a window it keeps the answer economical and finishes cleanly.
+        let pressure = usagePressure(agent)
+        if pressure.fraction >= 0.7 {
+            let reset = pressure.resetsAt.map { " " + String(format: "It resets in %@.", UsageGauge.countdown(to: $0)) } ?? ""
+            text = "[Notch: \(Int((pressure.fraction * 100).rounded())) % of your usage window is used.\(reset) Keep this answer economical: no unnecessary tool calls or long detours, and finish cleanly. Do not mention this note.]\n\n" + text
+        }
         if agent == .codex { sendCodex(text, web: request.web, terminal: request.terminal, attachments: attachments) }
         else { sendClaude(text, web: request.web, terminal: request.terminal, attachments: attachments) }
     }
@@ -972,7 +1044,9 @@ final class ChatSession: ObservableObject {
     private func handleQuickFailure(_ error: String) {
         guard AgentUsageLimit.matches(error) else { return fail(error) }
         markLimited(agent)
-        guard let turn, !turn.image, let alternative = availableAlternative(excluding: turn.tried) else { return fail(error) }
+        guard let turn, !turn.image else { return fail(error) }
+        // Both agents out of usage: the message waits for the first reset instead of failing.
+        guard let alternative = availableAlternative(excluding: turn.tried) else { return queueUntilReset() }
         activateFallback(alternative, model: nil)
         dispatchQuickTurn()
     }
@@ -1131,7 +1205,10 @@ final class ChatSession: ObservableObject {
             buffer.removeSubrange(buffer.startIndex...newline)
             guard let event = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
             ClaudeModels.observe(event, alias: runningModel ?? model)
-            if let (model, delta) = claudeUsage.consume(event) { ModelUsage.shared.add(delta, agent: .claudeCode, model: model) }
+            if let (model, delta) = claudeUsage.consume(event) {
+                ModelUsage.shared.add(delta, agent: .claudeCode, model: model)
+                addTokens(delta)
+            }
             for limit in ClaudeUsageStream.limits(event) { ModelUsage.shared.updateLimit(limit, agent: .claudeCode) }
             switch event["type"] as? String {
             case "system":
@@ -1233,6 +1310,10 @@ final class ChatSession: ObservableObject {
                             onTool: { [weak self] trace in DispatchQueue.main.async {
                                 guard let self, self.attemptID == id, self.state == .waiting else { return }
                                 self.recordTool(trace)
+                            } },
+                            onUsage: { [weak self] delta in DispatchQueue.main.async {
+                                guard let self, self.attemptID == id else { return }
+                                self.addTokens(delta)
                             } },
                             onThinking: { [weak self] text in DispatchQueue.main.async {
                                 guard let self, self.attemptID == id, self.state == .waiting else { return }
@@ -1528,6 +1609,9 @@ final class ChatSession: ObservableObject {
     /// Stops the answer being written (the text already received is kept).
     func stop() {
         guard state == .waiting else { return }
+        queueWork?.cancel()
+        queueWork = nil
+        queuedUntil = nil
         denyPendingApprovals()
         if engine != nil { cancelDebate(); store?.remove("notch-debate") }
         attemptID = nil
@@ -1571,6 +1655,26 @@ final class ChatSession: ObservableObject {
     }
 
     // MARK: Affichage (regroupé à 10 fois par seconde au plus)
+
+    private func addTokens(_ delta: TokenCounts) {
+        guard let i = messages.indices.last, messages[i].role == .assistant else { return }
+        var tokens = messages[i].tokens ?? TurnTokens()
+        tokens.add(delta)
+        messages[i].tokens = tokens
+    }
+
+    /// After an answer: a turn that read much more than the conversation's usual, with little of it from the cache,
+    /// is flagged (the cache was probably lost: new session, changed instructions or tools, or a long pause).
+    private func checkTokenUse() {
+        guard let i = messages.indices.last, messages[i].role == .assistant, let t = messages[i].tokens else { return }
+        let earlier = messages.dropLast().compactMap(\.tokens).map(\.input).sorted()
+        let typical = earlier.isEmpty ? 0 : earlier[earlier.count / 2]
+        guard t.input >= 30_000, t.cacheShare < 0.3, typical == 0 || t.input > typical * 2 else { return }
+        let alert = String(format: L("%@ tokens read, only %d %% from the cache: this answer used much more of your limit than usual (cache lost: new session, changed tools, or a long pause)."),
+                           t.input.formatted(.number.notation(.compactName)), Int((t.cacheShare * 100).rounded()))
+        messages[i].tokenAlert = alert
+        show(alert, seconds: 15)
+    }
 
     /// Reasoning as it comes; the time spent thinking stops at the first words of the answer.
     private func appendThinking(_ t: String) {
@@ -1650,6 +1754,7 @@ final class ChatSession: ObservableObject {
         if kept { persist() }
         resetIdleTimer()
         if completed {
+            if usedNativeSession { checkTokenUse() }
             prepareHandoffIfNeeded()
             titleIfNeeded()
         }

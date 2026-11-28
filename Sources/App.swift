@@ -236,6 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case ("GET", "chat", 1):
             guard let chat = island?.chat else { return .init(status: 404, json: [:]) }
             var data: [String: Any] = ["label": chat.label, "state": chat.state == .waiting ? "waiting" : "idle",
+                                       "queuedUntil": chat.queuedUntil?.timeIntervalSince1970 ?? 0,
                                        "agent": chat.agent.rawValue, "model": chat.model, "effort": chat.effort.rawValue,
                                        "depth": chat.depth.rawValue, "web": chat.webAccess, "terminal": chat.terminalAccess, "browser": chat.browserAccess,
                                        "approvals": chat.approvals.map { ["agent": $0.agent.rawValue, "tool": $0.tool, "detail": $0.detail] },
@@ -246,10 +247,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                             "switchNotice": m.switchNotice ?? "", "tools": (m.tools ?? []).map(\.summary),
                                             "images": (m.images ?? []).count, "thinking": m.thinking ?? "",
                                             "thinkingSeconds": m.thinkingSeconds ?? 0,
+                                            "tokens": m.tokens.map { ["input": $0.input, "cached": $0.cached, "output": $0.output] } ?? [:],
+                                            "tokenAlert": m.tokenAlert ?? "",
                                             "debateLive": (m.debateLive ?? []).map { ["agent": $0.agent, "phase": $0.phase, "chars": $0.text.count] },
                                             "debateSteps": (m.debate?.steps ?? []).map { $0.agent + " · " + $0.phase }]
                                        }]
             if let reason = chat.multiAgentUnavailable { data["multiAgentUnavailable"] = reason }
+            if case .failed(let message) = chat.state { data["error"] = message }
+            data["activity"] = chat.activity ?? ""
+            data["notice"] = chat.notice ?? ""
             if case let .failed(error) = chat.state { data["error"] = error }
             return .init(status: 200, json: data)
         case ("GET", "ai", 1):

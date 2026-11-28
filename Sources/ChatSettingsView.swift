@@ -12,8 +12,8 @@ struct ChatSettingsView: View {
     @AppStorage(ChatTypography.bubbleKey) private var bubbleStyle = ChatBubbleStyle.neutral
     @AppStorage(IslandAppearance.key) private var appearance = IslandAppearance.system
     @AppStorage(UsageStyle.key) private var usageStyle = UsageStyle.bars
-    @AppStorage("usageWindow.claudeCode") private var claudeWindow = UsageWindowChoice.auto
-    @AppStorage("usageWindow.codex") private var codexWindow = UsageWindowChoice.auto
+    @AppStorage("usageWindow.claudeCode") private var claudeWindow = UsageWindowChoice.both
+    @AppStorage("usageWindow.codex") private var codexWindow = UsageWindowChoice.both
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {

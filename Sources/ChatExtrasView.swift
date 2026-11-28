@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 struct ModelUsageView: View {
     /// Agent in use in the chat.
     var selected: AIAgent = .claudeCode
+    /// The open conversation, for its consumption.
+    var messages: [ChatMessage] = []
     @ObservedObject private var usage = ModelUsage.shared
     @State private var showTokens = false
 
@@ -43,7 +45,8 @@ struct ModelUsageView: View {
             }
             Menu { UsageDisplayMenu() } label: { Label(L("Header display"), systemImage: "slider.horizontal.3") }
                 .menuStyle(.borderlessButton).fixedSize().font(.system(size: 11))
-                        DisclosureGroup(isExpanded: $showTokens) { tokens.padding(.top, 6) } label: {
+                        conversationUse
+            DisclosureGroup(isExpanded: $showTokens) { tokens.padding(.top, 6) } label: {
                 Text(L("Tokens used in Notch since launch")).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
             }
         }
@@ -58,6 +61,29 @@ struct ModelUsageView: View {
             guard let short = usage.windows(agent).first(where: \.isShort), let f = short.fraction else { return nil }
             return (agent == .claudeCode ? "Claude" : "Codex") + " \(Int((f * 100).rounded())) %"
         }.joined(separator: " · ") + " " + L("of the 5-hour window")
+    }
+
+    /// What this conversation cost: tokens, share from the cache, heaviest answer, answers that drained the limit.
+    @ViewBuilder private var conversationUse: some View {
+        let turns = messages.compactMap(\.tokens).filter { $0.total > 0 }
+        if !turns.isEmpty {
+            let input = turns.reduce(0) { $0 + $1.input }, cached = turns.reduce(0) { $0 + $1.cached }
+            let output = turns.reduce(0) { $0 + $1.output }
+            let heaviest = turns.max { $0.total < $1.total }!
+            let alerts = messages.filter { $0.tokenAlert != nil }.count
+            VStack(alignment: .leading, spacing: 4) {
+                Label(L("This conversation"), systemImage: "chart.pie").font(.system(size: 12, weight: .semibold))
+                Text(String(format: L("%d answers · %@ tokens · %d %% read from the cache · heaviest answer %@"), turns.count,
+                            (input + output).formatted(.number.notation(.compactName)),
+                            input > 0 ? Int((Double(cached) / Double(input) * 100).rounded()) : 0,
+                            heaviest.total.formatted(.number.notation(.compactName))))
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                if alerts > 0 {
+                    Label(String(format: L("%d answers used much more than usual: the cache was lost"), alerts), systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11)).foregroundStyle(.orange)
+                }
+            }
+        }
     }
 
     @ViewBuilder private var tokens: some View {

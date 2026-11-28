@@ -78,7 +78,7 @@ def wait(until, timeout=150, step=2):
         if until(state):
             return state
         time.sleep(step)
-    raise AssertionError(f"timeout after {timeout}s; last state: {state.get('state')}, "
+    raise AssertionError(f"timeout after {timeout}s; last state: {state.get('state')} {state.get('error', '')}, "
                          f"last text: {state['messages'][-1]['text'][-200:] if state.get('messages') else ''}")
 
 
@@ -240,6 +240,42 @@ def test_switch_before_limit_and_return():
             defaults(key)
 
 
+def test_tokens_per_answer():
+    new_chat()
+    ask("Réponds seulement : un.", **HAIKU, **PLAIN)
+    answered()
+    ask("Réponds seulement : deux.")
+    m = last(answered())
+    t = m.get("tokens") or {}
+    assert t.get("input", 0) > 0 and t.get("output", 0) > 0, t
+    return f"tokens on the answer: read {t['input']} ({t['cached']} from the cache), wrote {t['output']}"
+
+
+def test_queue_until_reset():
+    """Both agents out of usage: the message waits, then leaves on its own at the reset."""
+    new_chat()
+    clock = time.time()
+    defaults("e2eUsageClock", clock, "-float")
+    defaults("e2eUsage.claudeCode", 1.0, "-float")
+    defaults("e2eUsage.codex", 1.0, "-float")
+    defaults("e2eResetSeconds", 20, "-float")
+    try:
+        ask("Réponds seulement : parti.", **HAIKU, **PLAIN)
+        s = wait(lambda s: s.get("queuedUntil", 0) > 0 or idle(s), timeout=30)
+        assert s.get("queuedUntil", 0) > 0, f"not queued; answer: {last(s)['text'][:120]}"
+        notice = last(s)["switchNotice"]
+        # The windows reset: the clock moves past the announced departure and usage drops.
+        defaults("e2eUsageClock", max(clock + 25, s["queuedUntil"] + 1), "-float")
+        defaults("e2eUsage.claudeCode", 0, "-float")
+        defaults("e2eUsage.codex", 0, "-float")
+        m = last(wait(idle, timeout=240))
+        assert m["text"].strip(), "no answer after the reset"
+        return f"queued (« {notice[:60]}… ») · sent after the reset · answer: {m['text'].strip()[:30]}"
+    finally:
+        for key in ("e2eUsageClock", "e2eUsage.claudeCode", "e2eUsage.codex", "e2eResetSeconds"):
+            defaults(key)
+
+
 def test_handoff_brief():
     new_chat()
     defaults("handoffThreshold", 0, "-float")
@@ -392,7 +428,7 @@ TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mi
          test_browser_click_needs_approval, test_terminal_needs_approval, test_agent_switch_keeps_context,
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
          test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
-         test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_delete_cleans_up]
+         test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_delete_cleans_up]
 
 
 def main():

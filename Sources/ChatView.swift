@@ -19,6 +19,7 @@ struct ChatView: View {
     @State private var pendingImages: [URL] = []
     @State private var dropTargeted = false
     @State private var showUsage = false
+    @State private var showSettings = false
     /// Row chosen with ↑↓ in the palette or the "/" suggestions (nil: Return sends the draft).
     @State private var selection: Int?
     @FocusState private var focused: Bool
@@ -229,36 +230,13 @@ struct ChatView: View {
         }
     }
 
+    /// Display settings: a panel that stays open while options change (a menu closed after each choice).
     private var resizeMenu: some View {
-        Menu {
-            if !detached {
-                Button(L("Larger")) { onResize(.adjust(CGSize(width: 120, height: 80))) }
-                Button(L("Smaller")) { onResize(.adjust(CGSize(width: -120, height: -80))) }
-                Divider()
-                Button(L("Maximize chat")) { onResize(.maximize) }
-                Button(L("Reset chat size")) { onResize(.reset) }
-                Divider()
+        // Same round button as the other header actions; the sliders symbol says "settings".
+        iconButton("slider.horizontal.3", L("Chat settings: text, appearance, usage, window")) { showSettings.toggle() }
+            .popover(isPresented: $showSettings, arrowEdge: .bottom) {
+                ChatSettingsView(chat: chat, detached: detached, onResize: onResize)
             }
-            Button(detached ? L("Attach to the notch") : L("Detach into a window")) { chat.detached.toggle() }
-            Divider()
-            Button(L("Larger text (⌘+)")) { ChatTypography.step(1) }
-            Button(L("Smaller text (⌘−)")) { ChatTypography.step(-1) }
-            Button(L("Default text size (⌘0)")) { ChatTypography.reset() }
-            Divider()
-            Picker(L("Font"), selection: $font) { ForEach(ChatFont.allCases) { Text($0.title).tag($0) } }
-            Picker(L("Reading width"), selection: $columnWidth) { ForEach(ChatWidth.allCases) { Text($0.title).tag($0) } }
-            Picker(L("Your messages"), selection: $bubbleStyle) { ForEach(ChatBubbleStyle.allCases) { Text($0.title).tag($0) } }
-            Picker(L("Appearance"), selection: $appearance) { ForEach(IslandAppearance.allCases) { Text($0.title).tag($0) } }
-            Divider()
-            UsageDisplayMenu()
-        } label: {
-            Image(systemName: "textformat.size")
-                .font(.system(size: 15, weight: .semibold))
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help(L("Chat display: size, text and appearance"))
-        .accessibilityLabel(L("Chat display"))
     }
 
     private var routeMenu: some View {
@@ -914,6 +892,12 @@ final class KeyablePanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown && handleKey?(event) == true { return }
+        // A click on an inactive panel or chat window makes it key first, so the click reaches its target:
+        // menus (model, depth, Organize, Aa) used to open late, or not at all, from an inactive window.
+        if event.type == .leftMouseDown || event.type == .rightMouseDown, !isKeyWindow {
+            if styleMask.contains(.titled) { NSApp.activate(ignoringOtherApps: true) }
+            makeKey()
+        }
         super.sendEvent(event)
     }
 

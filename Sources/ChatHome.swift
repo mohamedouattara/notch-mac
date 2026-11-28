@@ -175,6 +175,9 @@ struct HomePalette: View {
 
 
     var body: some View {
+      VStack(spacing: 0) {
+        // Outside the scrolling list: rows redrawn on hover no longer get in the way of its menu.
+        if query.isEmpty && !chat.saved.isEmpty { organizeBar }
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 3) {
@@ -182,7 +185,6 @@ struct HomePalette: View {
                         if chat.saved.isEmpty {
                             EmptyChat()
                         } else {
-                            organizeBar
                             ForEach(sections, id: \.key) { section in
                                 if let project = section.project { projectHeader(project, count: section.count) }
                                 else { sectionHeader(section.title) }
@@ -205,6 +207,7 @@ struct HomePalette: View {
                 withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(items[index].id) }
             }
         }
+      }
         .overlay {
             if let project = deletingProject {
                 ZStack {

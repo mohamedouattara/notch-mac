@@ -31,8 +31,8 @@ final class ChatWindowController: NSObject, NSWindowDelegate {
             w.becomesKeyOnlyIfNeeded = false
             w.collectionBehavior = [.fullScreenPrimary, .managed]
             w.minSize = NSSize(width: 440, height: 380)
-            w.isMovableByWindowBackground = true
-            w.contentView = NSHostingView(rootView: ChatWindowRoot(chat: chat, window: w))
+            // First click goes through: no click is spent activating the window.
+            w.contentView = FirstMouseHostingView(rootView: ChatWindowRoot(chat: chat, window: w))
             w.delegate = self
             w.handleKey = { [weak self] event in self?.handleKey?(event) ?? false }
             w.chatEditingKeys = { true }

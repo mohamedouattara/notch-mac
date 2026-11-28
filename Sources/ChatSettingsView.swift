@@ -1,0 +1,129 @@
+import SwiftUI
+
+/// Chat display settings in a panel that stays open while you change them (a menu closed after every choice).
+/// Every change applies at once, behind the panel.
+struct ChatSettingsView: View {
+    @ObservedObject var chat: ChatSession
+    let detached: Bool
+    let onResize: (ChatResize) -> Void
+    @AppStorage(ChatTypography.key) private var textSize = ChatTypography.standard
+    @AppStorage(ChatTypography.fontKey) private var font = ChatFont.system
+    @AppStorage(ChatTypography.widthKey) private var columnWidth = ChatWidth.standard
+    @AppStorage(ChatTypography.bubbleKey) private var bubbleStyle = ChatBubbleStyle.neutral
+    @AppStorage(IslandAppearance.key) private var appearance = IslandAppearance.system
+    @AppStorage(UsageStyle.key) private var usageStyle = UsageStyle.bars
+    @AppStorage("usageWindow.claudeCode") private var claudeWindow = UsageWindowChoice.auto
+    @AppStorage("usageWindow.codex") private var codexWindow = UsageWindowChoice.auto
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            section(L("Text"), "textformat") {
+                row(L("Size"), "textformat.size") {
+                    HStack(spacing: 8) {
+                        Button { ChatTypography.step(-1) } label: { Image(systemName: "textformat.size.smaller") }
+                            .help(L("Smaller text (⌘−)"))
+                        Text("\(Int(ChatTypography.clamp(textSize))) pt").monospacedDigit().frame(width: 44)
+                        Button { ChatTypography.step(1) } label: { Image(systemName: "textformat.size.larger") }
+                            .help(L("Larger text (⌘+)"))
+                        Button { ChatTypography.reset() } label: { Label(L("Default"), systemImage: "arrow.uturn.backward") }.disabled(textSize == ChatTypography.standard)
+                    }
+                }
+                row(L("Font"), "character") {
+                    Picker("", selection: $font) { ForEach(ChatFont.allCases) { Text($0.shortTitle).tag($0) } }
+                        .pickerStyle(.segmented).labelsHidden()
+                }
+                row(L("Reading width"), "arrow.left.and.right.text.vertical") {
+                    Picker("", selection: $columnWidth) { ForEach(ChatWidth.allCases) { Text($0.shortTitle).tag($0) } }
+                        .pickerStyle(.segmented).labelsHidden()
+                }
+            }
+            section(L("Appearance"), "paintpalette") {
+                row(L("Theme"), "circle.lefthalf.filled") {
+                    Picker("", selection: $appearance) {
+                        ForEach(IslandAppearance.allCases) { Label($0.shortTitle, systemImage: $0.symbol).tag($0) }
+                    }
+                        .pickerStyle(.segmented).labelsHidden()
+                }
+                row(L("Your messages"), "bubble.right") {
+                    Picker("", selection: $bubbleStyle) { ForEach(ChatBubbleStyle.allCases) { Text($0.shortTitle).tag($0) } }
+                        .pickerStyle(.segmented).labelsHidden()
+                }
+            }
+            section(L("Usage in the header"), "gauge.with.dots.needle.33percent") {
+                row(L("Style"), "chart.bar.xaxis") {
+                    Picker("", selection: $usageStyle) {
+                        ForEach(UsageStyle.allCases) { Label($0.shortTitle, systemImage: $0.symbol).tag($0) }
+                    }
+                        .pickerStyle(.segmented).labelsHidden()
+                }
+                row("Claude Code", app: AIAgent.claudeCode.appBundle) {
+                    Picker("", selection: $claudeWindow) { ForEach(UsageWindowChoice.allCases) { Text($0.shortTitle).tag($0) } }
+                        .pickerStyle(.segmented).labelsHidden()
+                }
+                row("Codex", app: AIAgent.codex.appBundle) {
+                    Picker("", selection: $codexWindow) { ForEach(UsageWindowChoice.allCases) { Text($0.shortTitle).tag($0) } }
+                        .pickerStyle(.segmented).labelsHidden()
+                }
+            }
+            section(L("Window"), "macwindow") {
+                HStack(spacing: 8) {
+                    if !detached {
+                        Button { onResize(.adjust(CGSize(width: -120, height: -80))) } label: { Label(L("Smaller"), systemImage: "arrow.down.right.and.arrow.up.left") }
+                        Button { onResize(.adjust(CGSize(width: 120, height: 80))) } label: { Label(L("Larger"), systemImage: "arrow.up.left.and.arrow.down.right") }
+                        Button { onResize(.maximize) } label: { Label(L("Maximize"), systemImage: "rectangle.inset.filled") }
+                        Button { onResize(.reset) } label: { Label(L("Reset"), systemImage: "arrow.counterclockwise") }
+                    }
+                    Spacer()
+                    Button { chat.detached.toggle() } label: {
+                        Label(detached ? L("Attach to the notch") : L("Detach into a window"), systemImage: detached ? "pip.enter" : "pip.exit")
+                    }
+                }
+            }
+        }
+        .controlSize(.small)
+        .padding(16)
+        .frame(width: 500)
+    }
+
+    private func section(_ title: String, _ symbol: String, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(title.uppercased(), systemImage: symbol)
+                .font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+            content()
+        }
+    }
+
+    /// A setting: its icon (a symbol, or the agent's app icon), its name, then the control.
+    private func row(_ title: String, _ symbol: String? = nil, app: String? = nil, @ViewBuilder _ control: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            Group {
+                if let app, let icon = AppIcons.icon(app) { Image(nsImage: icon).resizable().frame(width: 15, height: 15) }
+                else if let symbol { Image(systemName: symbol).foregroundStyle(Color(nsColor: .systemPurple).opacity(0.85)) }
+            }
+            .frame(width: 18)
+            Text(title).font(.system(size: 12)).frame(width: 96, alignment: .leading)
+            control()
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+extension ChatFont { var shortTitle: String { self == .system ? L("System") : self == .rounded ? L("Rounded") : L("Serif") } }
+extension ChatWidth {
+    var shortTitle: String {
+        switch self { case .narrow: L("Narrow"); case .standard: L("Standard"); case .wide: L("Wide"); case .full: L("Full") }
+    }
+}
+extension ChatBubbleStyle { var shortTitle: String { self == .accent ? L("Accent") : L("Gray") } }
+extension IslandAppearance {
+    var shortTitle: String { switch self { case .system: L("System"); case .light: L("Light appearance"); case .dark: L("Dark appearance") } }
+}
+extension UsageStyle { var shortTitle: String { switch self { case .bars: L("Bars"); case .rings: L("Rings"); case .remaining: L("Remaining") } } }
+extension UsageWindowChoice {
+    var shortTitle: String {
+        switch self { case .auto: L("Auto"); case .short: L("5 h"); case .weekly: L("Wk"); case .both: L("Both"); case .hidden: L("Off") }
+    }
+}
+
+extension IslandAppearance { var symbol: String { switch self { case .system: "circle.lefthalf.filled"; case .light: "sun.max"; case .dark: "moon" } } }
+extension UsageStyle { var symbol: String { switch self { case .bars: "chart.bar.fill"; case .rings: "circle.circle"; case .remaining: "hourglass" } } }

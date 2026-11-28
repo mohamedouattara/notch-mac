@@ -20,6 +20,7 @@ struct ChatView: View {
     @State private var dropTargeted = false
     @State private var showUsage = false
     @State private var showSettings = false
+    @State private var showModels = false
     /// Row chosen with ↑↓ in the palette or the "/" suggestions (nil: Return sends the draft).
     @State private var selection: Int?
     @FocusState private var focused: Bool
@@ -239,50 +240,39 @@ struct ChatView: View {
             }
     }
 
+    /// The model in use, short and readable (icon, model, effort); the picker opens in a panel.
     private var routeMenu: some View {
-        Menu {
-            Button { chat.selectAutomatic() } label: {
-                Label(L("Automatic"), systemImage: chat.auto ? "checkmark" : "")
-            }
-            ForEach(AIAgent.chatAgents) { agent in
-                Menu(agent.title) {
-                    ForEach(chat.modelChoices[agent] ?? [], id: \.id) { option in
-                        Button { chat.selectModel(agent: agent, model: option.id) } label: {
-                            Label(option.title, systemImage: !chat.auto && chat.agent == agent && chat.model == option.id ? "checkmark" : "")
-                        }
-                    }
+        Button { showModels.toggle() } label: {
+            HStack(spacing: 6) {
+                if chat.auto {
+                    Image(systemName: "sparkles").foregroundStyle(Color(nsColor: .systemPurple))
+                } else if let icon = AppIcons.icon(chat.agent.appBundle) {
+                    Image(nsImage: icon).resizable().frame(width: 16, height: 16)
                 }
-                .disabled(chat.missingAgents.contains(agent) || chat.limitedAgents.contains(agent))
-            }
-            Divider()
-            Menu(L("Reasoning effort")) {
-                ForEach(ChatEffort.allCases) { effort in
-                    Button { chat.selectEffort(effort) } label: {
-                        Label(effort.title, systemImage: chat.effort == effort ? "checkmark" : "")
-                    }
+                Text(routeTitle).font(.system(size: 13, weight: .semibold)).foregroundStyle(.ink.opacity(0.88)).lineLimit(1)
+                if chat.effort != .automatic {
+                    Text(chat.effort.shortTitle).font(.system(size: 10, weight: .semibold)).foregroundStyle(.ink.opacity(0.6))
+                        .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(.ink.opacity(0.08)))
                 }
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.ink.opacity(0.5))
             }
-            if chat.auto {
-                Menu(L("Demand level")) {
-                    Button { chat.forcedTier = nil } label: { Label(L("Automatic"), systemImage: chat.forcedTier == nil ? "checkmark" : "") }
-                    ForEach(TaskTier.allCases) { tier in
-                        Button { chat.forcedTier = tier } label: { Label(tier.title, systemImage: chat.forcedTier == tier ? "checkmark" : "") }
-                    }
-                }
-            }
-            if chat.multiAgentUnavailable != nil {
-                Divider()
-                Button(L("Retry two-agent modes")) { chat.retryMultiAgentModes() }
-            }
-        } label: {
-            Text(chat.label).lineLimit(1).truncationMode(.middle)
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.ink.opacity(0.88))
+            .padding(.horizontal, 10).frame(height: 30)
+            .background(Capsule().fill(.ink.opacity(showModels ? 0.10 : 0.0001)))
+            .contentShape(Capsule())
+            .fixedSize()
         }
-        .menuStyle(.borderlessButton)
-        .frame(maxWidth: 260, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
+        .buttonStyle(.plain)
+        .popover(isPresented: $showModels, arrowEdge: .bottom) { ModelPickerView(chat: chat) }
         .disabled(chat.state == .waiting || chat.depth != .quick)
-        .help(L("Choose the model and effort for Quick chat"))
+        .help(chat.label)
+    }
+
+    /// "Auto", "Opus", "GPT-6.2-Sol": the model alone (the agent is in the icon).
+    private var routeTitle: String {
+        if chat.auto { return L("Auto") }
+        let id = chat.model
+        if chat.agent == .claudeCode { return id.isEmpty ? "Claude" : TaskRouter.modelTitle(id) }
+        return id.isEmpty ? (CodexConfig.defaultModel ?? "Codex") : (chat.agent.models.first { $0.id == id }?.title ?? id)
     }
 
     /// Profondeur : Rapide, Vérifié, Débat (⌘1, ⌘2, ⌘3), comme un sélecteur segmenté iOS.

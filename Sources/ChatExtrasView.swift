@@ -2,87 +2,127 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Usage of both subscriptions side by side: for each agent, its 5-hour and weekly windows (share, bar, time left
+/// and reset time), its plan, credits or unused reset, and the page where resets are used. Tokens used in Notch
+/// since launch are folded at the bottom.
 struct ModelUsageView: View {
-    /// Agent in use: listed first.
+    /// Agent in use in the chat.
     var selected: AIAgent = .claudeCode
     @ObservedObject private var usage = ModelUsage.shared
+    @State private var showTokens = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text(L("Model usage")).font(.headline)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("Subscription usage")).font(.system(size: 15, weight: .semibold))
+                    Text(summary).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button { usage.refreshNow() } label: {
+                    Label(usage.refreshing ? L("Refreshing…") : L("Refresh"), systemImage: "arrow.clockwise")
+                }
+                .controlSize(.small)
+                .disabled(usage.refreshing)
+                .help(L("Codex: read again from its logs. Claude: one tiny Haiku request returns the current windows."))
+            }
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(AIAgent.chatAgents) { agent in card(agent) }
+            }
+            DisclosureGroup(isExpanded: $showTokens) { tokens.padding(.top, 6) } label: {
+                Text(L("Tokens used in Notch since launch")).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .frame(width: 560)
+        .onAppear { usage.refreshFromDisk() }
+    }
+
+    /// "Claude 67 % · Codex 16 % of the 5-hour window": the overall state in one line.
+    private var summary: String {
+        AIAgent.chatAgents.compactMap { agent -> String? in
+            guard let short = usage.windows(agent).first(where: \.isShort), let f = short.fraction else { return nil }
+            return (agent == .claudeCode ? "Claude" : "Codex") + " \(Int((f * 100).rounded())) %"
+        }.joined(separator: " · ") + " " + L("of the 5-hour window")
+    }
+
+    private func card(_ agent: AIAgent) -> some View {
+        let windows = usage.windows(agent)
+        let short = windows.first(where: \.isShort)
+        let weekly = windows.first(where: \.isWeekly)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                if let icon = AppIcons.icon(agent.appBundle) { Image(nsImage: icon).resizable().frame(width: 20, height: 20) }
+                Text(agent.title).font(.system(size: 13, weight: .semibold))
+                if agent == selected {
+                    Text(L("In use")).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill(.quaternary))
+                }
+                Spacer()
+                UsageRings(short: short, weekly: weekly, size: 34, width: 3.5)
+            }
+            if short == nil && weekly == nil {
+                Text(L("No recent quota data from this provider.")).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            if let short { windowRow(L("5-hour window"), short) }
+            if let weekly { windowRow(L("Weekly window"), weekly) }
+            ForEach(windows.filter { !$0.isShort && !$0.isWeekly }, id: \.window) { windowRow(window($0.window), $0) }
+            Divider()
+            resetInfo(agent)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.quaternary.opacity(0.6)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(agent == selected ? Color.accentColor.opacity(0.45) : .clear, lineWidth: 1.5))
+    }
+
+    private func windowRow(_ title: String, _ limit: ModelUsage.Limit) -> some View {
+        let fraction = limit.reached ? 1 : (limit.fraction ?? 0)
+        return TimelineView(.everyMinute) { context in
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                     Spacer()
-                    if usage.refreshing { ProgressView().controlSize(.small) }
-                    Button { usage.refreshNow() } label: { Label(L("Refresh"), systemImage: "arrow.clockwise") }
-                        .controlSize(.small)
-                        .help(L("Codex: read again from its logs. Claude: one tiny Haiku request returns the current windows."))
+                    Text(limit.reached ? L("Limit reached") : limit.fraction == nil ? "—" : "\(Int((fraction * 100).rounded())) %")
+                        .font(.system(size: 16, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(fraction >= 0.7 ? UsageGauge.color(fraction) : .primary)
                 }
-                Text(L("Tokens used in Notch since launch. Codex updates after each turn."))
-                    .font(.caption).foregroundStyle(.secondary)
-                if usage.counts.isEmpty {
-                    Text(L("Usage appears after the first model response.")).font(.caption).foregroundStyle(.secondary)
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.quaternary)
+                        Capsule().fill(UsageGauge.color(fraction)).frame(width: max(4, geo.size.width * fraction))
+                            .animation(.easeOut(duration: 0.5), value: fraction)
+                    }
                 }
-                ForEach(AIAgent.chatAgents.sorted { a, _ in a == selected }) { agent in
-                    let models = usage.counts.keys.filter { $0.agent == agent }.sorted { $0.name < $1.name }
-                    let limits = (usage.limits[agent] ?? [:]).values
-                        .filter { $0.resetsAt.map { $0 > Date() } ?? true }
-                        .sorted { $0.window.localizedStandardCompare($1.window) == .orderedAscending }
-                    Divider()
-                    HStack {
-                        Text(agent.title).font(.subheadline.weight(.semibold))
-                        if agent == selected {
-                            Text(L("In use")).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                                .padding(.horizontal, 5).padding(.vertical, 1).background(Capsule().fill(.quaternary))
-                        }
-                    }
-                    ForEach(models) { model in
-                        if let counts = usage.counts[model] {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(model.name.isEmpty ? L("Default model") : model.name)
-                                    .font(.caption.weight(.semibold)).textSelection(.enabled)
-                                Text(String(format: L("%@ input · %@ output · %@ cached"),
-                                            counts.input.formatted(), counts.output.formatted(), counts.cached.formatted()))
-                                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    resetInfo(agent)
-                    if limits.isEmpty {
-                        Text(L("No recent quota data from this provider.")).font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Text(L("Subscription usage")).font(.caption.weight(.semibold))
-                        ForEach(limits, id: \.window) { limit in
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack {
-                                    Text(window(limit.window))
-                                    Spacer()
-                                    if let fraction = limit.fraction {
-                                        Text(fraction.formatted(.percent.precision(.fractionLength(0))))
-                                    } else if limit.reached {
-                                        Text(L("Limit reached"))
-                                    }
-                                }.font(.caption)
-                                if let fraction = limit.fraction {
-                                    ProgressView(value: fraction).progressViewStyle(.linear).tint(UsageGauge.color(fraction))
-                                        .accessibilityLabel(window(limit.window))
-                                }
-                                if let reset = limit.resetsAt {
-                                    Text(String(format: L("Resets in %@ · %@"), UsageGauge.countdown(to: reset),
-                                                reset.formatted(date: .abbreviated, time: .shortened))
-                                         + (limit.observedAt.map { " · " + String(format: L("updated %@"), $0.formatted(.relative(presentation: .named))) } ?? ""))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
+                .frame(height: 6)
+                if let reset = limit.resetsAt {
+                    Text(String(format: L("Resets in %@ · %@"), UsageGauge.countdown(to: reset, now: context.date),
+                                reset.formatted(date: .abbreviated, time: .shortened)))
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                } else {
+                    Text(L("New window: starts with the next request")).font(.system(size: 10.5)).foregroundStyle(.secondary)
                 }
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: 340, height: 420)
-        .onAppear { usage.refreshFromDisk() }
+    }
+
+    @ViewBuilder private var tokens: some View {
+        if usage.counts.isEmpty {
+            Text(L("Usage appears after the first model response.")).font(.caption).foregroundStyle(.secondary)
+        }
+        ForEach(usage.counts.keys.sorted { ($0.agent.rawValue, $0.name) < ($1.agent.rawValue, $1.name) }) { model in
+            if let counts = usage.counts[model] {
+                HStack {
+                    Text((model.agent == .claudeCode ? "Claude · " : "Codex · ") + (model.name.isEmpty ? L("Default model") : model.name))
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                    Text(String(format: L("%@ input · %@ output · %@ cached"),
+                                counts.input.formatted(), counts.output.formatted(), counts.cached.formatted()))
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 
     /// Resets and credits: what the CLIs expose, and the provider page where a reset is used.

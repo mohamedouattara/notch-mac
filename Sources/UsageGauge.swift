@@ -2,67 +2,23 @@ import SwiftUI
 
 /// Usage of the agent in use, in the chat header: the 5-hour window and the weekly one, as two short bars.
 /// Green, then orange from 70 %, red from 90 %. A click opens the details for both agents.
+/// Usage of both agents at a glance, in the chat header: for each one, its icon, a double ring (outer: 5-hour
+/// window, inner: week) and the two shares with the time left before each reset. The agent in use stands out.
 struct UsageGauge: View {
+    /// Agent answering in the chat.
     let agent: AIAgent
     @ObservedObject private var usage = ModelUsage.shared
 
     var body: some View {
-        let windows = usage.windows(agent)
-        let short = windows.first(where: \.isShort)
-        let weekly = windows.first(where: \.isWeekly)
         HStack(spacing: 10) {
-            if short == nil && weekly == nil {
-                Image(systemName: "chart.bar.xaxis").font(.system(size: 14, weight: .semibold))
-            } else {
-                if let short { meter(L("5 h"), short) }
-                if short != nil && weekly != nil {
-                    Rectangle().fill(.ink.opacity(0.12)).frame(width: 1, height: 16)
-                }
-                if let weekly { meter(L("Week"), weekly) }
+            ForEach(Array(AIAgent.chatAgents.enumerated()), id: \.element) { i, each in
+                if i > 0 { Rectangle().fill(.ink.opacity(0.12)).frame(width: 1, height: 20) }
+                AgentUsageBadge(agent: each, inUse: each == agent)
             }
         }
-        .foregroundStyle(.ink.opacity(0.75))
-        .fixedSize()
-        .padding(.horizontal, 10).frame(height: 30)
+        .padding(.horizontal, 10).frame(height: 34)
         .background(Capsule().fill(.ink.opacity(0.07)))
-        .help(help(short: short, weekly: weekly))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(help(short: short, weekly: weekly))
-    }
-
-    /// Ring in the color of the level (green, orange from 70 %, red from 90 %), the share, then the window.
-    private func meter(_ title: String, _ limit: ModelUsage.Limit) -> some View {
-        let fraction = limit.reached ? 1 : (limit.fraction ?? 0)
-        let color = Self.color(fraction)
-        let known = limit.fraction != nil || limit.reached
-        return HStack(spacing: 5) {
-            ZStack {
-                Circle().stroke(.ink.opacity(0.14), lineWidth: 3)
-                Circle().trim(from: 0, to: max(0.02, fraction))
-                    .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            }
-            .frame(width: 15, height: 15)
-            .animation(.easeOut(duration: 0.4), value: fraction)
-            Text(known ? "\(Int((fraction * 100).rounded())) %" : "—")
-                .font(.system(size: 12, weight: .semibold)).monospacedDigit()
-                .foregroundStyle(fraction >= 0.7 ? color : .ink.opacity(0.85))
-            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.ink.opacity(0.5))
-            if let reset = limit.resetsAt {
-                // Countdown to the reset, refreshed every minute while the chat is on screen (nothing runs otherwise).
-                TimelineView(.everyMinute) { context in
-                    HStack(spacing: 2) {
-                        Image(systemName: "arrow.counterclockwise").font(.system(size: 8.5, weight: .bold))
-                        Text(Self.countdown(to: reset, now: context.date)).monospacedDigit()
-                    }
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(fraction >= 0.9 ? color : .ink.opacity(0.45))
-                    .contentTransition(.numericText(countsDown: true))
-                    .animation(.easeOut(duration: 0.3), value: Self.countdown(to: reset, now: context.date))
-                }
-            }
-        }
-        .lineLimit(1).fixedSize()
+        .fixedSize()
     }
 
     /// "47 min", "2 h 14", "3 d 4 h": time left before a usage window resets.
@@ -79,16 +35,104 @@ struct UsageGauge: View {
         Color(nsColor: fraction >= 0.9 ? .systemRed : fraction >= 0.7 ? .systemOrange : .systemGreen)
     }
 
+}
+
+/// One agent in the header: icon, double ring, and "5 h 67 % ↻ 1 h 50" over "Week 44 % ↻ 4 d 2 h".
+struct AgentUsageBadge: View {
+    let agent: AIAgent
+    let inUse: Bool
+    @ObservedObject private var usage = ModelUsage.shared
+
+    var body: some View {
+        let windows = usage.windows(agent)
+        let short = windows.first(where: \.isShort)
+        let weekly = windows.first(where: \.isWeekly)
+        HStack(spacing: 6) {
+            ZStack(alignment: .bottomTrailing) {
+                UsageRings(short: short, weekly: weekly, size: 22, width: 2.6)
+                if let icon = AppIcons.icon(agent.appBundle) {
+                    Image(nsImage: icon).resizable().frame(width: 11, height: 11)
+                        .clipShape(RoundedRectangle(cornerRadius: 2.5))
+                        .offset(x: 3, y: 3)
+                }
+            }
+            if short == nil && weekly == nil {
+                Text("—").font(.system(size: 11, weight: .medium)).foregroundStyle(.ink.opacity(0.45))
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    line(L("5 h"), short)
+                    line(L("Week"), weekly)
+                }
+            }
+        }
+        .opacity(inUse ? 1 : 0.62)
+        .help(help(short: short, weekly: weekly))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(help(short: short, weekly: weekly))
+    }
+
+    @ViewBuilder private func line(_ title: String, _ limit: ModelUsage.Limit?) -> some View {
+        if let limit {
+            let fraction = limit.reached ? 1 : (limit.fraction ?? 0)
+            TimelineView(.everyMinute) { context in
+                HStack(spacing: 4) {
+                    Text(title).foregroundStyle(.ink.opacity(0.45)).frame(width: 30, alignment: .leading)
+                    Text(limit.fraction == nil && !limit.reached ? "—" : "\(Int((fraction * 100).rounded())) %")
+                        .fontWeight(.semibold).monospacedDigit()
+                        .foregroundStyle(fraction >= 0.7 ? UsageGauge.color(fraction) : .ink.opacity(0.85))
+                        .frame(width: 34, alignment: .trailing)
+                    if let reset = limit.resetsAt {
+                        Text("↻ " + UsageGauge.countdown(to: reset, now: context.date)).monospacedDigit()
+                            .foregroundStyle(.ink.opacity(0.42))
+                    }
+                }
+            }
+            .font(.system(size: 10.5))
+            .lineLimit(1).fixedSize()
+        }
+    }
+
     private func help(short: ModelUsage.Limit?, weekly: ModelUsage.Limit?) -> String {
-        func line(_ name: String, _ l: ModelUsage.Limit?) -> String? {
+        func row(_ name: String, _ l: ModelUsage.Limit?) -> String? {
             guard let l else { return nil }
             let share = l.reached ? L("Limit reached") : l.fraction.map { "\(Int(($0 * 100).rounded())) %" } ?? "—"
-            let reset = l.resetsAt.map { " · " + String(format: L("resets in %@ (%@)"), Self.countdown(to: $0),
-                                                                     $0.formatted(date: .abbreviated, time: .shortened)) } ?? ""
+            let reset = l.resetsAt.map { " · " + String(format: L("resets in %@ (%@)"), UsageGauge.countdown(to: $0),
+                                                                 $0.formatted(date: .abbreviated, time: .shortened)) } ?? ""
             return name + " : " + share + reset
         }
-        let lines = [line(L("5-hour window"), short), line(L("Weekly window"), weekly)].compactMap { $0 }
-        return lines.isEmpty ? L("Model usage") : agent.title + "\n" + lines.joined(separator: "\n") + "\n" + L("Click for details")
+        let rows = [row(L("5-hour window"), short), row(L("Weekly window"), weekly)].compactMap { $0 }
+        let head = agent.title + (inUse ? " · " + L("In use") : "")
+        return rows.isEmpty ? head + "\n" + L("No recent quota data from this provider.") : head + "\n" + rows.joined(separator: "\n")
+    }
+}
+
+/// Two concentric rings: outer for the 5-hour window, inner for the week, each in the color of its level.
+struct UsageRings: View {
+    let short: ModelUsage.Limit?
+    let weekly: ModelUsage.Limit?
+    var size: CGFloat = 22
+    var width: CGFloat = 2.6
+
+    var body: some View {
+        ZStack {
+            ring(short, diameter: size)
+            ring(weekly, diameter: size - width * 2 - 3)
+        }
+        .frame(width: size, height: size)
+    }
+
+    private func ring(_ limit: ModelUsage.Limit?, diameter: CGFloat) -> some View {
+        let fraction = limit.map { $0.reached ? 1 : ($0.fraction ?? 0) } ?? 0
+        return ZStack {
+            Circle().stroke(.ink.opacity(0.13), lineWidth: width)
+            if limit != nil {
+                Circle().trim(from: 0, to: max(0.02, fraction))
+                    .stroke(UsageGauge.color(fraction), style: StrokeStyle(lineWidth: width, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.easeOut(duration: 0.5), value: fraction)
+            }
+        }
+        .frame(width: diameter, height: diameter)
     }
 }
 

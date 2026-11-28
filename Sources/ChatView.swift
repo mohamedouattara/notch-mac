@@ -755,6 +755,9 @@ struct Bubble: View {
         } else {
             VStack(alignment: .leading, spacing: 7) {
                 if let notice = message.switchNotice { SwitchNotice(text: notice) }
+                if message.debate == nil, let live = message.debateLive, !live.isEmpty {
+                    DebateExchangeView(steps: live, active: typing, seconds: nil)
+                }
                 if let thinking = message.thinking, !thinking.isEmpty {
                     ThinkingView(text: thinking, seconds: message.thinkingSeconds, active: typing && message.text.isEmpty)
                 }
@@ -978,22 +981,73 @@ struct DebateDetails: View {
                 Label(String(d.prefix(400)), systemImage: "arrow.triangle.branch")
                     .font(.system(size: 11)).foregroundStyle(Color(nsColor: .systemOrange).opacity(0.9))
             }
-            DisclosureGroup(isExpanded: $expanded) {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(result.steps) { step in
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 5) {
-                                Text("\(step.agent) · \(L(step.phase))").font(.system(size: 10.5, weight: .bold))
-                                if let model = step.model { Text(model).font(.system(size: 10)).foregroundStyle(.ink.opacity(0.45)) }
+            DebateExchangeView(steps: result.steps, active: false, seconds: result.seconds)
+        }
+    }
+}
+
+/// The exchange between the two models, folded like the reasoning: "Debating…" while it runs, then
+/// "Debate · 4 exchanges · 32 s". Unfolded, each contribution with its model, written live.
+struct DebateExchangeView: View {
+    let steps: [DebateStep]
+    let active: Bool
+    let seconds: Double?
+    @State private var open = false
+    @Environment(\.chatTextSize) private var size
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { open.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "bubble.left.and.bubble.right.fill")
+                        .symbolEffect(.pulse, options: .repeating, isActive: active && !Motion.reduced)
+                        .foregroundStyle(Color(nsColor: .systemPurple).opacity(0.85))
+                    if active {
+                        ShimmerText(text: String(format: L("Debating… %d contributions"), steps.count), size: max(11, size - 3))
+                    } else {
+                        Text(String(format: L("Debate · %d contributions"), steps.count)
+                             + (seconds.map { " · " + ThinkingView.duration($0) } ?? ""))
+                            .font(.system(size: max(11, size - 3), weight: .medium)).foregroundStyle(.ink.opacity(0.55))
+                    }
+                    Image(systemName: "chevron.right").font(.system(size: max(9, size - 6), weight: .bold))
+                        .foregroundStyle(.ink.opacity(0.4)).rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(open ? L("Hide the exchange") : L("Show the exchange between the models"))
+            if open {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(steps) { step in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                if let icon = AppIcons.icon(step.agent == "Codex" ? "com.openai.codex" : "com.anthropic.claudefordesktop") {
+                                    Image(nsImage: icon).resizable().frame(width: 14, height: 14)
+                                }
+                                Text("\(L(step.agent)) · \(L(step.phase))").font(.system(size: max(11, size - 3), weight: .semibold))
+                                if let model = step.model, !model.isEmpty {
+                                    Text(model).font(.system(size: max(10, size - 4))).foregroundStyle(.ink.opacity(0.45))
+                                }
                             }
-                            .foregroundStyle(.ink.opacity(0.6))
-                            MarkdownView(text: step.text, size: max(12, size - 2)).foregroundStyle(.ink.opacity(0.8))
+                            .foregroundStyle(.ink.opacity(0.7))
+                            if active {
+                                Text(step.text).font(.system(size: max(11, size - 2))).foregroundStyle(.ink.opacity(0.7))
+                                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                            } else {
+                                MarkdownView(text: step.text, size: max(12, size - 2)).foregroundStyle(.ink.opacity(0.8))
+                            }
+                        }
+                        .padding(.leading, 10)
+                        .overlay(alignment: .leading) {
+                            RoundedRectangle(cornerRadius: 1)
+                                .fill(step.agent == "Codex" ? Color(nsColor: .systemTeal).opacity(0.5)
+                                      : step.agent == "Synthesis" ? Color(nsColor: .systemPurple).opacity(0.5)
+                                      : Color(nsColor: .systemOrange).opacity(0.5))
+                                .frame(width: 2)
                         }
                     }
                 }
-                .padding(.top, 4)
-            } label: {
-                Text(L("View the debate")).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.ink.opacity(0.6))
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
     }

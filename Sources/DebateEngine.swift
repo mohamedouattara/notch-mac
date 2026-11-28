@@ -50,6 +50,8 @@ struct DebateResult: Codable, Equatable {
 final class DebateEngine {
     /// Phase en cours, pour l'affichage.
     var onPhase: ((String) -> Void)?
+    /// Each model's contribution as it is written (same id while it grows), to follow the exchange live.
+    var onStep: ((DebateStep) -> Void)?
     private var runners: [CLIRunner] = []
     private var cancelled = false
     private(set) var limitedAgents: Set<AIAgent> = []
@@ -100,11 +102,12 @@ final class DebateEngine {
             }
         case .verified:
             onPhase?(L("Claude answers…"))
-            ask(.claudeCode, s.claude, s.claudeEffort, prompt: question + "\n\n" + rule, web: web) { [weak self] a, e in
+            ask(.claudeCode, s.claude, s.claudeEffort, prompt: question + "\n\n" + rule, web: web, step: ("Answer", s.claudeLabel)) { [weak self] a, e in
                 guard let self, let a else { return completion(nil, e) }
                 self.partialAnswer = (.claudeCode, a, s.claude)
                 self.onPhase?(L("Codex reviews and checks…"))
-                self.ask(.codex, s.codex, s.codexEffort, prompt: Self.reviewPrompt(question: question, answer: a), web: web) { b, e in
+                self.ask(.codex, s.codex, s.codexEffort, prompt: Self.reviewPrompt(question: question, answer: a), web: web,
+                         step: ("Review", s.codexLabel)) { b, e in
                     guard let b else { return completion(nil, e) }
                     let agree = Self.same(Self.final(a), Self.final(b))
                     completion(DebateResult(answer: b, finalAnswer: Self.final(b), agreement: agree,
@@ -136,8 +139,8 @@ final class DebateEngine {
         let rule = Self.answerRule
         let models = [s.claudeLabel, s.codexLabel]
         onPhase?(L("Claude and Codex are thinking…"))
-        both(.init(agent: .claudeCode, model: s.claude, effort: s.claudeEffort, prompt: question + "\n\n" + rule),
-             .init(agent: .codex, model: s.codex, effort: s.codexEffort, prompt: question + "\n\n" + rule), web: web) { [weak self] a, b in
+        both(.init(agent: .claudeCode, model: s.claude, effort: s.claudeEffort, prompt: question + "\n\n" + rule, label: s.claudeLabel),
+             .init(agent: .codex, model: s.codex, effort: s.codexEffort, prompt: question + "\n\n" + rule, label: s.codexLabel), web: web) { [weak self] a, b in
             guard let self else { return }
             if let a { self.partialAnswer = (.claudeCode, a, s.claude) }
             else if let b { self.partialAnswer = (.codex, b, s.codex) }
@@ -163,8 +166,8 @@ final class DebateEngine {
                 Your final answers differ. Examine the other assistant's answer critically: point out its errors precisely, then check your own answer too. Do not yield to an argument if it is wrong; change your mind only if you find an error. Then give your revised final answer. \(rule)
                 """
             }
-            self.both(.init(agent: .claudeCode, model: s.claude, effort: s.claudeEffort, prompt: critique(a, b)),
-                      .init(agent: .codex, model: s.codex, effort: s.codexEffort, prompt: critique(b, a)), web: web) { a2, b2 in
+            self.both(.init(agent: .claudeCode, model: s.claude, effort: s.claudeEffort, prompt: critique(a, b), phase: "Critique", label: s.claudeLabel),
+                      .init(agent: .codex, model: s.codex, effort: s.codexEffort, prompt: critique(b, a), phase: "Critique", label: s.codexLabel), web: web) { a2, b2 in
                 guard let a2, let b2 else { return completion(nil, self.usageLimitError ?? L("One of the agents did not answer the critique.")) }
                 steps += [DebateStep(agent: "Claude", phase: "Critique", text: a2, model: s.claudeLabel),
                           DebateStep(agent: "Codex", phase: "Critique", text: b2, model: s.codexLabel)]
@@ -186,7 +189,7 @@ final class DebateEngine {
                 Decide between these two positions impartially: redo the reasoning yourself, without favoring either. Write the best answer, then a section titled « Remaining disagreements » listing the objections you reject and why. \(rule)
                 """
                 let synthLabel = "Claude Opus · xhigh"
-                self.ask(.claudeCode, "opus", "xhigh", prompt: synthesis, web: web) { r, e in
+                self.ask(.claudeCode, "opus", "xhigh", prompt: synthesis, web: web, step: ("Synthesis", synthLabel)) { r, e in
                     guard let r else { return completion(nil, e) }
                     steps.append(DebateStep(agent: "Synthesis", phase: "Synthesis", text: r, model: synthLabel))
                     let disagreements = r.range(of: "Remaining disagreements", options: .caseInsensitive)
@@ -219,26 +222,37 @@ final class DebateEngine {
 
     // MARK: Appels
 
-    private struct Call { let agent: AIAgent; let model: String; let effort: String; let prompt: String }
+    private struct Call {
+        let agent: AIAgent; let model: String; let effort: String; let prompt: String
+        var phase = "Answer"; var label = ""
+    }
 
     /// Deux appels en parallèle ; la suite attend les deux réponses.
     private func both(_ x: Call, _ y: Call, web: Bool, completion: @escaping (String?, String?) -> Void) {
         var rx: String??, ry: String??
         let done = { if let rx, let ry { completion(rx, ry) } }
-        ask(x.agent, x.model, x.effort, prompt: x.prompt, web: web) { r, _ in rx = .some(r); done() }
-        ask(y.agent, y.model, y.effort, prompt: y.prompt, web: web) { r, _ in ry = .some(r); done() }
+        ask(x.agent, x.model, x.effort, prompt: x.prompt, web: web, step: (x.phase, x.label)) { r, _ in rx = .some(r); done() }
+        ask(y.agent, y.model, y.effort, prompt: y.prompt, web: web, step: (y.phase, y.label)) { r, _ in ry = .some(r); done() }
     }
 
     private func ask(_ agent: AIAgent, _ model: String, _ effort: String, prompt: String, web: Bool,
+                     step: (phase: String, label: String)? = nil,
                      completion: @escaping (String?, String?) -> Void) {
         guard !cancelled else { return completion(nil, L("Cancelled.")) }
         let runner = CLIRunner()
         runners.append(runner)
         var text = ""
+        let stepID = UUID()
+        let speaker = step?.phase == "Synthesis" ? "Synthesis" : (agent == .codex ? "Codex" : "Claude")
         runner.run(agent: agent, model: model,
                    instructions: Self.base + (web ? " You may search the web; cite your sources (URLs)." : ""),
                    input: prompt, web: web, effort: effort,
-                   onText: { chunk in DispatchQueue.main.async { text += chunk } },
+                   onText: { [weak self] chunk in DispatchQueue.main.async {
+                       text += chunk
+                       if let step, let self, !self.cancelled {
+                           self.onStep?(DebateStep(id: stepID, agent: speaker, phase: step.phase, text: text, model: step.label))
+                       }
+                   } },
                    onFinish: { [weak self] error in
                        DispatchQueue.main.async {
                            guard let self, !self.cancelled else { return }

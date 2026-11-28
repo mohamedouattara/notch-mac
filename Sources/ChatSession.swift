@@ -26,6 +26,8 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     /// The agent's reasoning (Claude's thinking, Codex's reasoning summaries), and how long it thought.
     var thinking: String? = nil
     var thinkingSeconds: Double? = nil
+    /// Verified or Debate in progress: each model's contribution as it is written.
+    var debateLive: [DebateStep]? = nil
 
     var promptText: String {
         if let quickAction {
@@ -1460,6 +1462,12 @@ final class ChatSession: ObservableObject {
         engine.onPhase = { [weak self] phase in
             self?.activity = phase
             self?.publishProgress(phase)
+        }
+        engine.onStep = { [weak self] step in
+            guard let self, let i = self.messages.indices.last, self.messages[i].role == .assistant else { return }
+            var steps = self.messages[i].debateLive ?? []
+            if let k = steps.firstIndex(where: { $0.id == step.id }) { steps[k] = step } else { steps.append(step) }
+            self.messages[i].debateLive = steps
         }
         engine.run(depth, question: question, web: webAccess) { [weak self] result, error in
             self?.debateFinished(result, error)

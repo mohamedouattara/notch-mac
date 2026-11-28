@@ -245,7 +245,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                            ["role": m.role.rawValue, "text": m.text, "model": m.model ?? "", "provider": m.provider ?? "",
                                             "switchNotice": m.switchNotice ?? "", "tools": (m.tools ?? []).map(\.summary),
                                             "images": (m.images ?? []).count, "thinking": m.thinking ?? "",
-                                            "thinkingSeconds": m.thinkingSeconds ?? 0]
+                                            "thinkingSeconds": m.thinkingSeconds ?? 0,
+                                            "debateLive": (m.debateLive ?? []).map { ["agent": $0.agent, "phase": $0.phase, "chars": $0.text.count] },
+                                            "debateSteps": (m.debate?.steps ?? []).map { $0.agent + " · " + $0.phase }]
                                        }]
             if let reason = chat.multiAgentUnavailable { data["multiAgentUnavailable"] = reason }
             if case let .failed(error) = chat.state { data["error"] = error }

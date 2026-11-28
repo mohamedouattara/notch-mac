@@ -354,6 +354,25 @@ def test_ephemeral_tests_leave_no_history():
     return "not in the history after closing"
 
 
+def test_debate_exchange_live():
+    """Debate: each model's contribution appears while it is written, then the exchange stays with the answer."""
+    new_chat()
+    ask("Combien font 12 × 12 ? Réponse courte.", **PLAIN, depth="debate")
+    seen = 0
+    end = time.time() + 240
+    while time.time() < end:
+        s = chat()
+        m = last(s) if s.get("messages") else {}
+        seen = max(seen, len(m.get("debateLive", [])) if s.get("state") == "waiting" else 0)
+        if idle(s) and m.get("debateSteps"):
+            break
+        time.sleep(1.5)
+    m = last(chat())
+    assert seen >= 1, "no live contribution while the debate ran"
+    assert m.get("debateSteps"), "no exchange kept with the answer"
+    return f"live contributions seen: {seen} · kept: {m['debateSteps']}"
+
+
 def test_delete_cleans_up():
     # A saved conversation of its own, deleted with its traces.
     new_chat()
@@ -373,7 +392,7 @@ TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mi
          test_browser_click_needs_approval, test_terminal_needs_approval, test_agent_switch_keeps_context,
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
          test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
-         test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_delete_cleans_up]
+         test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_delete_cleans_up]
 
 
 def main():

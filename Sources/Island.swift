@@ -140,6 +140,8 @@ final class IslandController {
     private let model = IslandModel()
     let ai = AISession()
     let chat = ChatSession()
+    /// When the island last folded itself because the pointer left: it does not reopen in the next instant.
+    private var lastAutoClose = Date.distantPast
     private lazy var chatWindow = ChatWindowController(chat: chat)
     /// Chat shown in the island (open and not detached in its own window).
     private var chatInIsland: Bool { chat.open && !chat.detached }
@@ -298,6 +300,8 @@ final class IslandController {
         pending?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
+            // Only if the pointer stayed on the notch, and not right after the island folded itself away.
+            guard self.mouseOverIsland(margin: 4), Date().timeIntervalSince(self.lastAutoClose) > 0.4 else { return }
             self.openActivities()
         }
         pending = work
@@ -370,7 +374,8 @@ final class IslandController {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.pendingClose = nil
-            guard !self.islandRect().contains(NSEvent.mouseLocation) else { return }
+            guard !self.mouseOverIsland() else { return }
+            self.lastAutoClose = Date()
             self.closeActivities()
         }
         pendingClose = work
@@ -515,7 +520,7 @@ final class IslandController {
             finishChatResize()
             panel.resignKey()
             // Fermeture : l'île se replie si la souris n'est plus dessus.
-            if !islandRect().insetBy(dx: -6, dy: -6).contains(NSEvent.mouseLocation) {
+            if !mouseOverIsland(margin: 6) {
                 closeActivities()
             }
         }
@@ -567,6 +572,15 @@ final class IslandController {
     /// The request whose full text is displayed: the one being peeked, otherwise the pinned agent request.
     private var shownDetailActivity: Activity? {
         model.peeking.flatMap { store.activity($0.id) } ?? store.agentRequests.first
+    }
+
+    /// The mouse is over the island, its top edge included: pushed against the top of the screen, the pointer sits
+    /// exactly on the island's upper limit, which `CGRect.contains` leaves out (it used to fold and reopen the island
+    /// in a loop).
+    private func mouseOverIsland(margin: CGFloat = 2) -> Bool {
+        let p = NSEvent.mouseLocation
+        let r = islandRect()
+        return p.x >= r.minX - margin && p.x <= r.maxX + margin && p.y >= r.minY - margin && p.y <= r.maxY + margin
     }
 
     /// Rectangle de l'île visible, en coordonnées écran (raccords concaves compris).
@@ -621,7 +635,7 @@ final class IslandController {
         if visible {
             if !panel.isVisible { panel.orderFrontRegardless() }
             if !sensor.isVisible { sensor.orderFrontRegardless() }
-            if interactive && !rect.contains(NSEvent.mouseLocation) { scheduleClose() }
+            if interactive && !mouseOverIsland() { scheduleClose() }
         } else {
             if panel.isVisible { panel.orderOut(nil) }
             if sensor.isVisible { sensor.orderOut(nil) }

@@ -30,6 +30,7 @@ struct ChatView: View {
     @AppStorage(ChatTypography.fontKey) private var font = ChatFont.system
     /// Read so the chat redraws in the new accent at once.
     @AppStorage(AccentChoice.key) private var accentChoice = AccentChoice.violet
+    @AppStorage(AssistantMode.enabledKey) private var assistantOn = false
     @AppStorage(ChatTypography.widthKey) private var columnWidth = ChatWidth.standard
     @AppStorage(ChatTypography.bubbleKey) private var bubbleStyle = ChatBubbleStyle.neutral
     @AppStorage(IslandAppearance.key) private var appearance = IslandAppearance.system
@@ -216,6 +217,15 @@ struct ChatView: View {
                 iconButton("chevron.left", L("Back to chats (⌘N)")) { chat.newConversation() }
             }
             routeMenu
+            if assistantOn {
+                Label(L("Assistant"), systemImage: "waveform")
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.notchAccent)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Capsule().fill(Color.notchAccent.opacity(0.14)))
+                    .help(String(format: L("Assistant mode: web, terminal and browser for every message · %@ · hold ⌃⌥Space to speak"),
+                                 AssistantMode.autonomy.title))
+                    .fixedSize().layoutPriority(-1)
+            }
             if !chat.kept {
                 ViewThatFits(in: .horizontal) {
                     Label { Text(L("Ephemeral")) } icon: { ChatIcon(name: "notch.ephemeral", size: 11) }

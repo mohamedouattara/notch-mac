@@ -233,8 +233,10 @@ final class ChatSession: ObservableObject {
         /// Text the previous agent had already written when it hit its usage limit: the next one continues it.
         var partial = ""
         var browser = false
-        /// Spoken to the assistant: full tools, autonomy of the setting, answer read aloud.
+        /// Assistant mode: full tools and the autonomy of the setting.
         var assistant = false
+        /// Said with the shortcut: the answer is read aloud.
+        var spoken = false
     }
     /// Agents out of usage until this date (shared by all conversations of this session).
     private var limitedUntil: [AIAgent: Date] = [:]
@@ -713,12 +715,9 @@ final class ChatSession: ObservableObject {
     /// in the settings, and the answer read aloud.
     func sendAsAssistant(_ text: String) {
         guard state != .waiting else { return }
-        let (web, terminal, browser) = (webAccess, terminalAccess, browserAccess)
-        webAccess = true; terminalAccess = true; browserAccess = true
         depth = .quick
         assistantTurn = true
         send(text, attachClipboard: false)
-        webAccess = web; terminalAccess = terminal; browserAccess = browser
     }
     private var assistantTurn = false
 
@@ -809,14 +808,17 @@ final class ChatSession: ObservableObject {
                                document: document, imageRequest: createImage ? true : nil)
         if !images.isEmpty { user.images = images }
         let prompt = user.promptText
-        let web = quickAction == nil && webAccess
+        // Assistant mode on: every message, typed or spoken, may use the web, the terminal and the browser.
+        let assistant = quickAction == nil && !createImage && (assistantTurn || AssistantMode.enabled)
+        let web = quickAction == nil && (webAccess || assistant)
         // Terminal only in a plain one-agent answer: never for quick actions, images or two-agent modes.
-        let terminal = quickAction == nil && !createImage && terminalAccess
+        let terminal = quickAction == nil && !createImage && (terminalAccess || assistant)
         messages.append(user)
         messages.append(ChatMessage(role: .assistant, text: ""))
         turn = Turn(prompt: prompt, web: web, terminal: terminal, image: createImage, attachments: images.map(\.url))
-        turn?.browser = quickAction == nil && !createImage && browserAccess
-        turn?.assistant = assistantTurn
+        turn?.browser = quickAction == nil && !createImage && (browserAccess || assistant)
+        turn?.assistant = assistant
+        turn?.spoken = assistantTurn
         assistantTurn = false
         state = .waiting
         turnStart = Date()
@@ -1051,6 +1053,9 @@ final class ChatSession: ObservableObject {
                 + " Continue it from exactly where it stops, in the same language, style and format. Do not repeat it, do not restart, do not mention the interruption.\n<partial>\n" + request.partial + "\n</partial>"
         }
         if let reminder = AnswerLanguage.turnReminder { text += "\n\n" + reminder }
+        // The agents do not know the date or the time: given with each message, as Siri and the official apps do.
+        let now = Date().formatted(.dateTime.weekday(.wide).day().month(.wide).year().hour().minute().locale(Locale(identifier: "en_US")))
+        text += "\n\n(Now on the user's Mac: \(now), time zone \(TimeZone.current.identifier).)"
         // Project instructions at the start of each agent session (resumed sessions already have them).
         if sessionID == nil || needsHistory, let project = currentProject, let rules = projectInstructions[project] {
             text = "[Instructions of the project « \(project) » — follow them throughout this conversation:]\n" + rules + "\n\n" + text
@@ -1792,7 +1797,7 @@ final class ChatSession: ObservableObject {
     }
 
     private func finishTurn(usedNativeSession: Bool = true, completed: Bool = true) {
-        let wasAssistant = turn?.assistant == true
+        let wasAssistant = turn?.spoken == true
         denyPendingApprovals()
         activity = nil
         flush?.cancel()

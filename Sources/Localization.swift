@@ -76,6 +76,8 @@ private let frenchStrings: [String: String] = [
         "Maximize chat": "Maximiser le chat",
         "Quick actions": "Actions rapides",
         "Reset chat size": "Rétablir la taille du chat",
+        "Assistant mode: web, terminal and browser for every message · %@ · hold ⌃⌥Space to speak": "Mode assistant : web, terminal et navigateur pour chaque message · %@ · maintenez ⌃⌥Espace pour parler",
+        "Assistant": "Assistant",
         "Autonomy": "Autonomie",
         "Hold ⌃⌥Space and speak": "Maintenez ⌃⌥Espace et parlez",
         "Like Siri": "Comme Siri",

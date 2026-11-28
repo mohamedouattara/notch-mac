@@ -527,9 +527,18 @@ def test_assistant_autonomy():
                 assert s.get("approvals"), f"no card in « ask »: {last(s)['text'][:120]}"
             else:
                 assert not s.get("approvals") and os.path.exists(target), f"« safe » did not run it: {s.get('approvals')}"
-        return "always ask: card shown · safe: touch ran without a card"
+        # Typed, not spoken: with assistant mode on, a plain message gets the same access.
+        defaults("assistantMode", "true", "-bool")
+        defaults("assistantAutonomy", "safe")
+        if os.path.exists(target):
+            os.remove(target)
+        new_chat()
+        ask(f"Crée le fichier {target} avec la commande touch.", **HAIKU, web=0, terminal=0, browser=0)
+        s = wait(lambda s: s.get("approvals") or idle(s), timeout=120)
+        assert os.path.exists(target), f"typed message in assistant mode did not act: {last(s)['text'][:150]}"
+        return "always ask: card shown · safe: touch ran without a card · typed message acts too"
     finally:
-        for key in ("e2eMute", "assistantAutonomy"):
+        for key in ("e2eMute", "assistantAutonomy", "assistantMode"):
             defaults(key)
         new_chat()
         if os.path.exists(target):

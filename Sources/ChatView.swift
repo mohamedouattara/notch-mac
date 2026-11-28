@@ -350,6 +350,7 @@ struct ChatView: View {
     private var simpleTools: some View {
         HStack(spacing: 6) {
             Menu {
+                Group {
                 Button { chooseDocument() } label: { Label(L("Add a file or an image"), systemImage: "paperclip") }
                 Button { NotificationCenter.default.post(name: .notchCaptureScreen, object: nil) } label: {
                     Label(L("Take a screenshot (⌃⌥S)"), systemImage: "camera.viewfinder")
@@ -362,6 +363,9 @@ struct ChatView: View {
                 Toggle(isOn: Binding(get: { chat.browserAccess }, set: { _ in chat.toggleBrowser() })) { Label(L("Use my browser"), systemImage: "macwindow.and.cursorarrow") }
                 Toggle(isOn: Binding(get: { !chat.kept }, set: { _ in chat.toggleEphemeral() })) { Label(L("Ephemeral chat"), systemImage: "eye.slash") }
                 Toggle(isOn: $assistantOn) { Label(L("Assistant mode"), systemImage: "waveform") }
+                }
+                // macOS hides menu icons unless asked: titles and icons, as in the Claude and ChatGPT apps.
+                .labelStyle(.titleAndIcon)
             } label: {
                 Image(systemName: "plus").font(.system(size: 15, weight: .semibold)).foregroundStyle(.ink.opacity(0.7))
                     .frame(width: 30, height: 30).background(Circle().fill(.ink.opacity(0.08)))

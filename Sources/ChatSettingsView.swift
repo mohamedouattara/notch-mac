@@ -16,6 +16,7 @@ struct ChatSettingsView: View {
     @AppStorage("usageWindow.codex") private var codexWindow = UsageWindowChoice.both
 
     @AppStorage(UIMode.key) private var mode = UIMode.simple
+    @AppStorage(Speech.voiceKey) private var speechVoice = ""
     @ObservedObject private var rules = ApprovalRules.shared
     @AppStorage(AccentChoice.key) private var accent = AccentChoice.violet
     @AppStorage(ClipboardOffer.enabledKey) private var clipboardOffer = true
@@ -37,6 +38,27 @@ struct ChatSettingsView: View {
                 row(L("Language"), "globe") {
                     Picker("", selection: $answerLanguage) { ForEach(AnswerLanguage.allCases) { Text($0.title).tag($0) } }
                         .labelsHidden().frame(width: 200)
+                }
+            }
+            section(L("Reading aloud"), "speaker.wave.2") {
+                row(L("Voice"), "person.wave.2") {
+                    Picker("", selection: $speechVoice) {
+                        Text(L("Best installed voice")).tag("")
+                        ForEach(Speech.goodVoices, id: \.identifier) { v in
+                            Text("\(v.name) · \(v.language)" + (v.quality == .premium ? " · Premium" : "")).tag(v.identifier)
+                        }
+                    }
+                    .labelsHidden().frame(width: 220)
+                }
+                HStack {
+                    Spacer().frame(width: 26)
+                    Text(L("For a natural voice, download a Premium voice in macOS (Spoken Content › System voice › Manage Voices)."))
+                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button(L("Open macOS settings")) {
+                        let urls = ["x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent",
+                                    "x-apple.systempreferences:com.apple.preference.universalaccess"]
+                        for raw in urls { if let url = URL(string: raw), NSWorkspace.shared.open(url) { break } }
+                    }
                 }
             }
             section(L("Text"), "textformat") {

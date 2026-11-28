@@ -60,7 +60,8 @@ struct ChatView: View {
                 inputBar
                 statusViews
                 HomePalette(chat: chat, query: draft.trimmingCharacters(in: .whitespacesAndNewlines), items: paletteItems,
-                            selection: selection, onActivate: activate, onCommand: { run($0, rest: "") })
+                            selection: selection, onActivate: activate, onCommand: { run($0, rest: "") },
+                            onClipboardAsk: { attach = true; focused = true; ClipboardWatcher.shared.dismiss() })
             } else {
                 messageList
                 statusViews
@@ -104,6 +105,7 @@ struct ChatView: View {
         }
         .onChange(of: chat.open && chat.detached == detached, initial: true) { _, showing in
             guard showing else { return }
+            ClipboardWatcher.shared.refresh()
             focused = true
             ModelUsage.shared.refreshFromDisk()
         }

@@ -161,6 +161,8 @@ struct HomePalette: View {
     let selection: Int?
     let onActivate: (PaletteItem) -> Void
     let onCommand: (SlashCommand) -> Void
+    /// "Ask about it": the clipboard is attached to the next message and the field gets the focus.
+    var onClipboardAsk: (() -> Void)? = nil
     @State private var renaming: UUID?
     @State private var renameText = ""
     @State private var hovered: String?
@@ -176,6 +178,12 @@ struct HomePalette: View {
 
     var body: some View {
       VStack(spacing: 0) {
+        if query.isEmpty {
+            ClipboardCard(onAction: { action in
+                if let text = ClipboardWatcher.shared.text { chat.apply(action, to: text); ClipboardWatcher.shared.dismiss() }
+            }, onAsk: onClipboardAsk)
+            .padding(.horizontal, 12).padding(.bottom, 6)
+        }
         // Outside the scrolling list: rows redrawn on hover no longer get in the way of its menu.
         if query.isEmpty && !chat.saved.isEmpty { organizeBar }
         ScrollViewReader { proxy in

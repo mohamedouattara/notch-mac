@@ -135,6 +135,11 @@ struct IslandView: View {
                 activities
             }
             if model.peeking == nil && !ai.isShowing && !(chat.open && !chat.detached) {
+                if model.clipboardCard {
+                    ClipboardCard(onAction: { ai.run($0); ClipboardWatcher.shared.dismiss() }, compact: true)
+                        .padding(.horizontal, 12).padding(.top, 4)
+                        .frame(height: IslandModel.clipboardHeight)
+                }
                 AIBar(ai: ai, onChat: onChat).frame(height: IslandModel.aiBarHeight)
             }
         }

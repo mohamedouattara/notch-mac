@@ -66,6 +66,9 @@ final class IslandModel: ObservableObject {
 
     static let maxRows = 6
     static let aiBarHeight: CGFloat = 40
+    /// Clipboard card above the bar of the open island, when text was copied.
+    static let clipboardHeight: CGFloat = 86
+    @Published var clipboardCard = false
     static let aiResultHeight: CGFloat = 280
     /// Wide enough for a 15 pt reading column, as in the Claude and ChatGPT apps.
     static let defaultChatSize = CGSize(width: 680, height: 600)
@@ -118,7 +121,7 @@ final class IslandModel: ObservableObject {
             }
             let media = peeking == nil && mediaCard
             let rows = peeking != nil ? 1 : (media && totalCount == 0 ? 0 : max(min(totalCount, Self.rowLimit(media: media)), 1))
-            let bar = peeking != nil ? 0 : IslandModel.aiBarHeight
+            let bar = peeking != nil ? 0 : IslandModel.aiBarHeight + (clipboardCard ? IslandModel.clipboardHeight : 0)
             return CGSize(width: IslandModel.expandedWidth,
                           height: g.height + CGFloat(rows) * IslandModel.rowHeight + (media ? IslandModel.mediaCardHeight : 0) + bar + 18 + detailHeight)
         }
@@ -257,6 +260,13 @@ final class IslandController {
             }
         }.store(in: &cancellables)
         chat.store = store
+        ClipboardWatcher.shared.$text.dropFirst().sink { [weak self] text in
+            DispatchQueue.main.async {
+                guard let self, self.model.clipboardCard != (text != nil) else { return }
+                withAnimation(Self.openAnimation) { self.model.clipboardCard = text != nil }
+                self.refresh()
+            }
+        }.store(in: &cancellables)
         NotificationCenter.default.addObserver(forName: .notchOpenChat, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.openChat() }
         }
@@ -346,6 +356,11 @@ final class IslandController {
     }
 
     private func setExpanded(_ value: Bool) {
+        if value {
+            // What was just copied: read once when the island opens.
+            ClipboardWatcher.shared.refresh()
+            model.clipboardCard = ClipboardWatcher.shared.text != nil
+        }
         guard model.expanded != value else { refresh(); return }
         withAnimation(value ? Self.openAnimation : Self.closeAnimation) { model.expanded = value }
         refresh()

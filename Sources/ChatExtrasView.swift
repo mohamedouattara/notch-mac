@@ -41,7 +41,9 @@ struct ModelUsageView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            DisclosureGroup(isExpanded: $showTokens) { tokens.padding(.top, 6) } label: {
+            Menu { UsageDisplayMenu() } label: { Label(L("Header display"), systemImage: "slider.horizontal.3") }
+                .menuStyle(.borderlessButton).fixedSize().font(.system(size: 11))
+                        DisclosureGroup(isExpanded: $showTokens) { tokens.padding(.top, 6) } label: {
                 Text(L("Tokens used in Notch since launch")).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
             }
         }

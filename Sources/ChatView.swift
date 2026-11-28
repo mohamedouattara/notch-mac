@@ -249,6 +249,8 @@ struct ChatView: View {
             Picker(L("Reading width"), selection: $columnWidth) { ForEach(ChatWidth.allCases) { Text($0.title).tag($0) } }
             Picker(L("Your messages"), selection: $bubbleStyle) { ForEach(ChatBubbleStyle.allCases) { Text($0.title).tag($0) } }
             Picker(L("Appearance"), selection: $appearance) { ForEach(IslandAppearance.allCases) { Text($0.title).tag($0) } }
+            Divider()
+            UsageDisplayMenu()
         } label: {
             Image(systemName: "textformat.size")
                 .font(.system(size: 15, weight: .semibold))

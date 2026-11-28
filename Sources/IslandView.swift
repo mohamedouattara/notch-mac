@@ -396,15 +396,7 @@ struct AIBar: View {
             }
             .buttonStyle(.plain)
             .help(L("Automatic (fastest) → Claude Code → Codex. Click to change."))
-            Menu {
-                ForEach(AIAction.allCases) { action in
-                    Button { ai.run(action) } label: { Label(action.title, systemImage: action.symbol) }
-                }
-            } label: {
-                Image(systemName: "bolt.fill").font(.system(size: 11, weight: .semibold))
-            }
-            .menuStyle(.borderlessButton).fixedSize()
-            .help(L("Quick actions")).accessibilityLabel(L("Quick actions"))
+            // Quick actions work on the clipboard: they are in the clipboard card above when text was copied.
         }
         .padding(.top, 6)
     }

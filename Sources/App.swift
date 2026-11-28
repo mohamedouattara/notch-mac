@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menu: AppMenu?
     private var hotKey: GlobalHotKey?
     private var activitiesHotKey: GlobalHotKey?
+    private var captureHotKey: GlobalHotKey?
     /// Débats en cours lancés par le bus (gardés en vie jusqu'à leur réponse).
     private var retained: [DebateEngine] = []
 
@@ -45,6 +46,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         activitiesHotKey = GlobalHotKey(keyCode: UInt32(kVK_ANSI_A)) { [weak island] in
             island?.openActivities(keyboard: true)
+        }
+        // ⌃⌥S: a screenshot straight into the chat, from any app.
+        captureHotKey = GlobalHotKey(keyCode: UInt32(kVK_ANSI_S)) { [weak island] in
+            island?.captureScreen()
         }
         let bus = ActivityBus { [weak self] request, respond in
             guard let self else { return respond(.init(status: 500, json: ["error": "unavailable"])) }

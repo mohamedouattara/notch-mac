@@ -394,6 +394,10 @@ struct ChatView: View {
                     tool("doc.on.clipboard", attach ? L("The clipboard will be attached") : L("Attach the clipboard"), on: attach) {
                         attach.toggle()
                     }
+                    tool("camera.viewfinder", L("Screenshot: select an area or a window to add it (⌃⌥S)")) {
+                        NotificationCenter.default.post(name: .notchCaptureScreen, object: nil)
+                    }
+                    .disabled(chat.state == .waiting || pendingImages.count >= 4)
                     tool("paperclip", L("Attach images or a file (or drop them on the notch)"),
                          on: document != nil || !pendingImages.isEmpty) { chooseDocument() }
                         .disabled(fileLoading || chat.state == .waiting)

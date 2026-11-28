@@ -267,6 +267,9 @@ final class IslandController {
         }.store(in: &cancellables)
         chat.store = store
         updateClipboardWatch()
+        NotificationCenter.default.addObserver(forName: .notchCaptureScreen, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.captureScreen() }
+        }
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self, (self.clipboardTimer != nil) != ClipboardOffer.enabled else { return }
@@ -350,6 +353,28 @@ final class IslandController {
         }
         NowPlayingService.shared.setSuspended(isHidden || LockScreen.shared.locked)
         refresh()
+    }
+
+    // MARK: Screenshot into the chat
+
+    /// ⌃⌥S or the composer button: Notch steps aside, you select an area or a window, and the picture is attached
+    /// to the chat (opened if needed). Esc during the selection cancels, nothing changes.
+    func captureScreen() {
+        let detachedWindow = chat.open && chat.detached
+        if detachedWindow { chatWindow.hide() }
+        panel.orderOut(nil)
+        ScreenCapture.capture { [weak self] url in
+            guard let self else { return }
+            self.panel.orderFrontRegardless()
+            if let url {
+                self.openChat()
+                self.chat.droppedFiles.append(url)
+            } else if detachedWindow {
+                self.chatWindow.show()
+            } else {
+                self.refresh()
+            }
+        }
     }
 
     // MARK: Clipboard: a proposal when text is copied

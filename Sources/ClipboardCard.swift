@@ -64,11 +64,10 @@ struct ClipboardCard: View {
                     }
                     .buttonStyle(.plain).foregroundStyle(.ink.opacity(0.45)).help(L("Hide until the next copy"))
                 }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        if let onAsk { chip(L("Ask about it"), "text.bubble", prominent: true, action: onAsk) }
-                        ForEach(AIAction.allCases) { action in chip(action.title, action.symbol) { onAction(action) } }
-                    }
+                // Every action visible: labels when they fit, icons only otherwise (names in the tooltips).
+                ViewThatFits(in: .horizontal) {
+                    chips(labels: true)
+                    chips(labels: false)
                 }
             }
             .padding(10)
@@ -78,13 +77,26 @@ struct ClipboardCard: View {
         }
     }
 
-    private func chip(_ title: String, _ symbol: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
+    private func chips(labels: Bool) -> some View {
+        HStack(spacing: 5) {
+            if let onAsk { chip(L("Ask about it"), "text.bubble", prominent: true, labels: labels, action: onAsk) }
+            ForEach(AIAction.allCases) { action in chip(action.title, action.symbol, labels: labels) { onAction(action) } }
+        }
+        .fixedSize()
+    }
+
+    private func chip(_ title: String, _ symbol: String, prominent: Bool = false, labels: Bool = true,
+                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: symbol).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
-                .padding(.horizontal, 10).padding(.vertical, 5)
+            Group {
+                if labels { Label(title, systemImage: symbol) } else { Image(systemName: symbol) }
+            }
+            .font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                .padding(.horizontal, labels ? 8 : 9).padding(.vertical, 5)
                 .foregroundStyle(prominent ? Color.white : .ink.opacity(0.85))
                 .background(Capsule().fill(prominent ? Color(nsColor: .systemPurple) : .ink.opacity(0.08)))
         }
         .buttonStyle(.plain)
+        .help(title)
     }
 }

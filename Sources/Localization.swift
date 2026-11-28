@@ -76,6 +76,7 @@ private let frenchStrings: [String: String] = [
         "Maximize chat": "Maximiser le chat",
         "Quick actions": "Actions rapides",
         "Reset chat size": "Rétablir la taille du chat",
+        "Screenshot: select an area or a window to add it (⌃⌥S)": "Capture d’écran : sélectionnez une zone ou une fenêtre pour l’ajouter (⌃⌥S)",
         "explanation of a concept": "explication d’un concept",
         "Debug": "Déboguer",
         "Answers": "Réponses",

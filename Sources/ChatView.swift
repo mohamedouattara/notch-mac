@@ -28,6 +28,8 @@ struct ChatView: View {
     @AppStorage(ChatTypography.key) private var textSizeSetting = ChatTypography.standard
     private var textSize: CGFloat { CGFloat(ChatTypography.clamp(textSizeSetting)) }
     @AppStorage(ChatTypography.fontKey) private var font = ChatFont.system
+    /// Read so the chat redraws in the new accent at once.
+    @AppStorage(AccentChoice.key) private var accentChoice = AccentChoice.violet
     @AppStorage(ChatTypography.widthKey) private var columnWidth = ChatWidth.standard
     @AppStorage(ChatTypography.bubbleKey) private var bubbleStyle = ChatBubbleStyle.neutral
     @AppStorage(IslandAppearance.key) private var appearance = IslandAppearance.system
@@ -73,12 +75,13 @@ struct ChatView: View {
         }
         .environment(\.chatTextSize, textSize)
         .environment(\.openURL, InlineLinks.openAction)
+        .tint(Color.notchAccent)
         .fontDesign(font.design)
         .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted, perform: drop)
         .overlay {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color(nsColor: .controlAccentColor), style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    .strokeBorder(Color.notchAccent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                     .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.islandBackground.opacity(0.85)))
                     .overlay {
                         Label(L("Drop to analyze"), systemImage: "arrow.down.doc")
@@ -181,7 +184,7 @@ struct ChatView: View {
             }
             if case .failed(let message) = chat.state {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11)).foregroundStyle(Color(nsColor: .systemRed)).lineLimit(2)
+                    .font(.system(size: 11)).foregroundStyle(Color.notchDanger).lineLimit(2)
             }
             if let approval = chat.approvals.first {
                 ApprovalCard(approval: approval, waiting: chat.approvals.count - 1, chat: chat)
@@ -206,7 +209,7 @@ struct ChatView: View {
     private var header: some View {
         HStack(spacing: 8) {
             if isHome {
-                Image(systemName: "bubble.left.and.text.bubble.right.fill").foregroundStyle(Color(nsColor: .systemPurple))
+                Image(systemName: "bubble.left.and.text.bubble.right.fill").foregroundStyle(Color.notchAccent)
             } else {
                 // In a conversation: back to the chats (history, search, new chat), as in the Claude and ChatGPT apps.
                 iconButton("chevron.left", L("Back to chats (⌘N)")) { chat.newConversation() }
@@ -218,8 +221,8 @@ struct ChatView: View {
                         .padding(.horizontal, 6).padding(.vertical, 2).fixedSize()
                     ChatIcon(name: "notch.ephemeral", size: 11).padding(5).help(L("Ephemeral"))
                 }
-                .font(.system(size: 11, weight: .semibold)).foregroundStyle(Color(nsColor: .systemPurple))
-                .background(Capsule().fill(Color(nsColor: .systemPurple).opacity(0.18)))
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.notchAccent)
+                .background(Capsule().fill(Color.notchAccent.opacity(0.18)))
                 .layoutPriority(-2)
             }
             Spacer(minLength: 4)
@@ -263,7 +266,7 @@ struct ChatView: View {
         Button { showModels.toggle() } label: {
             HStack(spacing: 6) {
                 if chat.auto {
-                    Image(systemName: "sparkles").foregroundStyle(Color(nsColor: .systemPurple))
+                    Image(systemName: "sparkles").foregroundStyle(Color.notchAccent)
                 } else if let icon = AppIcons.icon(chat.agent.appBundle) {
                     Image(nsImage: icon).resizable().frame(width: 16, height: 16)
                 }
@@ -306,7 +309,7 @@ struct ChatView: View {
         } label: {
             Text(chat.depth.title)
                 .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(chat.depth == .quick ? .ink.opacity(0.7) : Color(nsColor: .systemPurple))
+            .foregroundStyle(chat.depth == .quick ? .ink.opacity(0.7) : Color.notchAccent)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -315,13 +318,14 @@ struct ChatView: View {
     }
 
     /// Composer tool: icon only, tinted background when on.
-    private func tool(_ symbol: String, _ help: String, on: Bool = false, tint: NSColor = .controlAccentColor,
+    /// Composer tool: icon only; when on, in the accent of Notch (the same for every option).
+    private func tool(_ symbol: String, _ help: String, on: Bool = false,
                       action: @escaping () -> Void) -> some View {
         Button(action: action) {
             ChatIcon(name: symbol, size: 15)
-                .foregroundStyle(on ? Color(nsColor: tint) : .ink.opacity(0.6))
+                .foregroundStyle(on ? Color.notchAccent : .ink.opacity(0.6))
                 .frame(width: 34, height: 30)
-                .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color(nsColor: tint).opacity(0.18) : .clear))
+                .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color.notchAccent.opacity(0.18) : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -334,13 +338,13 @@ struct ChatView: View {
         VStack(alignment: .leading, spacing: 6) {
             if let reason = chat.multiAgentUnavailable {
                 Label(reason, systemImage: "pause.circle")
-                    .font(.system(size: 11)).foregroundStyle(Color(nsColor: .systemOrange))
+                    .font(.system(size: 11)).foregroundStyle(Color.notchWarning)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(reason)
             }
             if let fileError {
                 Label(fileError, systemImage: "exclamationmark.triangle").font(.system(size: 11))
-                    .foregroundStyle(Color(nsColor: .systemOrange))
+                    .foregroundStyle(Color.notchWarning)
             }
             VStack(alignment: .leading, spacing: 8) {
                 if document != nil || !pendingImages.isEmpty { attachmentStrip }
@@ -383,7 +387,7 @@ struct ChatView: View {
                             .font(.system(size: 28))
                             .contentTransition(.symbolEffect(.replace))
                             .foregroundStyle(chat.state == .waiting ? .ink.opacity(0.85)
-                                             : draft.isEmpty ? .ink.opacity(0.3) : Color(nsColor: .controlAccentColor))
+                                             : draft.isEmpty ? .ink.opacity(0.3) : Color.notchAccent)
                     }
                     .buttonStyle(.plain)
                     .disabled((draft.isEmpty && document == nil && pendingImages.isEmpty && chat.state != .waiting) || fileLoading)
@@ -408,16 +412,16 @@ struct ChatView: View {
                     Divider().frame(height: 14).padding(.horizontal, 4)
                     tool(chat.webAccess ? "globe.americas.fill" : "globe",
                          chat.webAccess ? L("Web on: the agent can search and read pages") : L("Give web access (slower answers)"),
-                         on: chat.webAccess, tint: .systemBlue) { chat.toggleWeb() }
+                         on: chat.webAccess) { chat.toggleWeb() }
                     tool("terminal", chat.terminalAccess ? L("Terminal on: the agent can run commands on this Mac, each one approved by you")
                                                          : L("Let the agent run commands on this Mac (you approve each one)"),
-                         on: chat.terminalAccess, tint: .systemOrange) { chat.toggleTerminal() }
+                         on: chat.terminalAccess) { chat.toggleTerminal() }
                     tool("macwindow.and.cursorarrow", chat.browserAccess ? L("Browser on: the agent reads pages freely and asks you before clicking, typing or sending anything")
                                                                          : L("Let the agent use your web browser (you approve every click and entry)"),
-                         on: chat.browserAccess, tint: .systemTeal) { chat.toggleBrowser() }
+                         on: chat.browserAccess) { chat.toggleBrowser() }
                     tool("notch.ephemeral", chat.kept ? L("Saved in history · click to make this conversation ephemeral")
                                                 : L("Ephemeral: not saved, erased when closed · click to save it"),
-                         on: !chat.kept, tint: .systemPurple) { chat.toggleEphemeral() }
+                         on: !chat.kept) { chat.toggleEphemeral() }
                     Spacer(minLength: 6)
                     quickActionMenu
                     depthMenu
@@ -645,7 +649,7 @@ struct ApprovalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "terminal.fill").foregroundStyle(Color(nsColor: .systemOrange))
+                Image(systemName: "terminal.fill").foregroundStyle(Color.notchWarning)
                 Text(String(format: L("%@ wants to run · %@"), approval.agent.title, approval.tool))
                     .font(.system(size: 11, weight: .semibold)).foregroundStyle(.ink.opacity(0.9))
                 Spacer(minLength: 4)
@@ -672,13 +676,13 @@ struct ApprovalCard: View {
                     .help(L("Run this command and the next ones of this conversation without asking"))
                 Button(L("Allow")) { chat.decide(approval.id, allow: true) }
                     .buttonStyle(.borderedProminent)
-                    .tint(Color(nsColor: .systemOrange))
+                    .tint(Color.notchWarning)
             }
             .controlSize(.small)
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 12).fill(.ink.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .systemOrange).opacity(0.5), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.notchWarning.opacity(0.5), lineWidth: 1))
         .padding(.horizontal, 12)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(format: L("%@ wants to run · %@"), approval.agent.title, approval.tool))
@@ -778,10 +782,10 @@ struct SwitchNotice: View {
     var body: some View {
         Label(text, systemImage: "arrow.triangle.2.circlepath")
             .font(.system(size: max(11, size - 3), weight: .medium))
-            .foregroundStyle(Color(nsColor: .systemOrange))
+            .foregroundStyle(Color.notchWarning)
             .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(Capsule().fill(Color(nsColor: .systemOrange).opacity(0.14)))
-            .overlay(Capsule().strokeBorder(Color(nsColor: .systemOrange).opacity(0.35), lineWidth: 1))
+            .background(Capsule().fill(Color.notchWarning.opacity(0.14)))
+            .overlay(Capsule().strokeBorder(Color.notchWarning.opacity(0.35), lineWidth: 1))
             .fixedSize(horizontal: false, vertical: true)
             .help(L("Model switched"))
             .accessibilityLabel(text)
@@ -803,7 +807,7 @@ struct MessageFooter: View {
                 if UIMode.current == .advanced { TokenChip(tokens: tokens, alert: message.tokenAlert) }
                 else if let alert = message.tokenAlert {
                     Label(L("Used a lot"), systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 10, weight: .medium)).foregroundStyle(Color(nsColor: .systemOrange)).help(alert)
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(Color.notchWarning).help(alert)
                 }
             }
             Spacer(minLength: 4)
@@ -911,6 +915,8 @@ final class GlobalHotKey {
 final class KeyablePanel: NSPanel {
     var handleKey: ((NSEvent) -> Bool)?
     var chatEditingKeys: (() -> Bool)?
+    /// ⌘V with an image in the clipboard: attached to the message (true when handled).
+    var pasteImage: (() -> Bool)?
     override var canBecomeKey: Bool { true }
 
     override func sendEvent(_ event: NSEvent) {
@@ -933,6 +939,7 @@ final class KeyablePanel: NSPanel {
                     undo.redo()
                     return true
                 }
+                if modifiers == .command, key == "v", pasteImage?() == true { return true }
                 if modifiers == .command {
                     let actions = ["a": "selectAll:", "c": "copy:", "v": "paste:", "x": "cut:"]
                     if let action = actions[key], responder.tryToPerform(NSSelectorFromString(action), with: self) { return true }
@@ -975,7 +982,7 @@ struct DebateBadge: View {
                 .foregroundStyle(.ink.opacity(0.55))
         }
         .font(.system(size: 10.5, weight: .semibold))
-        .foregroundStyle(result.agreement ? Color(nsColor: .systemGreen) : Color(nsColor: .systemOrange))
+        .foregroundStyle(result.agreement ? Color.notchSuccess : Color.notchWarning)
     }
 }
 
@@ -988,7 +995,7 @@ struct DebateDetails: View {
         VStack(alignment: .leading, spacing: 6) {
             if let d = result.disagreements, !d.isEmpty, !result.agreement {
                 Label(String(d.prefix(400)), systemImage: "arrow.triangle.branch")
-                    .font(.system(size: 11)).foregroundStyle(Color(nsColor: .systemOrange).opacity(0.9))
+                    .font(.system(size: 11)).foregroundStyle(Color.notchWarning.opacity(0.9))
             }
             DebateExchangeView(steps: result.steps, active: false, seconds: result.seconds)
         }
@@ -1010,7 +1017,7 @@ struct DebateExchangeView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "bubble.left.and.bubble.right.fill")
                         .symbolEffect(.pulse, options: .repeating, isActive: active && !Motion.reduced)
-                        .foregroundStyle(Color(nsColor: .systemPurple).opacity(0.85))
+                        .foregroundStyle(Color.notchAccent.opacity(0.85))
                     if active {
                         ShimmerText(text: String(format: L("Debating… %d contributions"), steps.count), size: max(11, size - 3))
                     } else {
@@ -1049,9 +1056,9 @@ struct DebateExchangeView: View {
                         .padding(.leading, 10)
                         .overlay(alignment: .leading) {
                             RoundedRectangle(cornerRadius: 1)
-                                .fill(step.agent == "Codex" ? Color(nsColor: .systemTeal).opacity(0.5)
-                                      : step.agent == "Synthesis" ? Color(nsColor: .systemPurple).opacity(0.5)
-                                      : Color(nsColor: .systemOrange).opacity(0.5))
+                                .fill(step.agent == "Codex" ? Color.codexColor.opacity(0.6)
+                                      : step.agent == "Synthesis" ? Color.notchAccent.opacity(0.6)
+                                      : Color.claudeColor.opacity(0.6))
                                 .frame(width: 2)
                         }
                     }
@@ -1076,7 +1083,7 @@ struct TokenChip: View {
                 .monospacedDigit()
         }
         .font(.system(size: 10, weight: .medium))
-        .foregroundStyle(alert != nil ? Color(nsColor: .systemOrange) : .ink.opacity(0.4))
+        .foregroundStyle(alert != nil ? Color.notchWarning : .ink.opacity(0.4))
         .help(alert ?? String(format: L("Read %@ (%@ from the cache) · wrote %@"), tokens.input.formatted(), tokens.cached.formatted(),
                                 tokens.output.formatted()))
     }

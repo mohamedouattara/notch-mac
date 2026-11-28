@@ -445,6 +445,31 @@ def test_clipboard_offer_can_be_turned_off():
         defaults("clipboardOffer")
 
 
+def test_screenshot_offer():
+    """A screenshot saved by macOS (⌘⇧4) opens the island on the image actions; the test file is removed."""
+    folder = os.path.expanduser("~/Desktop/Screenshots")
+    if not os.path.isdir(folder):
+        return "skipped: no ~/Desktop/Screenshots folder"
+    new_chat()
+    time.sleep(2)
+    defaults("clipboardOfferSeconds", 4, "-float")
+    shot = os.path.join(folder, f"Screenshot e2e {int(time.time())}.png")
+    try:
+        subprocess.run(["sips", "-s", "format", "png", "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericDocumentIcon.icns",
+                        "--out", shot], capture_output=True, check=True)
+        end = time.time() + 6
+        state = island()
+        while time.time() < end and not state.get("clipboardOffer"):
+            time.sleep(0.3)
+            state = island()
+        assert state.get("clipboardOffer") and state.get("clipboardImage") == os.path.basename(shot), state
+        return f"screenshot detected and offered ({state['clipboardImage']})"
+    finally:
+        defaults("clipboardOfferSeconds")
+        if os.path.exists(shot):
+            os.remove(shot)
+
+
 def test_answer_language_setting():
     new_chat()
     defaults("answerLanguage", "en")
@@ -492,7 +517,7 @@ TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mi
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
          test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
          test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_clipboard_offer_appears_then_folds,
-         test_clipboard_offer_can_be_turned_off, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
+         test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
 
 
 def main():

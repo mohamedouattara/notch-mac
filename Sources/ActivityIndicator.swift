@@ -22,10 +22,10 @@ struct ActivityIndicator: View {
 
     private var tint: Color {
         switch kind {
-        case .web: Color(nsColor: .systemBlue)
-        case .browser: Color(nsColor: .systemTeal)
-        case .terminal, .approval: Color(nsColor: .systemOrange)
-        case .thinking: Color(nsColor: .systemPurple)
+        case .web: Color.notchInfo
+        case .browser: Color.notchAccent
+        case .terminal, .approval: Color.notchWarning
+        case .thinking: Color.notchAccent
         }
     }
 

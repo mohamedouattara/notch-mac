@@ -71,3 +71,56 @@ struct ChatIcon: View {
         }
     }
 }
+
+/// The palette of Notch, used everywhere instead of scattered system colors.
+/// - Accent: Notch itself, selections and every switch that is on.
+/// - States: success, warning (attention, terminal), danger (limits, deletion), info (web).
+/// - Agents: Claude and Codex, in debates and usage.
+extension Color {
+    /// The accent chosen in the settings (violet by default).
+    static var notchAccent: Color { AccentChoice.current.color }
+    static let notchSuccess = Color(nsColor: .systemGreen)
+    static let notchWarning = Color(nsColor: .systemOrange)
+    static let notchDanger = Color(nsColor: .systemRed)
+    static let notchInfo = Color(nsColor: .systemBlue)
+    static let claudeColor = Color(nsColor: .adaptive(light: NSColor(srgbRed: 0.80, green: 0.42, blue: 0.29, alpha: 1),
+                                                     dark: NSColor(srgbRed: 0.91, green: 0.55, blue: 0.42, alpha: 1)))
+    static let codexColor = Color(nsColor: .adaptive(light: NSColor(srgbRed: 0.05, green: 0.56, blue: 0.43, alpha: 1),
+                                                    dark: NSColor(srgbRed: 0.25, green: 0.78, blue: 0.62, alpha: 1)))
+
+    static func agent(_ agent: AIAgent) -> Color { agent == .codex ? .codexColor : .claudeColor }
+}
+
+/// Accent colors to choose from (settings › Appearance › Color): each with a light and a dark tone.
+enum AccentChoice: String, CaseIterable, Identifiable {
+    case violet, blue, green, orange, pink, graphite
+    var id: String { rawValue }
+    static let key = "notchAccent"
+    static var current: AccentChoice { AccentChoice(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .violet }
+
+    var title: String {
+        switch self {
+        case .violet: L("Violet")
+        case .blue: L("Blue")
+        case .green: L("Green")
+        case .orange: L("Orange")
+        case .pink: L("Pink")
+        case .graphite: L("Graphite")
+        }
+    }
+
+    var color: Color {
+        func tone(_ l: (CGFloat, CGFloat, CGFloat), _ d: (CGFloat, CGFloat, CGFloat)) -> Color {
+            Color(nsColor: .adaptive(light: NSColor(srgbRed: l.0, green: l.1, blue: l.2, alpha: 1),
+                                     dark: NSColor(srgbRed: d.0, green: d.1, blue: d.2, alpha: 1)))
+        }
+        switch self {
+        case .violet: return tone((0.55, 0.27, 0.82), (0.76, 0.55, 0.99))
+        case .blue: return tone((0.10, 0.45, 0.90), (0.39, 0.66, 1.00))
+        case .green: return tone((0.13, 0.58, 0.33), (0.36, 0.80, 0.52))
+        case .orange: return tone((0.86, 0.45, 0.08), (1.00, 0.64, 0.30))
+        case .pink: return tone((0.84, 0.20, 0.50), (1.00, 0.47, 0.70))
+        case .graphite: return tone((0.35, 0.37, 0.41), (0.70, 0.72, 0.76))
+        }
+    }
+}

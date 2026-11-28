@@ -42,10 +42,10 @@ enum SimpleUsage {
     static func status(_ limit: ModelUsage.Limit?) -> (text: String, symbol: String, color: Color) {
         guard let limit else { return (L("No data yet"), "questionmark.circle", .secondary) }
         let used = UsageBars.share(limit)
-        if limit.reached || used >= 1 { return (L("Limit reached"), "pause.circle.fill", Color(nsColor: .systemRed)) }
-        if used >= 0.9 { return (L("Almost out"), "exclamationmark.circle.fill", Color(nsColor: .systemRed)) }
-        if used >= 0.7 { return (L("Running low"), "exclamationmark.circle.fill", Color(nsColor: .systemOrange)) }
-        return (L("All good"), "checkmark.circle.fill", Color(nsColor: .systemGreen))
+        if limit.reached || used >= 1 { return (L("Limit reached"), "pause.circle.fill", Color.notchDanger) }
+        if used >= 0.9 { return (L("Almost out"), "exclamationmark.circle.fill", Color.notchDanger) }
+        if used >= 0.7 { return (L("Running low"), "exclamationmark.circle.fill", Color.notchWarning) }
+        return (L("All good"), "checkmark.circle.fill", Color.notchSuccess)
     }
 
     static func sentence(_ agent: AIAgent, _ limit: ModelUsage.Limit?) -> String {
@@ -80,6 +80,7 @@ struct SimpleUsageView: View {
         }
         .padding(18)
         .frame(width: 400)
+        .tint(Color.notchAccent)
         .onAppear { usage.refreshFromDisk() }
     }
 

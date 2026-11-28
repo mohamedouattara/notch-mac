@@ -230,6 +230,8 @@ final class IslandController {
             return self.chatInIsland ? self.handleChatKey(event) : self.handleActivityKey(event)
         }
         (panel as? KeyablePanel)?.chatEditingKeys = { [weak self] in self?.chatInIsland == true }
+        (panel as? KeyablePanel)?.pasteImage = { [weak self] in self?.pasteImageIntoChat() ?? false }
+        chatWindow.pasteImage = { [weak self] in self?.pasteImageIntoChat() ?? false }
         chatWindow.handleKey = { [weak self] event in self?.handleChatKey(event) ?? false }
         trackIsland = { [weak hosting] in hosting?.trackingRect = $0 }
 
@@ -267,6 +269,13 @@ final class IslandController {
         }.store(in: &cancellables)
         chat.store = store
         updateClipboardWatch()
+        ScreenshotWatcher.shared.onScreenshot = { [weak self] url in
+            guard let self else { return }
+            ClipboardWatcher.shared.noteScreenshot(url)
+            // In the chat, ⌘V will paste it; elsewhere, the island offers the image actions.
+            if !self.chat.open, ClipboardOffer.enabled { self.showClipboardOffer() }
+        }
+        ScreenshotWatcher.shared.start()
         NotificationCenter.default.addObserver(forName: .notchCaptureScreen, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.captureScreen() }
         }
@@ -276,10 +285,11 @@ final class IslandController {
                 self.updateClipboardWatch()
             }
         }
-        ClipboardWatcher.shared.$text.dropFirst().sink { [weak self] text in
+        ClipboardWatcher.shared.$text.combineLatest(ClipboardWatcher.shared.$imageURL).dropFirst().sink { [weak self] text, image in
             DispatchQueue.main.async {
-                guard let self, self.model.clipboardCard != (text != nil) else { return }
-                withAnimation(Self.openAnimation) { self.model.clipboardCard = text != nil }
+                let has = text != nil || image != nil
+                guard let self, self.model.clipboardCard != has else { return }
+                withAnimation(Self.openAnimation) { self.model.clipboardCard = has }
                 self.refresh()
             }
         }.store(in: &cancellables)
@@ -355,6 +365,22 @@ final class IslandController {
         refresh()
     }
 
+    /// ⌘V in the chat with an image in the clipboard (a screenshot made with ⌃⇧⌘4, an image copied from a page):
+    /// the image is attached to the message. Text pastes as usual.
+    func pasteImageIntoChat() -> Bool {
+        let board = NSPasteboard.general
+        guard chat.open else { return false }
+        ClipboardWatcher.shared.refresh()
+        // A screenshot saved by ⌘⇧4 after the last copy comes first; otherwise an image in the clipboard.
+        if let shot = ClipboardWatcher.shared.recentScreenshot {
+            chat.droppedFiles.append(shot)
+            return true
+        }
+        guard board.string(forType: .string) == nil, let url = ClipboardWatcher.saveImage(from: board) else { return false }
+        chat.droppedFiles.append(url)
+        return true
+    }
+
     // MARK: Screenshot into the chat
 
     /// ⌃⌥S or the composer button: Notch steps aside, you select an area or a window, and the picture is attached
@@ -406,7 +432,7 @@ final class IslandController {
         // Copies made in Notch itself (copy buttons, chat) are not offered back.
         guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
         ClipboardWatcher.shared.refresh()
-        guard ClipboardWatcher.shared.text != nil else { return }
+        guard ClipboardWatcher.shared.hasContent else { return }
         showClipboardOffer()
     }
 
@@ -419,7 +445,7 @@ final class IslandController {
 
     var islandState: [String: Any] {
         ["expanded": model.expanded, "clipboardOffer": model.clipboardPeek, "clipboardCard": model.clipboardCard,
-         "aiShowing": model.aiShowing]
+         "aiShowing": model.aiShowing, "clipboardImage": ClipboardWatcher.shared.imageURL?.lastPathComponent ?? ""]
     }
 
     private func showClipboardOffer() {
@@ -477,7 +503,7 @@ final class IslandController {
         if value {
             // What was just copied: read once when the island opens.
             ClipboardWatcher.shared.refresh()
-            model.clipboardCard = ClipboardWatcher.shared.text != nil
+            model.clipboardCard = ClipboardWatcher.shared.hasContent
         }
         guard model.expanded != value else { refresh(); return }
         withAnimation(value ? Self.openAnimation : Self.closeAnimation) { model.expanded = value }

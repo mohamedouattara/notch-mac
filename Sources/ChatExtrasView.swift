@@ -63,6 +63,7 @@ struct ModelUsageView: View {
         }
         .padding(16)
         .frame(width: 560)
+        .tint(Color.notchAccent)
         .onAppear { usage.refreshFromDisk() }
     }
 
@@ -91,7 +92,7 @@ struct ModelUsageView: View {
                     .font(.system(size: 11)).foregroundStyle(.secondary)
                 if alerts > 0 {
                     Label(String(format: L("%d answers used much more than usual: the cache was lost"), alerts), systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11)).foregroundStyle(.orange)
+                        .font(.system(size: 11)).foregroundStyle(Color.notchWarning)
                 }
             }
         }
@@ -120,7 +121,7 @@ struct ModelUsageView: View {
         VStack(alignment: .leading, spacing: 4) {
             if agent == .claudeCode {
                 switch usage.claudeUnusedReset {
-                case true?: Label(L("An unused limit reset is available"), systemImage: "gift").foregroundStyle(.green)
+                case true?: Label(L("An unused limit reset is available"), systemImage: "gift").foregroundStyle(Color.notchSuccess)
                 case false?: Label(L("No unused limit reset"), systemImage: "gift")
                 case nil: Label(L("Reset balance: not reported by Claude Code"), systemImage: "gift")
                 }
@@ -175,7 +176,7 @@ struct ChatImagePreview: View {
             .frame(maxWidth: 480)
             if saveError {
                 Label(L("Could not save the generated image."), systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.caption).foregroundStyle(Color.notchWarning)
             }
         }
     }

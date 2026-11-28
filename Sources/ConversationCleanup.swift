@@ -129,9 +129,9 @@ struct DeleteConversationSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "trash.fill")
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(nsColor: .systemRed))
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.notchDanger)
                     .frame(width: 32, height: 32)
-                    .background(Circle().fill(Color(nsColor: .systemRed).opacity(0.15)))
+                    .background(Circle().fill(Color.notchDanger.opacity(0.15)))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(String(format: L("Delete “%@”?"), conversation.title))
                         .font(.system(size: size, weight: .semibold)).foregroundStyle(.ink).lineLimit(2)
@@ -187,7 +187,7 @@ struct DeleteConversationSheet: View {
                 }
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
-                .tint(Color(nsColor: .systemRed))
+                .tint(Color.notchDanger)
                 .disabled(footprint == nil)
             }
             .controlSize(.regular)
@@ -209,7 +209,7 @@ struct DeleteConversationSheet: View {
             if let toggle {
                 Button(action: toggle) {
                     Image(systemName: ticked ? "checkmark.square.fill" : "square")
-                        .foregroundStyle(ticked ? Color(nsColor: .systemRed) : .ink.opacity(0.5))
+                        .foregroundStyle(ticked ? Color.notchDanger : .ink.opacity(0.5))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.title)
@@ -229,7 +229,7 @@ struct DeleteConversationSheet: View {
                 .buttonStyle(.plain).foregroundStyle(.ink.opacity(0.6))
                 .help(L("Show in Finder"))
             } else if toggle == nil {
-                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Color(nsColor: .systemRed).opacity(0.8))
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.notchDanger.opacity(0.8))
                     .accessibilityLabel(L("Will be deleted"))
             }
         }
@@ -255,9 +255,9 @@ struct DeleteProjectSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "folder.fill.badge.minus")
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(nsColor: .systemRed))
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.notchDanger)
                     .frame(width: 32, height: 32)
-                    .background(Circle().fill(Color(nsColor: .systemRed).opacity(0.15)))
+                    .background(Circle().fill(Color.notchDanger.opacity(0.15)))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(String(format: L("Delete the project “%@”?"), project))
                         .font(.system(size: size, weight: .semibold)).foregroundStyle(.ink).lineLimit(2)
@@ -311,7 +311,7 @@ struct DeleteProjectSheet: View {
                             } label: {
                                 HStack(spacing: 10) {
                                     Image(systemName: trashOutside.contains(url) ? "checkmark.square.fill" : "square")
-                                        .foregroundStyle(trashOutside.contains(url) ? Color(nsColor: .systemRed) : .ink.opacity(0.5))
+                                        .foregroundStyle(trashOutside.contains(url) ? Color.notchDanger : .ink.opacity(0.5))
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(item.title).font(.system(size: max(12, size - 2), weight: .medium)).foregroundStyle(.ink)
                                         Text(item.detail).font(.system(size: max(10, size - 4))).foregroundStyle(.ink.opacity(0.55))
@@ -349,7 +349,7 @@ struct DeleteProjectSheet: View {
                 }
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
-                .tint(Color(nsColor: .systemRed))
+                .tint(Color.notchDanger)
                 .disabled(scans == nil)
             }
         }

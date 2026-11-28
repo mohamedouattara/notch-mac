@@ -45,7 +45,7 @@ struct UsageGauge: View {
     }
 
     static func color(_ fraction: Double) -> Color {
-        Color(nsColor: fraction >= 0.9 ? .systemRed : fraction >= 0.7 ? .systemOrange : .systemGreen)
+        fraction >= 0.9 ? .notchDanger : fraction >= 0.7 ? .notchWarning : .notchSuccess
     }
 
 }
@@ -261,7 +261,7 @@ struct UsageBars: View {
                                     if let icon = AppIcons.icon(agent.appBundle) { Image(nsImage: icon).resizable().frame(width: 16, height: 16) }
                                     Text(agent == .claudeCode ? "Claude" : "Codex").font(.system(size: 12.5, weight: .semibold))
                                     if agent == selected {
-                                        Circle().fill(Color.accentColor).frame(width: 6, height: 6).help(L("In use"))
+                                        Circle().fill(Color.notchAccent).frame(width: 6, height: 6).help(L("In use"))
                                     }
                                 }
                             } else {

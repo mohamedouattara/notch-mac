@@ -9,6 +9,7 @@ final class ChatWindowController: NSObject, NSWindowDelegate {
     private var window: KeyablePanel?
     /// Chat keys shared with the island (⌘N, ⌘1-3, ⌘+ ⌘− ⌘0, Esc).
     var handleKey: ((NSEvent) -> Bool)?
+    var pasteImage: (() -> Bool)?
     private var hiding = false
 
     init(chat: ChatSession) {
@@ -36,6 +37,7 @@ final class ChatWindowController: NSObject, NSWindowDelegate {
             w.delegate = self
             w.handleKey = { [weak self] event in self?.handleKey?(event) ?? false }
             w.chatEditingKeys = { true }
+            w.pasteImage = { [weak self] in self?.pasteImage?() ?? false }
             if !w.setFrameUsingName("NotchChatWindow") { w.center() }
             w.setFrameAutosaveName("NotchChatWindow")
             window = w

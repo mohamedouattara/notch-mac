@@ -12,7 +12,7 @@ struct ModelPickerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            option(icon: AnyView(Image(systemName: "sparkles").foregroundStyle(Color(nsColor: .systemPurple))),
+            option(icon: AnyView(Image(systemName: "sparkles").foregroundStyle(Color.notchAccent)),
                    title: L("Auto"), detail: L("Picks the fastest model fit for each message"), selected: chat.auto, enabled: true) {
                 chat.selectAutomatic()
             }
@@ -34,7 +34,7 @@ struct ModelPickerView: View {
                 HStack(spacing: 6) {
                     if let icon = AppIcons.icon(agent.appBundle) { Image(nsImage: icon).resizable().frame(width: 14, height: 14) }
                     Text(agent.title.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-                    if let reason { Text("· " + reason).font(.system(size: 10)).foregroundStyle(Color(nsColor: .systemOrange)) }
+                    if let reason { Text("· " + reason).font(.system(size: 10)).foregroundStyle(Color.notchWarning) }
                 }
                 let all = chat.modelChoices[agent] ?? []
                 let current = !chat.auto && chat.agent == agent ? chat.model : nil
@@ -78,6 +78,7 @@ struct ModelPickerView: View {
         }
         .padding(14)
         .frame(width: 360)
+        .tint(Color.notchAccent)
     }
 
     private func option(icon: AnyView, title: String, detail: String?, selected: Bool, enabled: Bool,
@@ -90,10 +91,10 @@ struct ModelPickerView: View {
                     if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.secondary) }
                 }
                 Spacer()
-                if selected { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.accentColor) }
+                if selected { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.notchAccent) }
             }
             .padding(.vertical, 4).padding(.horizontal, 6)
-            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Color.accentColor.opacity(0.10) : .clear))
+            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Color.notchAccent.opacity(0.10) : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -16,6 +16,7 @@ struct ChatSettingsView: View {
     @AppStorage("usageWindow.codex") private var codexWindow = UsageWindowChoice.both
 
     @AppStorage(UIMode.key) private var mode = UIMode.simple
+    @AppStorage(AccentChoice.key) private var accent = AccentChoice.violet
     @AppStorage(ClipboardOffer.enabledKey) private var clipboardOffer = true
     @AppStorage(AnswerLanguage.key) private var answerLanguage = AnswerLanguage.auto
     @AppStorage(ClipboardOffer.secondsKey) private var clipboardSeconds = 10.0
@@ -58,6 +59,18 @@ struct ChatSettingsView: View {
                 }
             }
             section(L("Appearance"), "paintpalette") {
+                row(L("Color"), "paintbrush") {
+                    HStack(spacing: 8) {
+                        ForEach(AccentChoice.allCases) { choice in
+                            Button { accent = choice } label: {
+                                Circle().fill(choice.color).frame(width: 18, height: 18)
+                                    .overlay(Circle().strokeBorder(.white, lineWidth: accent == choice ? 2 : 0))
+                                    .overlay(Circle().strokeBorder(choice.color, lineWidth: accent == choice ? 1 : 0).padding(-3))
+                            }
+                            .buttonStyle(.plain).help(choice.title).accessibilityLabel(choice.title)
+                        }
+                    }
+                }
                 row(L("Theme"), "circle.lefthalf.filled") {
                     Picker("", selection: $appearance) {
                         ForEach(IslandAppearance.allCases) { Label($0.shortTitle, systemImage: $0.symbol).tag($0) }
@@ -88,7 +101,7 @@ struct ChatSettingsView: View {
             }
             }
             section(L("Clipboard"), "doc.on.clipboard") {
-                row(L("When I copy text"), "sparkles") {
+                row(L("When I copy or take a screenshot"), "sparkles") {
                     Toggle(L("Offer actions in the notch"), isOn: $clipboardOffer).toggleStyle(.switch).controlSize(.mini)
                 }
                 if clipboardOffer {
@@ -118,6 +131,7 @@ struct ChatSettingsView: View {
         .controlSize(.small)
         .padding(16)
         .frame(width: 500)
+        .tint(Color.notchAccent)
     }
 
     private func section(_ title: String, _ symbol: String, @ViewBuilder _ content: () -> some View) -> some View {
@@ -133,7 +147,7 @@ struct ChatSettingsView: View {
         HStack(spacing: 8) {
             Group {
                 if let app, let icon = AppIcons.icon(app) { Image(nsImage: icon).resizable().frame(width: 15, height: 15) }
-                else if let symbol { Image(systemName: symbol).foregroundStyle(Color(nsColor: .systemPurple).opacity(0.85)) }
+                else if let symbol { Image(systemName: symbol).foregroundStyle(Color.notchAccent.opacity(0.85)) }
             }
             .frame(width: 18)
             Text(title).font(.system(size: 12)).frame(width: 96, alignment: .leading)

@@ -33,6 +33,7 @@ struct IslandView: View {
     /// System appearance, read outside the island's own color scheme.
     @Environment(\.colorScheme) private var systemScheme
     @AppStorage(IslandAppearance.key) private var appearance = IslandAppearance.system
+    @AppStorage(AccentChoice.key) private var accentChoice = AccentChoice.violet
     let onDismiss: (String) -> Void
     let onChat: () -> Void
     let onChatResize: (ChatResize) -> Void
@@ -127,7 +128,16 @@ struct IslandView: View {
             if model.clipboardPeek && !(chat.open && !chat.detached) && !ai.isShowing && model.peeking == nil {
                 // Text just copied: the card alone, then the island folds after the chosen time.
                 ClipboardCard(onAction: { ai.run($0); ClipboardWatcher.shared.dismiss(); onClipboardDone() },
-                              onAsk: { onChat(); onClipboardDone() })
+                              onAsk: {
+                                  let image = ClipboardWatcher.shared.imageURL
+                                  onChat(); onClipboardDone()
+                                  if let image { chat.droppedFiles.append(image); ClipboardWatcher.shared.dismiss() }
+                              },
+                              onImageAction: { action, url in
+                                  onChat(); onClipboardDone()
+                                  chat.send(action.prompt, attachClipboard: false, attachments: [url])
+                                  ClipboardWatcher.shared.dismiss()
+                              })
                     .padding(.horizontal, 12).padding(.top, 6)
             } else if chat.open && !chat.detached && model.peeking == nil {
                 ChatView(chat: chat, onResize: onChatResize).frame(height: max(1, model.chatSize.height - 8))
@@ -143,7 +153,12 @@ struct IslandView: View {
             }
             if model.peeking == nil && !ai.isShowing && !(chat.open && !chat.detached) {
                 if model.clipboardCard {
-                    ClipboardCard(onAction: { ai.run($0); ClipboardWatcher.shared.dismiss() }, compact: true)
+                    ClipboardCard(onAction: { ai.run($0); ClipboardWatcher.shared.dismiss() },
+                                  onImageAction: { action, url in
+                                      onChat()
+                                      chat.send(action.prompt, attachClipboard: false, attachments: [url])
+                                      ClipboardWatcher.shared.dismiss()
+                                  }, compact: true)
                         .padding(.horizontal, 12).padding(.top, 4)
                         .frame(height: IslandModel.clipboardHeight)
                 }
@@ -374,7 +389,7 @@ struct AIBar: View {
                 Label(L("Open chat"), systemImage: "bubble.left.and.text.bubble.right.fill")
                     .font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
                     .foregroundStyle(.ink).padding(.horizontal, 11).padding(.vertical, 6)
-                    .background(Capsule().fill(Color(nsColor: .systemPurple).opacity(0.68)))
+                    .background(Capsule().fill(Color.notchAccent.opacity(0.85)))
             }
             .buttonStyle(.plain)
             .help(L("Chat (⌃⌥Space)"))
@@ -383,7 +398,7 @@ struct AIBar: View {
             Button { ai.cycleAgent() } label: {
                 HStack(spacing: 4) {
                     if ai.auto {
-                        Image(systemName: "bolt.fill").font(.system(size: 10)).foregroundStyle(Color(nsColor: .systemYellow))
+                        Image(systemName: "bolt.fill").font(.system(size: 10)).foregroundStyle(Color.notchAccent)
                     } else if let icon = AppIcons.icon(ai.agent.appBundle) {
                         Image(nsImage: icon).resizable().frame(width: 16, height: 16)
                     }

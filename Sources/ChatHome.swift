@@ -183,7 +183,13 @@ struct HomePalette: View {
         if query.isEmpty {
             ClipboardCard(onAction: { action in
                 if let text = ClipboardWatcher.shared.text { chat.apply(action, to: text); ClipboardWatcher.shared.dismiss() }
-            }, onAsk: onClipboardAsk)
+            }, onAsk: {
+                if let image = ClipboardWatcher.shared.imageURL { chat.droppedFiles.append(image); ClipboardWatcher.shared.dismiss() }
+                else { onClipboardAsk?() }
+            }, onImageAction: { action, url in
+                chat.send(action.prompt, attachClipboard: false, attachments: [url])
+                ClipboardWatcher.shared.dismiss()
+            })
             .padding(.horizontal, 12).padding(.bottom, 6)
         }
         // Outside the scrolling list: rows redrawn on hover no longer get in the way of its menu.
@@ -285,7 +291,7 @@ struct HomePalette: View {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
                     .rotationEffect(.degrees(folded ? 0 : 90))
-                Image(systemName: folded ? "folder" : "folder.fill").foregroundStyle(Color(nsColor: .systemPurple).opacity(0.85))
+                Image(systemName: folded ? "folder" : "folder.fill").foregroundStyle(Color.notchAccent.opacity(0.85))
                 Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.ink.opacity(0.85)).lineLimit(1)
                 Text("\(count)").font(.system(size: 10, weight: .medium)).foregroundStyle(.ink.opacity(0.45))
                 Spacer()

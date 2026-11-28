@@ -16,7 +16,7 @@ struct ThinkingView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "brain")
                         .symbolEffect(.pulse, options: .repeating, isActive: active && !Motion.reduced)
-                        .foregroundStyle(Color(nsColor: .systemPurple).opacity(0.85))
+                        .foregroundStyle(Color.notchAccent.opacity(0.85))
                     if active {
                         ShimmerText(text: L("Thinking…"), size: max(11, size - 3))
                     } else {

@@ -150,8 +150,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case ("POST", "chat", 1):
             // Message dans la conversation (ouverte si besoin) : `notch ask "question"`.
             guard let island, let text = String(data: r.body, encoding: .utf8), !text.isEmpty else { return .init(status: 400, json: [:]) }
-            guard island.chat.state != .waiting else { return .init(status: 409, json: ["error": "Chat is busy"]) }
             let query = URLComponents(string: "http://notch" + r.path)?.queryItems ?? []
+            // While an answer runs: `queue=1` waits for it to end, `steer=1` redirects it (as Return and ⌘Return).
+            if island.chat.state == .waiting {
+                if query.contains(where: { $0.name == "queue" && $0.value == "1" }) {
+                    island.chat.enqueue(text); return .init(status: 202, json: ["queued": island.chat.queued.count])
+                }
+                if query.contains(where: { $0.name == "steer" && $0.value == "1" }) {
+                    island.chat.steer(text); return .init(status: 200, json: ["ok": true])
+                }
+                return .init(status: 409, json: ["error": "Chat is busy"])
+            }
             // `new=1`: a new conversation, even when the last one was closed less than 30 minutes ago.
             island.openChat(fresh: query.contains { $0.name == "new" && $0.value == "1" })
             let chat = island.chat
@@ -273,6 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let chat = island?.chat else { return .init(status: 404, json: [:]) }
             var data: [String: Any] = ["label": chat.label, "state": chat.state == .waiting ? "waiting" : "idle",
                                        "queuedUntil": chat.queuedUntil?.timeIntervalSince1970 ?? 0,
+                                       "queued": chat.queued.map(\.text),
                                        "agent": chat.agent.rawValue, "model": chat.model, "effort": chat.effort.rawValue,
                                        "depth": chat.depth.rawValue, "web": chat.webAccess, "terminal": chat.terminalAccess, "browser": chat.browserAccess,
                                        "approvals": chat.approvals.map { ["agent": $0.agent.rawValue, "tool": $0.tool, "detail": $0.detail] },

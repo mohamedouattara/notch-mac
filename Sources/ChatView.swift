@@ -73,6 +73,7 @@ struct ChatView: View {
                 if !slashCommands.isEmpty {
                     SlashSuggestions(commands: slashCommands, selection: selection) { run($0, rest: "") }
                 }
+                queuedStrip
                 inputBar
             }
         }
@@ -411,6 +412,36 @@ struct ChatView: View {
         .help(String(format: L("Turn off: %@"), title))
     }
 
+    /// Messages waiting for the answer in progress: each can be removed, or sent now to steer the answer.
+    @ViewBuilder private var queuedStrip: some View {
+        if !chat.queued.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(chat.queued.enumerated()), id: \.element.id) { index, item in
+                    HStack(spacing: 8) {
+                        Image(systemName: "clock.arrow.circlepath").foregroundStyle(Color.notchAccent)
+                        Text(item.text).font(.system(size: 12)).foregroundStyle(.ink.opacity(0.85)).lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 6)
+                        Text(index == 0 ? L("Next") : String(format: L("#%d"), index + 1))
+                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(.ink.opacity(0.45))
+                        if chat.state == .waiting {
+                            Button { let text = item.text; chat.removeQueued(item.id); chat.steer(text) } label: {
+                                Label(L("Steer now"), systemImage: "arrow.turn.up.right").font(.system(size: 11, weight: .semibold))
+                            }
+                            .buttonStyle(.notch).foregroundStyle(Color.notchAccent)
+                            .help(L("Stop the answer in progress and continue with this message (⌘Return)"))
+                        }
+                        Button { chat.removeQueued(item.id) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                            .buttonStyle(.notchIcon).foregroundStyle(.ink.opacity(0.5)).help(L("Remove from the queue"))
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.notchAccent.opacity(0.08)))
+                }
+            }
+            .padding(.horizontal, 12)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
     /// Composer as in current chat apps: the field, then one quiet row of tools, in a single card.
     private var inputBar: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -427,7 +458,9 @@ struct ChatView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if document != nil || !pendingImages.isEmpty { attachmentStrip }
                 HStack(alignment: .bottom, spacing: 8) {
-                    TextField(isHome ? L("Ask, search your chats or type /…") : L("Ask… or type /"), text: $draft, axis: .vertical)
+                    TextField(isHome ? L("Ask, search your chats or type /…")
+                              : chat.state == .waiting ? L("Next message: Return queues it, ⌘Return steers the answer") : L("Ask… or type /"),
+                              text: $draft, axis: .vertical)
                         .textFieldStyle(.plain)
                         .font(.system(size: textSize))
                         .lineSpacing(ChatTypography.lineSpacing(textSize) / 2)
@@ -437,6 +470,12 @@ struct ChatView: View {
                         .onSubmit(send)
                         .onKeyPress(keys: [.return], phases: .down) { press in
                             if press.modifiers.contains(.option) || press.modifiers.contains(.shift) { return .ignored }
+                            // While an answer runs: Return queues the message, ⌘Return steers the answer with it.
+                            if chat.state == .waiting, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                if press.modifiers.contains(.command) { chat.steer(draft) } else { chat.enqueue(draft) }
+                                draft = ""
+                                return .handled
+                            }
                             if let selection, paletteItems.indices.contains(selection) { activate(paletteItems[selection]) }
                             else { send() }
                             return .handled

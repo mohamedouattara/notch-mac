@@ -721,6 +721,42 @@ final class ChatSession: ObservableObject {
     }
     private var assistantTurn = false
 
+    // MARK: Queue and steer, as in the current agent tools
+
+    /// Messages typed while an answer is being written: sent one after the other when it ends.
+    @Published private(set) var queued: [QueuedMessage] = []
+
+    struct QueuedMessage: Identifiable, Equatable {
+        let id = UUID()
+        let text: String
+    }
+
+    /// While an answer runs, a new message waits its turn (Return).
+    func enqueue(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        queued.append(QueuedMessage(text: t))
+    }
+
+    func removeQueued(_ id: UUID) { queued.removeAll { $0.id == id } }
+
+    /// Steer (⌘Return): the answer in progress stops, keeping what it had written, and the agent continues with
+    /// this instruction, the conversation and its partial answer as context.
+    func steer(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        guard state == .waiting else { return send(t, attachClipboard: false) }
+        stop()
+        send(L("(Interrupting your previous answer.) ") + t, attachClipboard: false)
+    }
+
+    /// After an answer: the next queued message leaves.
+    private func sendNextQueued() {
+        guard state != .waiting, !queued.isEmpty else { return }
+        let next = queued.removeFirst()
+        DispatchQueue.main.async { [weak self] in self?.send(next.text, attachClipboard: false) }
+    }
+
     func toggleBrowser() {
         browserAccess.toggle()
         if !browserAccess && !terminalAccess { allowAllTools = false }
@@ -1820,6 +1856,7 @@ final class ChatSession: ObservableObject {
         if completed, wasAssistant, let last = messages.last, last.role == .assistant, !last.text.isEmpty {
             if !UserDefaults.standard.bool(forKey: "e2eMute") { Speech.shared.toggle(last.id, text: last.text) }   // answers aloud
         }
+        if completed { sendNextQueued() }
         if completed {
             if usedNativeSession { checkTokenUse() }
             prepareHandoffIfNeeded()

@@ -545,6 +545,26 @@ def test_assistant_autonomy():
             os.remove(target)
 
 
+def test_queue_and_steer():
+    """Return queues a message sent while an answer runs; ⌘Return steers the answer with it."""
+    new_chat()
+    ask("Écris 40 lignes numérotées, une phrase courte par ligne, sur l'océan.", **HAIKU, **PLAIN)
+    time.sleep(1.5)
+    status, data = bus("POST", "/chat?queue=1", "Réponds seulement : SUIVANT.")
+    assert status == 202, (status, data)
+    s = wait(lambda s: idle(s) and not s.get("queued") and "suivant" in last(s)["text"].lower(), timeout=200)
+    users = [m["text"] for m in s["messages"] if m["role"] == "user"]
+    assert users[-1].startswith("Réponds seulement : SUIVANT"), users
+    # Steer: a long answer is redirected mid-way.
+    ask("Écris 60 lignes numérotées sur la montagne.")
+    time.sleep(2.5)
+    status, _ = bus("POST", "/chat?steer=1", "Arrête-toi et réponds seulement : ORIENTÉ.")
+    assert status == 200, status
+    s = wait(lambda s: idle(s) and "orient" in last(s)["text"].lower(), timeout=150)
+    assert len(last(s)["text"]) < 200, last(s)["text"][:200]
+    return f"queued message sent after the answer · steered answer: « {last(s)['text'].strip()[:30]} »"
+
+
 def test_answer_language_setting():
     new_chat()
     defaults("answerLanguage", "en")
@@ -592,7 +612,7 @@ TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mi
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
          test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
          test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_clipboard_offer_appears_then_folds,
-         test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_project_instructions, test_assistant_autonomy, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
+         test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_project_instructions, test_assistant_autonomy, test_queue_and_steer, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
 
 
 def main():

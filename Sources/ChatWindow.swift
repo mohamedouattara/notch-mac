@@ -30,7 +30,8 @@ final class ChatWindowController: NSObject, NSWindowDelegate {
             w.hidesOnDeactivate = false
             w.isFloatingPanel = false
             w.becomesKeyOnlyIfNeeded = false
-            w.collectionBehavior = [.fullScreenPrimary, .managed]
+            // Opens on the desktop (Space) in use, not on the one where it was first created.
+            w.collectionBehavior = [.fullScreenPrimary, .managed, .moveToActiveSpace]
             w.minSize = NSSize(width: 440, height: 380)
             // First click goes through: no click is spent activating the window.
             w.contentView = FirstMouseHostingView(rootView: ChatWindowRoot(chat: chat, window: w))

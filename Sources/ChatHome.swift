@@ -171,6 +171,7 @@ struct HomePalette: View {
     @FocusState private var renameFocused: Bool
     /// Conversation whose deletion waits for confirmation (list of what it left on the Mac).
     @State private var deleting: SavedConversation?
+    @AppStorage(UIMode.key) private var uiMode = UIMode.simple
     /// Project whose deletion waits for confirmation.
     @State private var deletingProject: String?
     /// Project whose instructions are being edited.
@@ -184,7 +185,7 @@ struct HomePalette: View {
     var body: some View {
       VStack(spacing: 0) {
         if query.isEmpty, let store = chat.store {
-            AgentSessionsView(store: store).padding(.horizontal, 12).padding(.bottom, 6)
+            AgentSessionsView(store: store, compact: uiMode == .simple).padding(.horizontal, 12).padding(.bottom, 6)
         }
         if query.isEmpty {
             ClipboardCard(onAction: { action in
@@ -195,11 +196,11 @@ struct HomePalette: View {
             }, onImageAction: { action, url in
                 chat.send(action.prompt, attachClipboard: false, attachments: [url])
                 ClipboardWatcher.shared.dismiss()
-            })
+            }, compact: uiMode == .simple)
             .padding(.horizontal, 12).padding(.bottom, 6)
         }
         // Outside the scrolling list: rows redrawn on hover no longer get in the way of its menu.
-        if query.isEmpty && !chat.saved.isEmpty { organizeBar }
+        if query.isEmpty && !chat.saved.isEmpty && uiMode == .advanced { organizeBar }
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 3) {

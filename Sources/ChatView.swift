@@ -31,6 +31,7 @@ struct ChatView: View {
     /// Read so the chat redraws in the new accent at once.
     @AppStorage(AccentChoice.key) private var accentChoice = AccentChoice.violet
     @AppStorage(AssistantMode.enabledKey) private var assistantOn = false
+    @AppStorage(UIMode.key) private var uiMode = UIMode.simple
     @AppStorage(ChatTypography.widthKey) private var columnWidth = ChatWidth.standard
     @AppStorage(ChatTypography.bubbleKey) private var bubbleStyle = ChatBubbleStyle.neutral
     @AppStorage(IslandAppearance.key) private var appearance = IslandAppearance.system
@@ -344,6 +345,68 @@ struct ChatView: View {
         .accessibilityLabel(help)
     }
 
+    /// Simple mode: one "+" for everything (attach, capture, options), the microphone, and what is on shown as
+    /// small removable pills, as in the ChatGPT and Claude apps.
+    private var simpleTools: some View {
+        HStack(spacing: 6) {
+            Menu {
+                Button { chooseDocument() } label: { Label(L("Add a file or an image"), systemImage: "paperclip") }
+                Button { NotificationCenter.default.post(name: .notchCaptureScreen, object: nil) } label: {
+                    Label(L("Take a screenshot (⌃⌥S)"), systemImage: "camera.viewfinder")
+                }
+                Button { attach.toggle() } label: { Label(attach ? L("Do not attach the clipboard") : L("Attach the clipboard"), systemImage: "doc.on.clipboard") }
+                Button { createImage.toggle() } label: { Label(L("Create an image"), systemImage: "photo.badge.plus") }
+                Divider()
+                Toggle(isOn: Binding(get: { chat.webAccess }, set: { _ in chat.toggleWeb() })) { Label(L("Search the web"), systemImage: "globe") }
+                Toggle(isOn: Binding(get: { chat.terminalAccess }, set: { _ in chat.toggleTerminal() })) { Label(L("Use the terminal"), systemImage: "terminal") }
+                Toggle(isOn: Binding(get: { chat.browserAccess }, set: { _ in chat.toggleBrowser() })) { Label(L("Use my browser"), systemImage: "macwindow.and.cursorarrow") }
+                Toggle(isOn: Binding(get: { !chat.kept }, set: { _ in chat.toggleEphemeral() })) { Label(L("Ephemeral chat"), systemImage: "eye.slash") }
+                Toggle(isOn: $assistantOn) { Label(L("Assistant mode"), systemImage: "waveform") }
+            } label: {
+                Image(systemName: "plus").font(.system(size: 15, weight: .semibold)).foregroundStyle(.ink.opacity(0.7))
+                    .frame(width: 30, height: 30).background(Circle().fill(.ink.opacity(0.08)))
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help(L("Add files, a screenshot, or turn options on"))
+            .disabled(chat.state == .waiting)
+            tool("mic", L("Dictate (macOS dictation)")) {
+                focused = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil)
+                }
+            }
+            .disabled(chat.state == .waiting)
+            // What is on, as pills: one click turns it off.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    if chat.webAccess { pill(L("Web"), "globe") { chat.toggleWeb() } }
+                    if chat.terminalAccess { pill(L("Terminal"), "terminal") { chat.toggleTerminal() } }
+                    if chat.browserAccess { pill(L("Browser"), "macwindow.and.cursorarrow") { chat.toggleBrowser() } }
+                    if !chat.kept { pill(L("Ephemeral"), "eye.slash") { chat.toggleEphemeral() } }
+                    if attach { pill(L("Clipboard"), "doc.on.clipboard") { attach = false } }
+                    if createImage { pill(L("Image"), "photo") { createImage = false } }
+                }
+            }
+            Spacer(minLength: 6)
+            depthMenu
+        }
+    }
+
+    private func pill(_ title: String, _ symbol: String, off: @escaping () -> Void) -> some View {
+        Button(action: off) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol)
+                Text(title)
+                Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).opacity(0.6)
+            }
+            .font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.notchAccent)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(Capsule().fill(Color.notchAccent.opacity(0.14)))
+        }
+        .buttonStyle(.plain)
+        .help(String(format: L("Turn off: %@"), title))
+    }
+
     /// Composer as in current chat apps: the field, then one quiet row of tools, in a single card.
     private var inputBar: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -405,6 +468,7 @@ struct ChatView: View {
                     .help(chat.state == .waiting ? L("Stop") : L("Send"))
                     .accessibilityLabel(chat.state == .waiting ? L("Stop") : L("Send"))
                 }
+                if uiMode == .simple { simpleTools } else {
                 HStack(spacing: 2) {
                     tool("doc.on.clipboard", attach ? L("The clipboard will be attached") : L("Attach the clipboard"), on: attach) {
                         attach.toggle()
@@ -443,6 +507,7 @@ struct ChatView: View {
                     Spacer(minLength: 6)
                     quickActionMenu
                     depthMenu
+                }
                 }
             }
             .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 6)

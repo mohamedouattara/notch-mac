@@ -18,7 +18,7 @@ struct ChatSettingsView: View {
     @AppStorage(UIMode.key) private var mode = UIMode.simple
     @AppStorage(AssistantMode.enabledKey) private var assistantOn = false
     @AppStorage(AssistantMode.autonomyKey) private var autonomy = AssistantAutonomy.ask
-    @AppStorage(Speech.voiceKey) private var speechVoice = ""
+    @AppStorage(Speech.voiceKey) private var speechVoice = Speech.systemVoice
     @ObservedObject private var rules = ApprovalRules.shared
     @AppStorage(AccentChoice.key) private var accent = AccentChoice.violet
     @AppStorage(ClipboardOffer.enabledKey) private var clipboardOffer = true
@@ -59,6 +59,7 @@ struct ChatSettingsView: View {
             section(L("Reading aloud"), "speaker.wave.2") {
                 row(L("Voice"), "person.wave.2") {
                     Picker("", selection: $speechVoice) {
+                        Text(L("macOS system voice (can be Siri)")).tag(Speech.systemVoice)
                         Text(L("Best installed voice")).tag("")
                         ForEach(Speech.goodVoices, id: \.identifier) { v in
                             Text("\(v.name) · \(v.language)" + (v.quality == .premium ? " · Premium" : "")).tag(v.identifier)
@@ -68,7 +69,7 @@ struct ChatSettingsView: View {
                 }
                 HStack {
                     Spacer().frame(width: 26)
-                    Text(L("For a natural voice, download a Premium voice in macOS (Spoken Content › System voice › Manage Voices)."))
+                    Text(L("The most natural: choose a Siri voice as macOS system voice (Accessibility › Spoken Content › System voice), or download a Premium voice there."))
                         .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Button(L("Open macOS settings")) {
                         let urls = ["x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent",

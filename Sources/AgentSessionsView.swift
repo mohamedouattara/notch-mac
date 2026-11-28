@@ -4,6 +4,9 @@ import SwiftUI
 /// waits for you, which one finished, and for how long. A click goes back to its terminal tab.
 struct AgentSessionsView: View {
     @ObservedObject var store: ActivityStore
+    /// Simple mode: one line ("2 agents · 1 needs you"), unfolded on click.
+    var compact = false
+    @State private var unfolded = false
 
     private var sessions: [Activity] {
         store.activities.filter { $0.source == "claude-code" || $0.source == "codex" }
@@ -12,7 +15,23 @@ struct AgentSessionsView: View {
 
     var body: some View {
         let list = sessions
-        if !list.isEmpty {
+        if compact && !unfolded && !list.isEmpty {
+            let waiting = list.filter { $0.status == .waiting }.count
+            Button { withAnimation(.easeOut(duration: 0.2)) { unfolded = true } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "terminal")
+                    Text(String(format: L("%d agents in the terminal"), list.count))
+                    if waiting > 0 {
+                        Text(String(format: L("%d needs you"), waiting)).foregroundStyle(Color.notchWarning)
+                    }
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                }
+                .font(.system(size: 11, weight: .medium)).foregroundStyle(.ink.opacity(0.6))
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(Capsule().fill(.ink.opacity(0.06)))
+            }
+            .buttonStyle(.plain)
+        } else if !list.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Label(String(format: L("Your agents in the terminal · %d"), list.count), systemImage: "terminal")
                     .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.ink.opacity(0.5))

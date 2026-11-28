@@ -15,11 +15,38 @@ final class Speech: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         synthesizer.delegate = self
     }
 
+    /// "System voice" (default): macOS's own voice through `say`, which can be a Siri voice (System Settings ›
+    /// Accessibility › Spoken Content › System voice), far more natural than the voices apps can pick.
+    private var sayProcess: Process?
+    static let systemVoice = "system"
+
     func toggle(_ id: UUID, text: String) {
         if speakingID == id { stop(); return }
         stop()
         let plain = Self.plain(text)
         guard !plain.isEmpty else { return }
+        let choice = UserDefaults.standard.string(forKey: Self.voiceKey) ?? Self.systemVoice
+        if choice == Self.systemVoice, FileManager.default.isExecutableFile(atPath: "/usr/bin/say") {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+            let input = Pipe()
+            p.standardInput = input
+            p.terminationHandler = { [weak self] ended in
+                Task { @MainActor in
+                    guard let self, self.sayProcess === ended else { return }
+                    self.sayProcess = nil
+                    self.speakingID = nil
+                }
+            }
+            do {
+                try p.run()
+                sayProcess = p
+                speakingID = id
+                input.fileHandleForWriting.write(Data(plain.utf8))
+                try? input.fileHandleForWriting.close()
+                return
+            } catch { /* falls back to AVSpeech below */ }
+        }
         let utterance = AVSpeechUtterance(string: plain)
         let recognizer = NLLanguageRecognizer()
         recognizer.processString(plain)
@@ -32,6 +59,8 @@ final class Speech: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     func stop() {
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+        if let p = sayProcess, p.isRunning { p.terminate() }
+        sayProcess = nil
         speakingID = nil
     }
 
@@ -50,7 +79,7 @@ final class Speech: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// premium, then enhanced, the Mac's region first ("fr-FR" before "fr-CA").
     static func voice(for language: String) -> AVSpeechSynthesisVoice? {
         let lang = String(language.prefix(2))
-        if let id = UserDefaults.standard.string(forKey: voiceKey), let chosen = AVSpeechSynthesisVoice(identifier: id),
+        if let id = UserDefaults.standard.string(forKey: voiceKey), id != systemVoice, let chosen = AVSpeechSynthesisVoice(identifier: id),
            chosen.language.hasPrefix(lang) { return chosen }
         let region = Locale.current.region?.identifier ?? ""
         return AVSpeechSynthesisVoice.speechVoices()

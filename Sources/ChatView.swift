@@ -470,7 +470,11 @@ struct ChatView: View {
                         .focused($focused)
                         .onSubmit(send)
                         .onKeyPress(keys: [.return], phases: .down) { press in
-                            if press.modifiers.contains(.option) || press.modifiers.contains(.shift) { return .ignored }
+                            // ⇧Return (or ⌥Return): a new line where the cursor is, as in the Claude and ChatGPT apps.
+                            if press.modifiers.contains(.option) || press.modifiers.contains(.shift) {
+                                NSApp.sendAction(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), to: nil, from: nil)
+                                return .handled
+                            }
                             // While an answer runs: Return queues the message, ⌘Return steers the answer with it.
                             if chat.state == .waiting, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                 if press.modifiers.contains(.command) { chat.steer(draft) } else { chat.enqueue(draft) }

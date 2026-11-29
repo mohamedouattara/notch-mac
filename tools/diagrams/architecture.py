@@ -7,7 +7,7 @@ Every arrow carries a short sentence; the internals are described in docs/archit
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-W, H = 1200, 900
+W, H = 1200, 1050
 THEMES = {
     "light": dict(bg="#ffffff", ink="#1d1d1f", muted="#5f6368", box="#f7f7fa", line="#c9c9d3", arrow="#6e6e78",
                   notch="#8b45d1", notchFill="#faf6fe", chat="#8b45d1", chatFill="#f1e6fc", attn="#0b8a91",
@@ -57,6 +57,10 @@ def build(t):
         add(f'<rect x="{x}" y="{y}" width="16" height="12" rx="3" fill="{color}"/>')
         add(f'<path d="M{x + 4},{y} v-6 M{x + 12},{y} v-6 M{x + 8},{y + 12} v6" stroke="{color}" stroke-width="2.4" stroke-linecap="round"/>')
 
+    def step(n, x, y, color):
+        add(f'<circle cx="{x}" cy="{y}" r="12" fill="{color}" stroke="{t["bg"]}" stroke-width="2"/>')
+        text(x, y + 4.5, str(n), "num", fill=t["bg"])
+
     add(f'<rect width="{W}" height="{H}" fill="{t["bg"]}"/>')
     text(40, 46, "How Notch works", "h", "start")
     text(40, 72, "Notch sits between you and your AI agents, and shows in the notch what needs you.", "sub", "start")
@@ -84,21 +88,28 @@ def build(t):
     arrow([(990, 206), (1030, 206)], t["arrow"], dash=True, both=True)
     arrow([(990, 348), (1030, 348)], t["arrow"], dash=True, both=True)
     arrow([(905, 242), (905, 312)], t["chat"], both=True)
-    text(914, 272, "one takes over", "l", "start", fill=t["chat"])
-    text(914, 288, "at the usage limit", "l", "start", fill=t["chat"])
+    takeover = (924, 276)
 
-    # You <-> Notch
-    arrow([(210, 300), (330, 268)], t["chat"], "you ask", (262, 268))
-    arrow([(330, 300), (210, 332)], t["chat"], "it answers", (262, 336))
-    arrow([(210, 440), (330, 470)], t["attn"], "you glance,", (262, 438))
-    text(262, 454, "you approve", "l", fill=t["attn"])
+    # A request, numbered in the order it happens (the same order as the sequence diagram).
+    arrow([(210, 300), (330, 268)], t["chat"])
+    arrow([(330, 300), (210, 332)], t["chat"])
+    arrow([(210, 440), (330, 470)], t["attn"])
+    arrow([(710, 230), (820, 206)], t["chat"])
+    arrow([(820, 348), (710, 300)], t["chat"])
+    arrow([(860, 384), (860, 475), (710, 475)], t["attn"])
 
-    # Chat <-> agents
-    arrow([(710, 230), (820, 206)], t["chat"], "your message", (765, 204))
-    arrow([(820, 348), (710, 300)], t["chat"], "the answer", (765, 344))
-    # Agents -> the notch
-    arrow([(860, 384), (860, 475), (710, 475)], t["attn"], "requests and", (785, 448))
-    text(785, 464, "replies ready", "l", fill=t["attn"])
+    def labelled(n, x, y, color, *lines):
+        step(n, x, y - 5, color)
+        for i, line in enumerate(lines):
+            text(x + 18, y + 16 * i, line, "l", "start", fill=color)
+
+    labelled(1, 228, 268, t["chat"], "you ask")
+    labelled(2, 728, 206, t["chat"], "message")
+    labelled(3, 746, 446, t["attn"], "asks to act", "on your Mac")
+    labelled(4, 228, 434, t["attn"], "you approve")
+    labelled(6, 734, 350, t["chat"], "answer")
+    labelled(7, 228, 352, t["chat"], "you read it")
+    labelled(5, takeover[0], takeover[1], t["chat"], "one takes over at", "the limit (if needed)")
 
     # Extensions
     text(300, 644, "EXTENSIONS · separate apps that plug into Notch", "lane", "start", fill=t["ext"])
@@ -111,21 +122,38 @@ def build(t):
     card(820, 660, 170, 80, "macOS", ["notifications, music"])
     arrow([(905, 660), (905, 520), (710, 520)], t["arrow"], "events", (914, 600), "start")
 
-    # Legend, in a frame
-    rect(40, 770, 1120, 110, t["line"], t["box"], r=12)
+    # Legend, in a frame: the steps of a request, then the colors.
+    rect(40, 770, 1120, 260, t["line"], t["box"], r=12)
     text(60, 798, "LEGEND", "lane", "start", fill=t["ink"])
+    text(60, 826, "A request, step by step", "g", "start", fill=t["muted"])
+    steps = [
+        (1, t["chat"], "You ask a question in the chat."),
+        (2, t["chat"], "Notch sends it, with its context, to Claude Code or Codex."),
+        (3, t["attn"], "If the agent wants to act on your Mac, it asks first."),
+        (4, t["attn"], "You approve or refuse, in the chat or from the notch."),
+        (5, t["chat"], "Near the usage limit, the other agent takes over."),
+        (6, t["chat"], "The answer comes back to Notch."),
+        (7, t["chat"], "You read it in the chat."),
+    ]
+    for i, (n, color, label) in enumerate(steps):
+        y = 858 + i * 26 if i < 4 else 858 + (i - 4) * 26
+        x = 60 if i < 4 else 560
+        step(n, x + 10, y - 5, color)
+        text(x + 30, y, label, "g", "start")
+    # Colors, on the right half below the steps.
     def key(x, y, color, dash, label):
         dashed = ' stroke-dasharray="6 5"' if dash else ""
         add(f'<line x1="{x}" y1="{y - 5}" x2="{x + 36}" y2="{y - 5}" stroke="{color}" stroke-width="2.6"{dashed}/>')
         add(f'<path d="M{x + 30},{y - 10} L{x + 38},{y - 5} L{x + 30},{y} z" fill="{color}"/>')
         text(x + 48, y, label, "g", "start")
-    key(60, 830, t["chat"], False, "Purple: a question and its answer in the chat")
-    key(60, 860, t["attn"], False, "Teal: what the notch shows you")
-    key(470, 830, t["ext"], False, "Orange: an extension sends an activity")
-    key(470, 860, t["arrow"], False, "Grey: events from macOS")
-    key(820, 830, t["arrow"], True, "Dashed: internet, used only by the agents")
-    plug(830, 852, t["ext"])
-    text(868, 862, "Extension: a separate app that uses Notch", "g", "start")
+    add(f'<line x1="60" y1="978" x2="1140" y2="978" stroke="{t["line"]}"/>')
+    key(60, 1006, t["chat"], False, "Purple: the chat")
+    key(270, 1006, t["attn"], False, "Teal: the notch")
+    key(470, 1006, t["ext"], False, "Orange: an extension")
+    key(690, 1006, t["arrow"], True, "Dashed: internet (agents only)")
+    plug(950, 994, t["ext"])
+    text(974, 1006, "Extension: separate app", "g", "start")
+    text(560, 962, "Arrows without a number are not part of a request.", "s", "start")
 
     defs = "".join(
         f'<marker id="{i}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
@@ -136,7 +164,7 @@ def build(t):
              f'.big{{font-size:22px;font-weight:800}}'
              f'.t{{font-size:16px;font-weight:700;fill:{t["ink"]}}}.s{{font-size:13px;fill:{t["muted"]}}}'
              f'.l{{font-size:13px;font-weight:650;paint-order:stroke;stroke:{t["bg"]};stroke-width:5px;stroke-linejoin:round}}'
-             f'.g{{font-size:13.5px;fill:{t["ink"]}}}.lane{{font-size:12px;font-weight:800;letter-spacing:.1em}}')
+             f'.g{{font-size:13.5px;fill:{t["ink"]}}}.lane{{font-size:12px;font-weight:800;letter-spacing:.1em}}.num{{font-size:13px;font-weight:800}}')
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" '
             f'aria-label="How Notch works: you ask in the chat, Notch sends your message to Claude Code or Codex, which use '
             f'your subscriptions; one takes over when the other reaches its limit. The notch shows agent requests and '

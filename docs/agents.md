@@ -64,6 +64,13 @@ Use **Check integrations…** to see the last received events and check the comp
 
 With the `PermissionRequest` hook installed, a permission request appears in the island with three buttons: **Allow**, **Deny** and a terminal icon.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/sequence-permission-notch-dark.svg">
+  <img alt="UML sequence diagram: a Claude Code permission request goes through the hook and the bus to the notch; it is answered in the notch, in the terminal, or by nobody" src="media/sequence-permission-notch-light.svg">
+</picture>
+
+*Messages 1 to 3 always happen. Then one of three cases: you answer in the notch (4 to 7), nobody answers in time and the terminal dialog appears (8 to 10), or you answer in the terminal first and Notch removes its request (11 to 13).*
+
 | Case | Result |
 |---|---|
 | You click Allow or Deny | The decision is returned to Claude Code |
@@ -82,6 +89,12 @@ While waiting, the hook connection stays open without using the processor. Chang
 ## 3. How is the model chosen?
 
 In automatic mode, capability comes first and latency second.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/activity-model-choice-dark.svg">
+  <img alt="UML activity diagram: rate the task, choose the level, keep the higher level of the conversation, pick the fastest model" src="media/activity-model-choice-light.svg">
+</picture>
+
 
 1. **The task is rated** with local rules (instant, no AI call): action type, length, code or error detected, analysis or design requests.
 2. **Only suitable models are kept** for that level.
@@ -105,6 +118,13 @@ In automatic mode, capability comes first and latency second.
 ## 4. How does the other agent take over?
 
 Notch reads both agents' usage windows (5 hours and weekly) and acts before you are blocked.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/state-handoff-dark.svg">
+  <img alt="UML state machine: the chosen agent answers; at 95 % the other agent answers; when both are limited the message waits for the next reset" src="media/state-handoff-light.svg">
+</picture>
+
+*Each rounded box is what Notch is doing; each arrow is the event that makes it change, numbered in the usual order.*
 
 | Moment | What Notch does |
 |---|---|

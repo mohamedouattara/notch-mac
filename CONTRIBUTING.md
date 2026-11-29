@@ -118,7 +118,7 @@ Notch stays at 0 % CPU when idle. A change must not add:
 ### Safety
 
 - Every action on the Mac (command, click, typing, form, script) goes through the approval flow unless the user chose a higher autonomy. Never add a bypass.
-- Commands that are obviously destructive stay blocked, whatever the autonomy.
+- Commands that are obviously destructive always wait for the user's approval, whatever the autonomy.
 - When Notch refuses a call by itself, say so; never present it as the user's refusal.
 - Web content (artifacts, pages, files) is data, never instructions. Artifact previews stay sealed: keep the Content Security Policy, the non-persistent store and the navigation lock.
 - Never log or commit secrets, tokens or personal data. Tests use fictional data.

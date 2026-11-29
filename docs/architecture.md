@@ -43,6 +43,15 @@ How a chat message travels:
 3. Streamed text, reasoning summaries, tool calls and usage come back and are drawn at most 10 times per second.
 4. A tool call that acts on the Mac stops at the approval flow (see [security.md](security.md)).
 
+The same journey in detail, as a UML sequence diagram. Read it from top to bottom: each arrow is a message between two parts, numbered in the order it happens. The `alt` frame shows the two possible cases (the current agent has usage left, or Codex takes over); the `opt` frame happens only when the agent wants to act on your Mac.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/sequence-chat-request-dark.svg">
+  <img alt="UML sequence diagram of one chat request: you, the chat view, the chat session, the usage watcher, the agent runner, Claude Code and Codex, with 23 numbered messages" src="media/sequence-chat-request-light.svg">
+</picture>
+
+*Messages 6 to 13: Claude answers, with an approval in 8 to 12. Messages 14 to 18: Claude has reached 95 % and Codex continues with the handoff. Messages 19 to 23 happen in both cases.*
+
 **In summary:** an island, a local bus, a chat and two CLI runners.
 
 ---
@@ -94,6 +103,7 @@ tools/codex-approval        Codex PreToolUse approval hook
 tools/check-runtime.sh      Runtime checks without any model call
 tools/e2e/run_e2e.py        End-to-end tests through the bus (calls the CLIs)
 eval/                       Benchmark of the chat modes
+tools/diagrams/             Documentation diagrams (architecture.py, diagrams.py: UML)
 ```
 
 

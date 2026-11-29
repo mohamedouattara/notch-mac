@@ -156,7 +156,7 @@ Notch started as a "Dynamic Island" for the Mac, to show what agents were doing.
 | Principle | What it means in practice |
 |---|---|
 | **Your subscriptions, no API key** | Notch drives the Claude Code and Codex CLIs installed on your Mac. No credits to buy |
-| **Nothing without your consent** | Every action on the Mac waits for your approval, unless you choose otherwise; destructive commands are always blocked |
+| **Nothing without your consent** | Every action on the Mac waits for your approval, unless you choose otherwise; destructive commands always wait for it |
 | **Idle means idle** | 0 % CPU at rest: events instead of polling, animations only when something changes |
 | **Simple first** | Plain words by default; an Advanced mode shows windows, tokens and models |
 | **Your data stays on your Mac** | No server, no telemetry; deleting a chat removes everything it produced |

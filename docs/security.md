@@ -32,6 +32,15 @@ Assistant mode turns the three tools on together; you can keep any of them out.
 
 ## 2. How does the approval flow work?
 
+Every request to act on your Mac goes through the same checks, from top to bottom:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/activity-approval-dark.svg">
+  <img alt="UML activity diagram of the approval flow: three checks by Notch, then a card and your answer: allow, deny or no answer" src="media/activity-approval-light.svg">
+</picture>
+
+*Steps 2 to 4 are checked by Notch without asking you. A request only reaches you (5 and 6) when nothing allows it on its own.*
+
 - **Claude Code** runs with `--permission-prompt-tool stdio`: each permission request comes to Notch, which shows a card with **Deny**, **Allow**, **Allow for this chat** and **Always allow**.
 - **Codex** runs behind a `PreToolUse` hook (`tools/codex-approval`) that asks Notch through the bus and **denies** when Notch gives no clear answer.
 - A request left unanswered for **10 minutes** is denied; stopping or closing the chat denies what is pending.
@@ -44,12 +53,12 @@ Assistant mode turns the three tools on together; you can keep any of them out.
 |---|---|---|
 | Always ask (default) | Nothing | Every action |
 | Safe by default | Reading, opening, searching, ordinary commands | Deleting, sending, buying, installing, changing settings |
-| Full access | Everything else | Nothing, but obviously destructive commands are **blocked** |
+| Full access | Everything else | Obviously destructive commands: they **always** show a card |
 
 > [!WARNING]
-> Full access means a misunderstanding can have consequences. Even then, `sudo`, `rm -rf /` or `~`, disk formatting and similar commands are refused.
+> Full access means a misunderstanding can have consequences. Even then, `sudo`, `rm -rf /` or `~`, disk formatting and similar commands never run without your click.
 
-**In summary:** the agent asks, Notch shows, you decide; the blocked list holds at every level.
+**In summary:** the agent asks, Notch shows, you decide; destructive commands always come to you.
 
 ---
 

@@ -10,7 +10,7 @@ You will get an answer within a week. Once a fix is released, the report can be 
 
 ## What is in scope?
 
-- A way for an agent, a web page, an artifact or a file to run an action on the Mac without the approval the user chose (approval cards, autonomy levels, "Always allow" rules, the blocked destructive commands).
+- A way for an agent, a web page, an artifact or a file to run an action on the Mac without the approval the user chose (approval cards, autonomy levels, "Always allow" rules, destructive commands that must always wait for approval).
 - An escape from the artifact preview (Content Security Policy, file access, navigation, network).
 - Access to the local bus (`~/Library/Application Support/Notch/bus.sock`) from another user.
 - Secrets or conversation data written where they should not be.

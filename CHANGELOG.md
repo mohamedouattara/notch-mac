@@ -17,7 +17,7 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 
 ### Assistant mode and tools
 
-- Add assistant mode: hold ⌃⌥Space and speak, or type; autonomy Always ask (default), Safe by default or Full access; destructive commands always blocked. Turning it on turns on web, terminal and browser, and any tool can be kept out.
+- Add assistant mode: hold ⌃⌥Space and speak, or type; autonomy Always ask (default), Safe by default or Full access; destructive commands always wait for approval. Turning it on turns on web, terminal and browser, and any tool can be kept out.
 - Let agents use the user's own Chrome (Claude in Chrome; Codex through Playwright MCP in extension mode).
 - Add "Always allow" rules, never for risky commands. Explain rejections made by Notch instead of attributing them to the user.
 

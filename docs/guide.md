@@ -96,7 +96,7 @@ Claude Code runs with `--permission-prompt-tool stdio` and sends each permission
 Turn it on in the settings or from the **+** menu. Hold **⌃⌥Space**, speak, release: Notch transcribes (macOS speech recognition), acts and answers aloud. Typed messages get the same treatment while the mode is on.
 
 - Turning the mode on turns on **web, terminal and browser**. Turn one off (in the composer or in **Settings › Assistant mode › Tools**) to keep it out of the assistant's reach; turning the mode off restores your previous choice.
-- **Autonomy**: *Always ask* (default: every action waits for you), *Safe by default* (reads, opens and ordinary commands run; deleting, sending, buying, installing or changing settings wait), *Full access* (everything runs except obviously destructive commands such as `sudo`, `rm -rf /` or disk formatting, which are always blocked).
+- **Autonomy**: *Always ask* (default: every action waits for you), *Safe by default* (reads, opens and ordinary commands run; deleting, sending, buying, installing or changing settings wait), *Full access* (everything runs except obviously destructive commands such as `sudo`, `rm -rf /` or disk formatting, which always wait for your approval).
 - Each message carries the current date and time, so the agent can answer "what time is it?" or plan relative to today.
 
 #### Visual artifacts

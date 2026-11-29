@@ -37,6 +37,15 @@ enum CodexBrowser {
         server.whenReady(ready)
     }
 
+    /// Captures the page Codex is on for this conversation, after one of its browser actions: the chat shows it, so
+    /// the user follows along without switching to Chrome. Writes a JPEG at `file`; `done` gets the page's title
+    /// and address, or nil when there is nothing to show.
+    static func capture(for conversation: UUID, to file: URL, done: @escaping (_ title: String?, _ page: String?) -> Void) -> Bool {
+        guard let server = servers[conversation], server.isRunning else { return false }
+        server.capture(to: file, done: done)
+        return true
+    }
+
     /// Stops every server (Notch is quitting).
     static func stopAll() {
         servers.values.forEach { $0.stop() }
@@ -141,34 +150,84 @@ enum CodexBrowser {
             onStop()
         }
 
+        private var sessionID: String?
+        private var held = false
+        private var capturing = false
+        private var nextCapture: (URL, (String?, String?) -> Void)?
+
         /// Opens Notch's own session on the server and connects it to Chrome. While this session is open, the
         /// browser connection outlives each Codex turn (the server closes it when its last client leaves).
         private func hold(_ url: URL) {
-            let session = URLSession(configuration: .ephemeral)
-            keeper = session
-            var sessionID: String?
-            func post(_ body: [String: Any], then next: (() -> Void)? = nil) {
-                var request = URLRequest(url: url)
-                request.httpMethod = "POST"
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
-                if let sessionID { request.setValue(sessionID, forHTTPHeaderField: "Mcp-Session-Id") }
-                request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-                request.timeoutInterval = 60
-                session.dataTask(with: request) { _, response, _ in
-                    if sessionID == nil { sessionID = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Mcp-Session-Id") }
-                    next?()
-                }.resume()
-            }
+            keeper = URLSession(configuration: .ephemeral)
             post(["jsonrpc": "2.0", "id": 1, "method": "initialize",
                   "params": ["protocolVersion": "2025-03-26", "capabilities": [String: Any](),
-                             "clientInfo": ["name": "Notch", "version": "1"]]]) {
-                post(["jsonrpc": "2.0", "method": "notifications/initialized"]) {
+                             "clientInfo": ["name": "Notch", "version": "1"]]]) { [weak self] _ in
+                self?.post(["jsonrpc": "2.0", "method": "notifications/initialized"]) { _ in
                     // Listing the tabs is read-only; it makes the server connect this session to Chrome.
-                    post(["jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                          "params": ["name": "browser_tabs", "arguments": ["action": "list"]]])
+                    self?.call("browser_tabs", ["action": "list"]) { _ in
+                        guard let self else { return }
+                        self.held = true
+                        if let (file, done) = self.nextCapture { self.nextCapture = nil; self.capture(to: file, done: done) }
+                    }
                 }
             }
+        }
+
+        /// One capture at a time; a request made meanwhile replaces the waiting one (only the latest page matters).
+        func capture(to file: URL, done: @escaping (String?, String?) -> Void) {
+            guard held, !capturing else { nextCapture = (file, done); return }
+            capturing = true
+            call("browser_tabs", ["action": "list"]) { [weak self] tabs in
+                // "- 0: (current) [Title](https://…)"
+                let current = tabs?.split(separator: "\n").first { $0.contains("(current)") }
+                    .flatMap { $0.firstMatch(of: #/\(current\) \[(.*)\]\((.*)\)/#) }
+                self?.call("browser_take_screenshot", ["type": "jpeg"]) { result in
+                    guard let self else { return }
+                    var shown = false
+                    // The server saves the screenshot under its working folder and gives the relative path.
+                    if let match = result?.firstMatch(of: #/\]\((\.playwright-mcp/[^)\s]+\.jpe?g)\)/#) {
+                        let shot = CLIRunner.workspace.appendingPathComponent(String(match.1))
+                        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try? FileManager.default.removeItem(at: file)
+                        shown = (try? FileManager.default.moveItem(at: shot, to: file)) != nil
+                    }
+                    let page = current.map { String($0.2) }
+                    done(shown ? current.map { String($0.1) } : nil, shown ? page : nil)
+                    self.capturing = false
+                    if let (file, done) = self.nextCapture { self.nextCapture = nil; self.capture(to: file, done: done) }
+                }
+            }
+        }
+
+        /// Calls a tool on Notch's session; `done` gets the text of the result (main thread).
+        private func call(_ name: String, _ arguments: [String: Any], done: @escaping (String?) -> Void) {
+            post(["jsonrpc": "2.0", "id": Int.random(in: 10...Int(Int32.max)), "method": "tools/call",
+                  "params": ["name": name, "arguments": arguments]]) { data in
+                // Streamable HTTP answers with server-sent events: the JSON-RPC response is on a "data:" line.
+                let text = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
+                let json = text.split(separator: "\n").last { $0.hasPrefix("data:") }.map { String($0.dropFirst(5)) } ?? text
+                let object = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+                let content = (object?["result"] as? [String: Any])?["content"] as? [[String: Any]]
+                done(content?.compactMap { $0["text"] as? String }.joined(separator: "\n"))
+            }
+        }
+
+        private func post(_ body: [String: Any], then next: @escaping (Data?) -> Void) {
+            guard let url, let keeper else { return next(nil) }
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+            if let sessionID { request.setValue(sessionID, forHTTPHeaderField: "Mcp-Session-Id") }
+            request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            request.timeoutInterval = 60
+            keeper.dataTask(with: request) { data, response, _ in
+                let id = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Mcp-Session-Id")
+                Task { @MainActor [weak self] in
+                    if let self, self.sessionID == nil { self.sessionID = id }
+                    next(data)
+                }
+            }.resume()
         }
     }
 }

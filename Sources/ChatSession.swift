@@ -1,6 +1,21 @@
 import Foundation
 import AppKit
 
+/// A capture of the page an agent is using in the browser, shown in its answer (stored with the conversation's images,
+/// so deleting the conversation deletes it).
+struct BrowserView: Codable, Equatable {
+    var conversation: UUID
+    var message: UUID
+    var title: String?
+    var page: String?
+    var date = Date()
+    var url: URL { Self.file(conversation, message) }
+
+    static func file(_ conversation: UUID, _ message: UUID) -> URL {
+        ChatImage.folder(conversation).appendingPathComponent(message.uuidString).appendingPathComponent("browser-view.jpg")
+    }
+}
+
 struct ChatMessage: Identifiable, Codable, Equatable {
     enum Role: String, Codable { case user, assistant }
     var id = UUID()
@@ -23,6 +38,8 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     var switchNotice: String? = nil
     /// Web searches, pages, commands and file changes behind this answer (carried over on a handoff).
     var tools: [ToolTrace]? = nil
+    /// The last page the agent looked at in the browser for this answer, captured after its actions.
+    var browserView: BrowserView? = nil
     /// The agent's reasoning (Claude's thinking, Codex's reasoning summaries), and how long it thought.
     var thinking: String? = nil
     var thinkingSeconds: Double? = nil
@@ -258,6 +275,8 @@ final class ChatSession: ObservableObject {
     private var handoffRunner: CLIRunner?
     private var turn: Turn?
     private var attemptID: UUID?
+    /// Last address Claude in Chrome opened, shown with its screenshots.
+    private var lastBrowserPage: String?
 
     private var conversationID = UUID()
     private(set) var agent: AIAgent = .claudeCode
@@ -1089,6 +1108,36 @@ final class ChatSession: ObservableObject {
         if let id { toolIndex[id] = tools.count - 1 }
     }
 
+    /// A Codex browser tool that can change what the page shows (reading tools do not).
+    nonisolated static func changesPage(_ summary: String) -> Bool {
+        guard summary.hasPrefix("Tool: notch_browser.browser_") else { return false }
+        let name = summary.dropFirst("Tool: notch_browser.browser_".count)
+        return !["snapshot", "take_screenshot", "console_messages", "network_requests", "install"].contains(String(name))
+    }
+
+    /// Codex acted in the browser: show the page it is on in its answer.
+    private func captureCodexPage(conversation: UUID) {
+        guard let i = messages.indices.last, messages[i].role == .assistant else { return }
+        let message = messages[i].id
+        _ = CodexBrowser.capture(for: conversation, to: BrowserView.file(conversation, message)) { [weak self] title, page in
+            guard let self, title != nil || page != nil, let j = self.messages.lastIndex(where: { $0.id == message }) else { return }
+            self.messages[j].browserView = BrowserView(conversation: conversation, message: message, title: title, page: page)
+        }
+    }
+
+    /// Claude in Chrome returned a screenshot: show it in the answer, with the last address it opened.
+    private func showClaudePage(_ content: Any?) {
+        guard let blocks = content as? [[String: Any]],
+              let source = blocks.last(where: { $0["type"] as? String == "image" })?["source"] as? [String: Any],
+              let base64 = source["data"] as? String, let data = Data(base64Encoded: base64),
+              let i = messages.indices.last, messages[i].role == .assistant else { return }
+        let conversation = conversationID, message = messages[i].id
+        let file = BrowserView.file(conversation, message)
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard (try? data.write(to: file, options: .atomic)) != nil else { return }
+        messages[i].browserView = BrowserView(conversation: conversation, message: message, title: nil, page: lastBrowserPage)
+    }
+
     private func recordToolOutput(id: String, _ output: String) {
         guard let i = messages.indices.last, let t = toolIndex[id], messages[i].tools?.indices.contains(t) == true else { return }
         messages[i].tools?[t].output = output
@@ -1352,6 +1401,8 @@ final class ChatSession: ObservableObject {
             case "assistant":
                 for block in (event["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
                 where block["type"] as? String == "tool_use" && block["name"] as? String != "ToolSearch" {
+                    if (block["name"] as? String)?.hasPrefix("mcp__claude-in-chrome__") == true,
+                       let page = (block["input"] as? [String: Any])?["url"] as? String { lastBrowserPage = page }
                     recordTool(ToolTrace.claude(name: block["name"] as? String ?? "tool", input: block["input"] as? [String: Any] ?? [:]),
                                id: block["id"] as? String)
                 }
@@ -1361,6 +1412,7 @@ final class ChatSession: ObservableObject {
                     if let id = block["tool_use_id"] as? String, let output = ToolTrace.resultText(block["content"]) {
                         recordToolOutput(id: id, output)
                     }
+                    if turn?.browser == true { showClaudePage(block["content"]) }
                 }
             case "control_request":
                 handleControlRequest(event)
@@ -1463,6 +1515,7 @@ final class ChatSession: ObservableObject {
                             onTool: { [weak self] trace in DispatchQueue.main.async {
                                 guard let self, self.attemptID == id, self.state == .waiting else { return }
                                 self.recordTool(trace)
+                                if browser, Self.changesPage(trace.summary) { self.captureCodexPage(conversation: conversation) }
                             } },
                             onUsage: { [weak self] delta in DispatchQueue.main.async {
                                 guard let self, self.attemptID == id else { return }

@@ -339,9 +339,11 @@ def test_codex_browser_same_tab():
         agent="codex", effort="low", web=0, terminal=0, browser=1)
     m = last(answered())
     assert "example.com" in m["text"].lower(), m["text"]
+    shown = [x.get("browserView", "") for x in answered()["messages"] if x["role"] == "assistant"]
+    assert "example.com" in shown[0], f"no page preview in the first answer: {shown}"
     servers = subprocess.run(["pgrep", "-f", "mcp/cli.js --extension --port 0"], capture_output=True, text=True).stdout.split()
     assert len(servers) >= 1, "no conversation browser server"
-    return f"same tab on the second turn · {len(servers)} browser server(s)"
+    return f"same tab on the second turn · preview {shown[0]} · {len(servers)} browser server(s)"
 
 
 def test_delete_project_with_chats():

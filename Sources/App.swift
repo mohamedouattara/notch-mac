@@ -291,7 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                        "handoff": chat.currentHandoff ?? "",
                                        "messages": chat.messages.map { m -> [String: Any] in
                                            ["role": m.role.rawValue, "text": m.text, "model": m.model ?? "", "provider": m.provider ?? "",
-                                            "switchNotice": m.switchNotice ?? "", "tools": (m.tools ?? []).map(\.summary),
+                                            "switchNotice": m.switchNotice ?? "", "tools": (m.tools ?? []).map(\.summary), "browserView": m.browserView?.page ?? "",
                                             "images": (m.images ?? []).count, "thinking": m.thinking ?? "",
                                             "thinkingSeconds": m.thinkingSeconds ?? 0,
                                             "tokens": m.tokens.map { ["input": $0.input, "cached": $0.cached, "output": $0.output] } ?? [:],

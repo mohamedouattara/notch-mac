@@ -151,6 +151,66 @@ struct ModelUsageView: View {
     }
 }
 
+/// The page the agent is using in the browser, in its answer: the user follows along without switching to Chrome.
+/// Updated after each action of the agent (no polling); "Live" while the answer runs.
+struct BrowserViewCard: View {
+    let view: BrowserView
+    let live: Bool
+    @State private var image: NSImage?
+
+    private var host: String? { view.page.flatMap { URL(string: $0)?.host() } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 7) {
+                Image(systemName: "macwindow.and.cursorarrow").foregroundStyle(ToolTint.browser)
+                Text(view.title?.isEmpty == false ? view.title! : (host ?? L("Browser")))
+                    .font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                if let host, view.title?.isEmpty == false {
+                    Text(host).font(.system(size: 11)).foregroundStyle(.ink.opacity(0.55)).lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                if live {
+                    Label(L("Live"), systemImage: "circle.fill")
+                        .labelStyle(.titleAndIcon).font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(ToolTint.browser)
+                        .symbolEffect(.pulse, options: .repeating, isActive: !Motion.reduced)
+                }
+                if let page = view.page, let url = URL(string: page) {
+                    Button { NSWorkspace.shared.open(url) } label: { Image(systemName: "arrow.up.right.square") }
+                        .buttonStyle(.plain).foregroundStyle(.ink.opacity(0.6))
+                        .help(L("Open this page in the browser"))
+                        .accessibilityLabel(L("Open this page in the browser"))
+                }
+            }
+            .padding(.horizontal, 10).frame(height: 30)
+            Divider()
+            Button { ArtifactViewer.show(image: view.url) } label: {
+                Group {
+                    if let image { Image(nsImage: image).resizable().scaledToFit() }
+                    else { Color.clear.frame(height: 120) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: 260, alignment: .top)
+                .clipped()
+            }
+            .buttonStyle(.plain)
+            .help(L("See the page full size"))
+            .accessibilityLabel(String(format: L("Page seen by the agent: %@"), view.title ?? view.page ?? ""))
+        }
+        .frame(maxWidth: 480)
+        .background(.ink.opacity(0.04))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(ToolTint.browser.opacity(0.35), lineWidth: 1))
+        .task(id: view.date) {
+            let url = view.url
+            image = await Task.detached(priority: .utility) { () -> NSImage? in
+                guard let cg = ChatImage.thumbnail(url, maxPixel: 1000) else { return nil }
+                return NSImage(cgImage: cg, size: .zero)
+            }.value
+        }
+    }
+}
+
 struct ChatImagePreview: View {
     let artifact: ChatImage
     @State private var saving = false

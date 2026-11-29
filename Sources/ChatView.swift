@@ -900,6 +900,7 @@ struct Bubble: View {
             // Waiting for the first words: the notice of a switch or of a queued message stays visible above the dots.
             VStack(alignment: .leading, spacing: 7) {
                 if let notice = message.switchNotice { SwitchNotice(text: notice) }
+                if let view = message.browserView { BrowserViewCard(view: view, live: true) }
                 Image(systemName: "ellipsis").symbolEffect(.variableColor.iterative, options: .repeating, isActive: !Motion.reduced)
                     .font(.system(size: 14, weight: .bold)).foregroundStyle(.ink.opacity(0.7)).padding(.vertical, 4)
             }
@@ -913,6 +914,7 @@ struct Bubble: View {
                     ThinkingView(text: thinking, seconds: message.thinkingSeconds, active: typing && message.text.isEmpty)
                 }
                 if let tools = message.tools, !tools.isEmpty { ToolsUsedView(tools: tools) }
+                if let view = message.browserView { BrowserViewCard(view: view, live: typing) }
                 if let debate = message.debate { DebateBadge(result: debate) }
                 MarkdownView(text: message.text, highlightCode: !typing)
                 // The agent is writing a visual file: the same animated card as for a block being written.

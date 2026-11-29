@@ -200,6 +200,11 @@ Then connect your agents with the hooks described in the [agents guide](docs/age
 
 Notch is a single SwiftUI app with no third-party Swift dependency. It has four parts: the **island** around the notch, a local **activity bus** (an HTTP server on a Unix socket, used by hooks, scripts and tests), the **chat**, and the **runners** that talk to the Claude Code and Codex CLIs.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/architecture-dark.svg">
+  <img alt="Architecture of Notch: the Claude Code and Codex CLIs and your subscriptions at the top; inside Notch, the chat lane (agent runners, usage reader, chat session, chat and artifact views) and the attention lane (activity bus, activity store, island view); you at the bottom." src="docs/media/architecture-light.svg">
+</picture>
+
 Read more: [Architecture](docs/architecture.md) · [Bus API](docs/API.md) · [User guide](docs/guide.md)
 
 **In summary:** an island, a bus, a chat and two CLIs.

@@ -16,7 +16,16 @@ This guide is for contributors and curious readers. It explains the parts of Not
 
 ## 1. What are the parts of Notch?
 
-Notch is one SwiftUI app with no third-party Swift dependency. It has four parts:
+Notch is one SwiftUI app with no third-party Swift dependency. The diagram shows how its parts connect: the **chat lane** on the left talks to the agents, the **attention lane** on the right shows what needs you.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/architecture-dark.svg">
+  <img alt="Architecture of Notch: the Claude Code and Codex CLIs and your subscriptions at the top; inside Notch, the chat lane (agent runners, usage reader, chat session, chat and artifact views) and the attention lane (activity bus, activity store, island view); you at the bottom." src="media/architecture-light.svg">
+</picture>
+
+*Arrows show who calls whom. Purple: the chat; teal: attention. Dashed: the cloud, reached only by the CLIs.*
+
+It has four parts:
 
 | Part | Role | Main files |
 |---|---|---|

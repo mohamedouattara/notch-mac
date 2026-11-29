@@ -20,13 +20,15 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 
 - Add assistant mode: hold ⌃⌥Space and speak, or type; autonomy Always ask (default), Safe by default or Full access; destructive commands always wait for approval. Turning it on turns on web, terminal and browser, and any tool can be kept out.
 - Let agents use the user's own Chrome (Claude in Chrome; Codex through Playwright MCP in extension mode).
-- Show the page the agent is using in the browser inside its answer, updated after each of its actions (no polling), with a Live badge while it works; click to see it full size. Codex pages are captured by Notch; Claude in Chrome pages come from its own screenshots.
+- Show the page the agent is using in the browser inside its answer, updated after each of its actions (no polling), with a Live badge while it works; click to see it full size, or ↗ to bring that same Chrome tab forward. Codex pages are captured by Notch, which follows a tab Codex opens; Claude in Chrome takes one screenshot per page change for it.
 - Keep Codex in the same Chrome tab for the whole conversation instead of opening a new tab group at every turn; a new conversation gets its own tab. The browser connection stops 15 minutes after the last browser turn or when Notch quits.
 - Add "Always allow" rules, never for risky commands. Explain rejections made by Notch instead of attributing them to the user.
 
 ### Interface
 
 - The composer follows the width of the reading column instead of the window.
+- While the agent works, a line under its answer shows the current step and the time spent, and a soft glow turns around the stop button.
+- Format the message with ⌘B, ⌘I, ⌘E (code), ⌘K (link), ⇧⌘X, ⇧⌘C (code block), ⇧⌘L (list) or the Aa menu; your messages show the styles.
 - Chat settings in three tabs (Display, Assistant, General) in an opaque panel, so every setting stays visible; the last tab opened comes back.
 - Option to keep the screen on while an answer is in progress (a macOS power assertion released when the answer ends), optionally only on the power adapter.
 - Simple mode by default and Advanced mode for technical details; light and dark appearance following the system; accent and secondary colors; a color per composer option; clearer clickable elements.

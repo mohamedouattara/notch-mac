@@ -152,6 +152,7 @@ enum CodexBrowser {
 
         private var sessionID: String?
         private var held = false
+        private var tabCount = 0
         private var capturing = false
         private var nextCapture: (URL, (String?, String?) -> Void)?
 
@@ -178,10 +179,23 @@ enum CodexBrowser {
             guard held, !capturing else { nextCapture = (file, done); return }
             capturing = true
             call("browser_tabs", ["action": "list"]) { [weak self] tabs in
-                // "- 0: (current) [Title](https://…)"
-                let current = tabs?.split(separator: "\n").first { $0.contains("(current)") }
+                guard let self else { return }
+                // "- 0: (current) [Title](https://…)", one line per tab of the agent's group.
+                let lines = tabs?.split(separator: "\n").filter { $0.contains("](") } ?? []
+                // Each client of the server has its own current tab: when Codex opens a new tab, Notch's session
+                // stays on the old one and the preview would freeze. Follow the newest tab when the count grows.
+                if lines.count > self.tabCount, lines.count > 1, lines.last?.contains("(current)") == false {
+                    self.tabCount = lines.count
+                    self.call("browser_tabs", ["action": "select", "index": lines.count - 1]) { _ in
+                        self.capturing = false
+                        self.capture(to: file, done: done)
+                    }
+                    return
+                }
+                self.tabCount = lines.count
+                let current = lines.first { $0.contains("(current)") }
                     .flatMap { $0.firstMatch(of: #/\(current\) \[(.*)\]\((.*)\)/#) }
-                self?.call("browser_take_screenshot", ["type": "jpeg"]) { result in
+                self.call("browser_take_screenshot", ["type": "jpeg"]) { [weak self] result in
                     guard let self else { return }
                     var shown = false
                     // The server saves the screenshot under its working folder and gives the relative path.

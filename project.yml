@@ -28,7 +28,7 @@ targets:
         NSAudioCaptureUsageDescription: "Notch reads the audio your Mac plays to draw the spectrum bars of the media player. Nothing is recorded or sent."
         NSMicrophoneUsageDescription: "In assistant mode, Notch listens while you hold the shortcut, to understand what you ask. Nothing is recorded."
         NSSpeechRecognitionUsageDescription: "In assistant mode, Notch turns what you say into text, on your Mac when possible."
-        NSAppleEventsUsageDescription: "Notch ramène au premier plan l'onglet du terminal d'une session Claude Code."
+        NSAppleEventsUsageDescription: "Notch ramène au premier plan l'onglet du terminal d'une session Claude Code, ou l'onglet Chrome qu'un agent utilise."
         CFBundleURLTypes:
           - CFBundleURLName: com.mohamedouattara.Notch
             CFBundleURLSchemes: [notch]

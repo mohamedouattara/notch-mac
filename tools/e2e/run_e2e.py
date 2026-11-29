@@ -375,6 +375,16 @@ def test_keep_screen_on():
             defaults(k, None) if v == "" else defaults(k, "true" if v == "1" else "false", "-bool")
 
 
+def test_claude_browser_view():
+    """Claude in Chrome: the answer shows the page from its screenshot, with the address of the tab it acted on."""
+    new_chat()
+    ask("Ouvre https://example.com puis clique sur « Learn more ». Donne le titre de la page finale.",
+        agent="claudeCode", model="sonnet", web=0, terminal=0, browser=1)
+    m = last(answered())
+    assert "iana.org" in m.get("browserView", ""), (m.get("browserView"), m["tools"])
+    return f"preview of {m['browserView']}"
+
+
 def test_delete_project_with_chats():
     ids = []
     for question in ("Réponds seulement : un.", "Réponds seulement : deux."):
@@ -675,7 +685,7 @@ def test_delete_cleans_up():
 TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mid_conversation, test_web_search_trace, test_browser_read_claude,
          test_browser_click_needs_approval, test_terminal_needs_approval, test_agent_switch_keeps_context,
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
-         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
+         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_claude_browser_view, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
          test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_clipboard_offer_appears_then_folds,
          test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_project_instructions, test_assistant_autonomy, test_queue_and_steer, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
 

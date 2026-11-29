@@ -146,6 +146,13 @@ struct ChatView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Bubble(message: message, typing: chat.state == .waiting && isLast)
                                     .environment(\.artifactsLive, isLast || message.id == chat.messages.last(where: { $0.role == .assistant })?.id)
+                                // As in Claude and ChatGPT: while the agent works, a line under its answer says what it is
+                                // doing and for how long, so a pause in the text never looks like a finished answer.
+                                if isLast, chat.state == .waiting, message.role == .assistant, chat.depth == .quick, !chat.engineRunning {
+                                    WorkingLine(activity: chat.activity, since: message.date)
+                                        .padding(.top, message.text.isEmpty ? 0 : 4)
+                                        .transition(.opacity)
+                                }
                                 if message.role == .assistant, (!message.text.isEmpty || message.images?.isEmpty == false),
                                    !(chat.state == .waiting && isLast) {
                                     MessageFooter(message: message, isLast: isLast, chat: chat)
@@ -174,7 +181,7 @@ struct ChatView: View {
     }
 
     @ViewBuilder private var statusViews: some View {
-            if let activity = chat.activity {
+            if let activity = chat.activity, chat.depth != .quick || chat.engineRunning || chat.state != .waiting {
                 if chat.depth != .quick || chat.engineRunning {
                     HStack(spacing: 6) {
                         AgentPair(active: chat.state == .waiting)
@@ -490,6 +497,14 @@ struct ChatView: View {
                             else { send() }
                             return .handled
                         }
+                        .onKeyPress(phases: .down) { press in
+                            // ⌘B, ⌘I, ⌘E, ⌘K, ⇧⌘X, ⇧⌘C, ⇧⌘L: Markdown formatting of the selection.
+                            guard press.modifiers.contains(.command), !press.modifiers.contains(.option),
+                                  let c = press.characters.lowercased().first,
+                                  let style = MarkdownInput.Style.matching(c, shift: press.modifiers.contains(.shift))
+                            else { return .ignored }
+                            return MarkdownInput.apply(style) ? .handled : .ignored
+                        }
                         .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
                             let items = paletteItems
                             guard !items.isEmpty, !draft.contains("\n") else { return .ignored }
@@ -508,6 +523,19 @@ struct ChatView: View {
                             return .handled
                         }
                         .padding(.vertical, 3)
+                    Menu {
+                        ForEach(MarkdownInput.Style.allCases) { style in
+                            Button { focused = true; MarkdownInput.apply(style) } label: {
+                                Label(style.shortcut.map { "\(style.title)  \($0)" } ?? style.title, systemImage: style.symbol)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "textformat").font(.system(size: 13, weight: .medium)).foregroundStyle(.ink.opacity(0.5))
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .padding(.bottom, 7)
+                    .help(L("Format the text (Markdown)"))
+                    .accessibilityLabel(L("Format"))
                     // Send, or stop while an answer is being written (as in current chat apps).
                     Button { chat.state == .waiting ? chat.stop() : send() } label: {
                         Image(systemName: chat.state == .waiting ? "stop.circle.fill" : "arrow.up.circle.fill")
@@ -515,6 +543,7 @@ struct ChatView: View {
                             .contentTransition(.symbolEffect(.replace))
                             .foregroundStyle(chat.state == .waiting ? .ink.opacity(0.85)
                                              : draft.isEmpty ? .ink.opacity(0.3) : Color.notchAccent)
+                            .background { if chat.state == .waiting { WorkingRing().frame(width: 36, height: 36) } }
                     }
                     .buttonStyle(.notch)
                     .disabled((draft.isEmpty && document == nil && pendingImages.isEmpty && chat.state != .waiting) || fileLoading)
@@ -858,6 +887,12 @@ struct AttachmentThumbnail: View {
 }
 
 struct Bubble: View {
+    /// The user's message with its Markdown styles (bold, italic, code, links); plain text when it does not parse.
+    static func userText(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(text)
+    }
+
     let message: ChatMessage
     let typing: Bool
     @Environment(\.chatTextSize) private var size
@@ -886,7 +921,7 @@ struct Bubble: View {
                             }
                         }
                     }
-                    Text(message.text + (message.clipboard != nil ? "\n📋 " + L("clipboard attached") : ""))
+                    Text(Self.userText(message.text + (message.clipboard != nil ? "\n📋 " + L("clipboard attached") : "")))
                         .font(.system(size: size))
                         .lineSpacing(ChatTypography.lineSpacing(size))
                         .lineLimit(message.quickAction == nil ? nil : 3)
@@ -901,8 +936,6 @@ struct Bubble: View {
             VStack(alignment: .leading, spacing: 7) {
                 if let notice = message.switchNotice { SwitchNotice(text: notice) }
                 if let view = message.browserView { BrowserViewCard(view: view, live: true) }
-                Image(systemName: "ellipsis").symbolEffect(.variableColor.iterative, options: .repeating, isActive: !Motion.reduced)
-                    .font(.system(size: 14, weight: .bold)).foregroundStyle(.ink.opacity(0.7)).padding(.vertical, 4)
             }
         } else {
             VStack(alignment: .leading, spacing: 7) {
@@ -1271,5 +1304,57 @@ struct TokenChip: View {
         .foregroundStyle(alert != nil ? Color.notchWarning : .ink.opacity(0.4))
         .help(alert ?? String(format: L("Read %@ (%@ from the cache) · wrote %@"), tokens.input.formatted(), tokens.cached.formatted(),
                                 tokens.output.formatted()))
+    }
+}
+
+/// Under the answer being written: a small spinner, the current step with a sweeping highlight, and the time spent.
+/// Only exists while the agent works; the one-second clock stops with it.
+struct WorkingLine: View {
+    let activity: String?
+    let since: Date
+    @Environment(\.chatTextSize) private var size
+
+    var body: some View {
+        HStack(spacing: 8) {
+            WorkingRing(lineWidth: 1.8, glow: false).frame(width: 13, height: 13)
+            ShimmerText(text: activity ?? L("Working…"), size: max(12, size - 2)).id(activity)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let seconds = max(0, Int(context.date.timeIntervalSince(since)))
+                Text(seconds < 60 ? "\(seconds) s" : "\(seconds / 60) min \(seconds % 60) s")
+                    .font(.system(size: max(11, size - 3)).monospacedDigit())
+                    .foregroundStyle(.ink.opacity(0.4))
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: activity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(activity ?? L("Working…"))
+    }
+}
+
+/// A soft ring of the accent and secondary colors turning around a control while the chat works (the stop button,
+/// the working line). Still, as a plain ring, when the system asks to reduce motion.
+struct WorkingRing: View {
+    var lineWidth: CGFloat = 2.2
+    var glow = true
+    @State private var angle: Double = 0
+
+    var body: some View {
+        let gradient = AngularGradient(colors: [Color.notchAccent.opacity(0), Color.notchAccent, Color.notchSecondary,
+                                                Color.notchAccent.opacity(0)], center: .center)
+        ZStack {
+            Circle().stroke(Color.notchAccent.opacity(0.15), lineWidth: lineWidth)
+            Circle().stroke(gradient, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(angle))
+            if glow {
+                Circle().stroke(gradient, lineWidth: lineWidth * 2.5)
+                    .rotationEffect(.degrees(angle))
+                    .blur(radius: 5).opacity(0.7)
+            }
+        }
+        .allowsHitTesting(false)
+        .onAppear {
+            guard !Motion.reduced else { return }
+            withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) { angle = 360 }
+        }
     }
 }

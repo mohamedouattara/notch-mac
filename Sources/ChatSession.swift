@@ -1137,7 +1137,17 @@ final class ChatSession: ObservableObject {
         let file = BrowserView.file(conversation, message)
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard (try? data.write(to: file, options: .atomic)) != nil else { return }
-        messages[i].browserView = BrowserView(conversation: conversation, message: message, title: nil, page: lastBrowserPage)
+        // "Tab Context: - Executed on tabId: 12 - Available tabs: • tabId 12: "Title" ("https://…")": the tab shown.
+        let text = blocks.compactMap { $0["text"] as? String }.joined(separator: "\n")
+        var title: String?, page = lastBrowserPage
+        if let tab = text.firstMatch(of: #/Executed on tabId: (\d+)/#)?.1,
+           let line = text.split(separator: "\n").first(where: { $0.contains("tabId \(tab):") }),
+           let match = line.firstMatch(of: #/tabId \d+: "(.*)" \("(.*)"\)/#) {
+            title = String(match.1) == String(match.2) ? nil : String(match.1)
+            page = String(match.2)
+            lastBrowserPage = page
+        }
+        messages[i].browserView = BrowserView(conversation: conversation, message: message, title: title, page: page)
     }
 
     private func recordToolOutput(id: String, _ output: String) {
@@ -1270,6 +1280,11 @@ final class ChatSession: ObservableObject {
             prompt += """
              You can act on the user's Mac (macOS, zsh) by running shell commands. The user approves every command in the notch before it runs, and may deny it: then do not retry it, say what you could not do. Your working directory is a scratch folder; the user's home is \(home), so use absolute paths. Say in one short sentence what you are about to do, then run one command at a time. Prefer safe, reversible commands. Never use sudo, never delete or overwrite data, and never change system settings unless the user explicitly asked for it. When done, report the result briefly.
             """
+        }
+        if turn?.browser == true, agent == .claudeCode {
+            // Notch shows the page in the answer from Claude in Chrome's screenshots: one per page change keeps the
+            // user's live view current without flooding the conversation with images.
+            prompt += " The user follows your browsing in a live view built from your screenshots: after you open a page or do an action that changes it (click, typing, submitting), take one screenshot with the computer tool (action screenshot) before going on. One per change, never several in a row."
         }
         if turn?.browser == true, agent == .codex {
             prompt += " You drive the user's own Chrome with the notch_browser tools (Playwright): navigate, take a snapshot to read the page, then click or type on elements from the snapshot. It is the user's browser, with their tabs and sign-ins: never close tabs you did not open. Within this conversation the tab you used before stays open and current: carry on in it (navigate it to the next page) rather than opening a new tab. Open a new tab only for a page unrelated to the ones already open, or when you need to keep a page while viewing another."

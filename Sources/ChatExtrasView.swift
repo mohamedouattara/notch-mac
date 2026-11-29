@@ -151,6 +151,54 @@ struct ModelUsageView: View {
     }
 }
 
+/// Brings forward the Chrome tab the agent is using instead of opening the page again in a new tab.
+@MainActor
+enum ChromeTabs {
+    static func show(_ url: URL) {
+        if focus(url) { return }
+        NSWorkspace.shared.open(url)   // the tab was closed, or Chrome is not the browser in use
+    }
+
+    /// The tab whose address is this page (ignoring a final slash and the fragment): selected, its window in front.
+    private static func focus(_ url: URL) -> Bool {
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome").first != nil else { return false }
+        func key(_ s: String) -> String {
+            var t = s.components(separatedBy: "#").first ?? s
+            while t.hasSuffix("/") { t.removeLast() }
+            return t
+        }
+        let wanted = key(url.absoluteString).replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let script = """
+        on norm(u)
+            set AppleScript's text item delimiters to "#"
+            set u to text item 1 of u
+            set AppleScript's text item delimiters to ""
+            repeat while u ends with "/"
+                set u to text 1 thru -2 of u
+            end repeat
+            return u
+        end norm
+        tell application "Google Chrome"
+            repeat with w in windows
+                set i to 0
+                repeat with t in tabs of w
+                    set i to i + 1
+                    if my norm(URL of t) is "\(wanted)" then
+                        set active tab index of w to i
+                        set index of w to 1
+                        activate
+                        return "ok"
+                    end if
+                end repeat
+            end repeat
+        end tell
+        return "none"
+        """
+        var error: NSDictionary?
+        return NSAppleScript(source: script)?.executeAndReturnError(&error).stringValue == "ok"
+    }
+}
+
 /// The page the agent is using in the browser, in its answer: the user follows along without switching to Chrome.
 /// Updated after each action of the agent (no polling); "Live" while the answer runs.
 struct BrowserViewCard: View {
@@ -177,10 +225,10 @@ struct BrowserViewCard: View {
                         .symbolEffect(.pulse, options: .repeating, isActive: !Motion.reduced)
                 }
                 if let page = view.page, let url = URL(string: page) {
-                    Button { NSWorkspace.shared.open(url) } label: { Image(systemName: "arrow.up.right.square") }
+                    Button { ChromeTabs.show(url) } label: { Image(systemName: "arrow.up.right.square") }
                         .buttonStyle(.plain).foregroundStyle(.ink.opacity(0.6))
-                        .help(L("Open this page in the browser"))
-                        .accessibilityLabel(L("Open this page in the browser"))
+                        .help(L("Show this tab in Chrome"))
+                        .accessibilityLabel(L("Show this tab in Chrome"))
                 }
             }
             .padding(.horizontal, 10).frame(height: 30)

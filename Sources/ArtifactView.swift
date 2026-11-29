@@ -328,6 +328,11 @@ enum ArtifactViewer {
         present(ImageViewerContent(url: url), title: url.lastPathComponent)
     }
 
+    /// A Markdown or text file, read in Notch with the chat's typography.
+    static func show(document url: URL) {
+        present(DocumentViewerContent(url: url), title: url.lastPathComponent)
+    }
+
     private static func present<Content: View>(_ content: Content, title: String) {
         if let window {
             window.contentView = NSHostingView(rootView: content)
@@ -358,6 +363,51 @@ enum ArtifactViewer {
         while FileManager.default.fileExists(atPath: url.path) { url = downloads.appendingPathComponent("\(base) \(n).\(ext)"); n += 1 }
         let content = kind == .svg ? code : kind.page(code, dark: false)
         return (try? Data(content.utf8).write(to: url, options: .withoutOverwriting)) != nil ? url : nil
+    }
+}
+
+private struct DocumentViewerContent: View {
+    let url: URL
+    @State private var text: String?
+    @AppStorage(ChatTypography.key) private var textSize = ChatTypography.standard
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "doc.text").foregroundStyle(Color.notchSecondary)
+                Text(url.lastPathComponent).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Spacer()
+                Button { NSWorkspace.shared.open(url) } label: { Label(L("Open with the default app"), systemImage: "arrow.up.forward.app") }
+                    .buttonStyle(.notch)
+                Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: { Label(L("Show in Finder"), systemImage: "folder") }
+                    .buttonStyle(.notch)
+            }
+            .font(.system(size: 12, weight: .medium))
+            .padding(.leading, 80).padding(.trailing, 14).frame(height: 38)
+            Divider()
+            ScrollView {
+                Group {
+                    if let text {
+                        if ["md", "markdown"].contains(url.pathExtension.lowercased()) { MarkdownView(text: text) }
+                        else { Text(text).font(.system(size: textSize - 1, design: .monospaced)).textSelection(.enabled) }
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .frame(maxWidth: ChatTypography.columnWidth(textSize), alignment: .leading)
+                .padding(24)
+                .frame(maxWidth: .infinity)
+            }
+            .environment(\.chatTextSize, textSize)
+            .environment(\.openURL, InlineLinks.openAction)
+        }
+        .frame(minWidth: 480, minHeight: 320)
+        .background(Color.islandBackground)
+        .task(id: url) {
+            text = await Task.detached(priority: .userInitiated) {
+                (try? String(contentsOf: url, encoding: .utf8)) ?? L("This file could not be read as text.")
+            }.value
+        }
     }
 }
 

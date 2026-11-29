@@ -418,9 +418,37 @@ enum InlineLinks {
         return URL(fileURLWithPath: p)
     }
 
+    /// A file or folder named by the agent: Notch shows what it can (visuals, images, Markdown and text), macOS
+    /// opens the rest with its default app, a folder opens in the Finder. A relative path is read from the agents'
+    /// working folder; a path that no longer exists reveals the closest existing folder.
+    @MainActor static func openLocal(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: "<> "))
+        let expanded = (trimmed as NSString).expandingTildeInPath
+        var target = expanded.hasPrefix("/") ? URL(fileURLWithPath: expanded)
+                                             : CLIRunner.workspace.appendingPathComponent(expanded)
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: target.path, isDirectory: &isFolder) else {
+            while !FileManager.default.fileExists(atPath: target.path), target.path != "/" { target.deleteLastPathComponent() }
+            NSWorkspace.shared.activateFileViewerSelecting([target])
+            return
+        }
+        let ext = target.pathExtension.lowercased()
+        if isFolder.boolValue { NSWorkspace.shared.open(target) }
+        else if ["svg", "html", "htm"].contains(ext) { ArtifactViewer.show(file: target) }
+        else if ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"].contains(ext) { ArtifactViewer.show(image: target) }
+        else if ["md", "markdown", "txt", "text"].contains(ext) { ArtifactViewer.show(document: target) }
+        else { NSWorkspace.shared.open(target) }
+    }
+
     /// Handles the Finder links of the chat; other links open as usual.
     static let openAction = OpenURLAction { url in
         if let local = localVisual(url) { ArtifactViewer.show(file: local); return .handled }
+        // A Markdown link to a file of this Mac (`[notes](</Users/…/a b.md>)`, `[notes](poc/notes.md)`, file://…):
+        // handed as is to macOS, a link without a scheme fails ("The application can't be opened. -50").
+        if url.isFileURL || url.scheme == nil {
+            MainActor.assumeIsolated { openLocal(url.path.removingPercentEncoding ?? url.path) }
+            return .handled
+        }
         guard url.scheme == fileScheme,
               let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "path" })?.value
         else { return .systemAction }

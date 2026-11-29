@@ -379,6 +379,8 @@ private let frenchStrings: [String: String] = [
         "Screen": "Écran",
         "General": "Général",
         "Working…": "En cours…",
+        "Open with the default app": "Ouvrir avec l’app par défaut",
+        "This file could not be read as text.": "Ce fichier n’a pas pu être lu comme du texte.",
         "Bold": "Gras",
         "Italic": "Italique",
         "Strikethrough": "Barré",

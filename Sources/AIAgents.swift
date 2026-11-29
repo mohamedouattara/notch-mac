@@ -195,14 +195,14 @@ final class CLIRunner {
 
     /// Conversation avec Codex : un appel par message, en reprenant la session (`codex exec resume`).
     func runCodexChat(text: String, model: String, resume: String?, web: Bool = false, terminal: Bool = false, browser: Bool = false,
-                      effort: String? = nil, imageFolder: URL? = nil, images: [URL] = [],
+                      browserServer: URL? = nil, effort: String? = nil, imageFolder: URL? = nil, images: [URL] = [],
                       onThread: @escaping (String) -> Void,
                       onText: @escaping (String) -> Void, onTool: ((ToolTrace) -> Void)? = nil,
                       onUsage: ((TokenCounts) -> Void)? = nil,
                       onThinking: ((String) -> Void)? = nil,
                       onFinish: @escaping (String?) -> Void) {
-        run(agent: .codex, model: model, instructions: "", input: text, web: web, terminal: terminal, browser: browser, effort: effort,
-            codexResume: resume, onThread: onThread, imageFolder: imageFolder, images: images, onText: onText,
+        run(agent: .codex, model: model, instructions: "", input: text, web: web, terminal: terminal, browser: browser, browserServer: browserServer,
+            effort: effort, codexResume: resume, onThread: onThread, imageFolder: imageFolder, images: images, onText: onText,
             onTool: onTool, onUsage: onUsage, onThinking: onThinking, onFinish: onFinish)
     }
 
@@ -211,7 +211,7 @@ final class CLIRunner {
     /// `terminal` (Codex chat only) lets the agent run commands on the Mac, each one approved by the user in the chat
     /// through a `PreToolUse` hook (`tools/codex-approval`), which denies when Notch gives no answer.
     func run(agent: AIAgent, model: String, instructions: String, input: String, web: Bool = false, terminal: Bool = false,
-             browser: Bool = false, effort: String? = nil,
+             browser: Bool = false, browserServer: URL? = nil, effort: String? = nil,
              codexResume: String? = nil,
              onThread: ((String) -> Void)? = nil,
              imageFolder: URL? = nil, images: [URL] = [], trackUsage: Bool = true,
@@ -263,10 +263,17 @@ final class CLIRunner {
             if !chat { args += ["--ephemeral"] }
             args += ["-c", web ? "web_search=\"live\"" : "web_search=\"disabled\""]
             args += CodexConfig.lightweightOverrides()
-            if browser, let node = Self.executable("node"), FileManager.default.fileExists(atPath: Self.browserMCP.path) {
+            func toml(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
+            if browser, let browserServer {
+                // The conversation's own browser server (CodexBrowser): the tab Codex used in the previous turn is
+                // still connected, so it carries on in it instead of opening a new tab group.
+                args += ["-c", "mcp_servers.notch_browser.url=" + toml(browserServer.absoluteString),
+                         "-c", "mcp_servers.notch_browser.startup_timeout_sec=60",
+                         "-c", "mcp_servers.notch_browser.default_tools_approval_mode=\"approve\""]
+            } else if browser, let node = Self.executable("node"), FileManager.default.fileExists(atPath: Self.browserMCP.path) {
                 // Codex's own browser works only inside the Codex app: in Notch it drives the user's Chrome (same
                 // browser, tabs and sign-ins as Claude in Chrome) through Playwright MCP and its Chrome extension.
-                func toml(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
+                // Fallback when the conversation's server could not start: this server lives for one turn only.
                 let mcpArgs = [Self.browserMCP.path, "--extension"]
                 args += ["-c", "mcp_servers.notch_browser.command=" + toml(node),
                          "-c", "mcp_servers.notch_browser.args=[" + mcpArgs.map(toml).joined(separator: ",") + "]",

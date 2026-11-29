@@ -1221,7 +1221,7 @@ final class ChatSession: ObservableObject {
             """
         }
         if turn?.browser == true, agent == .codex {
-            prompt += " You drive the user's own Chrome with the notch_browser tools (Playwright): navigate, take a snapshot to read the page, then click or type on elements from the snapshot. It is the user's browser, with their tabs and sign-ins: never close tabs you did not open."
+            prompt += " You drive the user's own Chrome with the notch_browser tools (Playwright): navigate, take a snapshot to read the page, then click or type on elements from the snapshot. It is the user's browser, with their tabs and sign-ins: never close tabs you did not open. Within this conversation the tab you used before stays open and current: carry on in it (navigate it to the next page) rather than opening a new tab. Open a new tab only for a page unrelated to the ones already open, or when you need to keep a page while viewing another."
         }
         if turn?.browser == true {
             prompt += " You can use the user's web browser with your browser tools: open and read pages, and when the user asks, click, type and fill forms. Reading runs freely; every action that clicks, types, sends or runs a script waits for the user's approval in the notch, and may be denied: then do not retry it. Say in one short sentence what you are about to do. Never enter passwords or payment details, never confirm a purchase, a payment, a deletion or a message to someone without the user's explicit instruction in this conversation; stop and ask instead. When done, report what you did and what you found, with the page links."
@@ -1428,10 +1428,27 @@ final class ChatSession: ObservableObject {
             folder = nil
             prompt = systemPrompt(web: web, terminal: terminal) + "\n\n" + text
         }
+        let browser = folder == nil && turn?.browser == true
+        if browser {
+            // The conversation's browser server keeps Codex in the same Chrome tab from one turn to the next.
+            CodexBrowser.endpoint(for: conversation) { [weak self] server in
+                guard let self, self.attemptID == id, self.state == .waiting else { return }
+                self.launchCodex(id: id, prompt: prompt, web: web, terminal: terminal, browser: true, browserServer: server,
+                                 folder: folder, attachments: attachments)
+            }
+        } else {
+            launchCodex(id: id, prompt: prompt, web: web, terminal: terminal, browser: false, browserServer: nil,
+                        folder: folder, attachments: attachments)
+        }
+    }
+
+    private func launchCodex(id: UUID, prompt: String, web: Bool, terminal: Bool, browser: Bool, browserServer: URL?,
+                             folder: URL?, attachments: [URL]) {
+        let conversation = conversationID
         let runner = CLIRunner()
         codexRunner = runner
         runner.runCodexChat(text: prompt, model: model, resume: sessionID, web: folder == nil && web,
-                            terminal: folder == nil && terminal, browser: folder == nil && turn?.browser == true,
+                            terminal: folder == nil && terminal, browser: browser, browserServer: browserServer,
                             effort: effort.argument, imageFolder: folder, images: attachments,
                             onThread: { [weak self] thread in DispatchQueue.main.async {
                                 guard let self, self.attemptID == id else { return }

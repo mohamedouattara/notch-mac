@@ -86,7 +86,7 @@ Each tool has its own color in the composer when it is on.
 
 - **Web** lets the agent search and read pages, and cite its sources. Answers take longer (about 10 to 15 s instead of 3 to 5 s).
 - **Terminal** lets the agent run shell commands on your Mac. Every command is shown in full before it runs, with **Deny**, **Allow**, **Allow for this chat** and **Always allow** (a rule you can review in the settings; risky commands never become rules). An unanswered request is denied after 10 minutes.
-- **Browser** lets the agent use your own Chrome: Claude in Chrome for Claude Code, Playwright MCP in extension mode for Codex (`./install.sh --browser`). Reading pages runs freely; clicking, typing, sending forms and running scripts wait for approval.
+- **Browser** lets the agent use your own Chrome: Claude in Chrome for Claude Code, Playwright MCP in extension mode for Codex (`./install.sh --browser`). Within a conversation, Codex keeps working in the same tab; a new conversation opens its own. Reading pages runs freely; clicking, typing, sending forms and running scripts wait for approval.
 - When Notch refuses a call by itself (a rule, a timeout, a tool that is off), the chat says so and never presents it as your refusal.
 
 Claude Code runs with `--permission-prompt-tool stdio` and sends each permission request to Notch. Codex runs behind a `PreToolUse` hook (`tools/codex-approval`) that asks Notch and denies when Notch gives no clear answer.

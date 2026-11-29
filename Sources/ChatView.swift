@@ -69,12 +69,17 @@ struct ChatView: View {
                             onClipboardAsk: { attach = true; focused = true; ClipboardWatcher.shared.dismiss() })
             } else {
                 messageList
-                statusViews
-                if !slashCommands.isEmpty {
-                    SlashSuggestions(commands: slashCommands, selection: selection) { run($0, rest: "") }
+                // The composer follows the reading column (its text lines up with the messages), not the window.
+                VStack(spacing: 8) {
+                    statusViews
+                    if !slashCommands.isEmpty {
+                        SlashSuggestions(commands: slashCommands, selection: selection) { run($0, rest: "") }
+                    }
+                    queuedStrip
+                    inputBar
                 }
-                queuedStrip
-                inputBar
+                .frame(maxWidth: ChatTypography.columnWidth(textSize, columnWidth) + 24)
+                .frame(maxWidth: .infinity)
             }
         }
         .environment(\.chatTextSize, textSize)
@@ -871,7 +876,14 @@ struct Bubble: View {
                     }
                     if let images = message.images, !images.isEmpty {
                         HStack(spacing: 4) {
-                            ForEach(images) { image in AttachmentThumbnail(url: image.url, size: 64) }
+                            ForEach(images) { image in
+                                Button { ArtifactViewer.show(image: image.url) } label: {
+                                    AttachmentThumbnail(url: image.url, size: 64)
+                                }
+                                .buttonStyle(.plain)
+                                .help(String(format: L("Open %@"), image.url.lastPathComponent))
+                                .accessibilityLabel(String(format: L("Open %@"), image.url.lastPathComponent))
+                            }
                         }
                     }
                     Text(message.text + (message.clipboard != nil ? "\n📋 " + L("clipboard attached") : ""))

@@ -320,7 +320,15 @@ enum ArtifactViewer {
     }
 
     static func show(kind: ArtifactKind, code: String, title: String) {
-        let content = ArtifactViewerContent(kind: kind, code: code, title: title) { window?.close() }
+        present(ArtifactViewerContent(kind: kind, code: code, title: title) { window?.close() }, title: title)
+    }
+
+    /// An image of the conversation (attached or generated), full size in Notch's viewer.
+    static func show(image url: URL) {
+        present(ImageViewerContent(url: url), title: url.lastPathComponent)
+    }
+
+    private static func present<Content: View>(_ content: Content, title: String) {
         if let window {
             window.contentView = NSHostingView(rootView: content)
             window.title = title
@@ -350,6 +358,45 @@ enum ArtifactViewer {
         while FileManager.default.fileExists(atPath: url.path) { url = downloads.appendingPathComponent("\(base) \(n).\(ext)"); n += 1 }
         let content = kind == .svg ? code : kind.page(code, dark: false)
         return (try? Data(content.utf8).write(to: url, options: .withoutOverwriting)) != nil ? url : nil
+    }
+}
+
+private struct ImageViewerContent: View {
+    let url: URL
+    @State private var image: NSImage?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "photo").foregroundStyle(Color.notchSecondary)
+                Text(url.lastPathComponent).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                if let image {
+                    Text("\(Int(image.size.width)) × \(Int(image.size.height))")
+                        .font(.system(size: 11)).foregroundStyle(.ink.opacity(0.6))
+                }
+                Spacer()
+                Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
+                    Label(L("Show in Finder"), systemImage: "folder")
+                }
+                .buttonStyle(.notch)
+            }
+            .font(.system(size: 12, weight: .medium))
+            .padding(.leading, 80).padding(.trailing, 14).frame(height: 38)
+            Divider()
+            Group {
+                if let image {
+                    Image(nsImage: image).resizable().interpolation(.high).scaledToFit().padding(12)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(minWidth: 480, minHeight: 320)
+        .background(Color.islandBackground)
+        .task(id: url) {
+            image = await Task.detached(priority: .userInitiated) { NSImage(contentsOf: url) }.value
+        }
     }
 }
 

@@ -14,15 +14,18 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 
 - Render SVG, Mermaid, Vega-Lite and HTML blocks, and `.svg` or `.html` files written by the agent, live in the chat inside a sealed web view (Content Security Policy, no file access, non-persistent store, no navigation).
 - Show an animated card while a visual is being written; open it full size in a Notch window; save it to Downloads in one click. Only the last answer renders live.
+- Open any image of the conversation (attached or generated) full size in Notch's viewer with one click.
 
 ### Assistant mode and tools
 
 - Add assistant mode: hold ⌃⌥Space and speak, or type; autonomy Always ask (default), Safe by default or Full access; destructive commands always wait for approval. Turning it on turns on web, terminal and browser, and any tool can be kept out.
 - Let agents use the user's own Chrome (Claude in Chrome; Codex through Playwright MCP in extension mode).
+- Keep Codex in the same Chrome tab for the whole conversation instead of opening a new tab group at every turn; a new conversation gets its own tab. The browser connection stops 15 minutes after the last browser turn or when Notch quits.
 - Add "Always allow" rules, never for risky commands. Explain rejections made by Notch instead of attributing them to the user.
 
 ### Interface
 
+- The composer follows the width of the reading column instead of the window.
 - Simple mode by default and Advanced mode for technical details; light and dark appearance following the system; accent and secondary colors; a color per composer option; clearer clickable elements.
 - Clipboard and screenshot offers, ⌃⌥S capture and ⌘V paste of a screenshot; reading aloud with the system voice; dictation.
 - Projects with shared instructions, summarized titles, auto-organize, and deletion that lists and removes everything a chat produced.

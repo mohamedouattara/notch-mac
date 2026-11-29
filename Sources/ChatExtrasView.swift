@@ -158,12 +158,16 @@ struct ChatImagePreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            ChatImageView(url: artifact.url)
-                .frame(maxWidth: 480).frame(height: 210)
-                .clipShape(RoundedRectangle(cornerRadius: 9))
-                .accessibilityLabel(artifact.name)
+            Button { ArtifactViewer.show(image: artifact.url) } label: {
+                ChatImageView(url: artifact.url)
+                    .frame(maxWidth: 480).frame(height: 210)
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+            }
+            .buttonStyle(.plain)
+            .help(String(format: L("Open %@"), artifact.name))
+            .accessibilityLabel(String(format: L("Open %@"), artifact.name))
             HStack(spacing: 12) {
-                Button { NSWorkspace.shared.open(artifact.url) } label: {
+                Button { ArtifactViewer.show(image: artifact.url) } label: {
                     Label(artifact.name, systemImage: "arrow.up.right.square").lineLimit(1)
                 }
                 Spacer(minLength: 4)

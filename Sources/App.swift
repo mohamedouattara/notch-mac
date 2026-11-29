@@ -118,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         NowPlayingService.shared.stop()
+        CodexBrowser.stopAll()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

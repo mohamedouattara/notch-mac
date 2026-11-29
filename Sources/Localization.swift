@@ -375,6 +375,7 @@ private let frenchStrings: [String: String] = [
         "Delete…": "Supprimer…",
         "Will be deleted": "Sera supprimé",
         "Show in Finder": "Afficher dans le Finder",
+        "Open %@": "Ouvrir %@",
         "Kept": "Conservé",
         "Will be moved to the Trash": "Sera mis à la corbeille",
         "Delete permanently": "Supprimer définitivement",

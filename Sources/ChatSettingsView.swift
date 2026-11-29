@@ -37,7 +37,7 @@ struct ChatSettingsView: View {
                 }
                 Text(mode == .simple ? L("Plain words and the essentials. Switch to Advanced for windows, tokens and effort.")
                                      : L("Every detail: usage windows, tokens and cache, reasoning effort, all models."))
-                    .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26)
+                    .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26).fixedSize(horizontal: false, vertical: true)
             }
             section(L("Assistant mode"), "waveform") {
                 row(L("Like Siri"), "mic.fill") {
@@ -56,7 +56,7 @@ struct ChatSettingsView: View {
                         }
                     }
                     Text(L("Turned on with assistant mode. Untick a tool to keep it out of the assistant's reach."))
-                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26)
+                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26).fixedSize(horizontal: false, vertical: true)
                     row(L("Autonomy"), "lock.shield") {
                         Picker("", selection: $autonomy) { ForEach(AssistantAutonomy.allCases) { Text($0.title).tag($0) } }
                             .pickerStyle(.segmented).labelsHidden().frame(width: 300)
@@ -170,23 +170,24 @@ struct ChatSettingsView: View {
                 }
             }
             section(L("Screen"), "display") {
-                row(L("While an answer is in progress"), "sun.max") {
-                    Toggle(L("Keep the screen on"), isOn: $keepScreenOn).toggleStyle(.switch).controlSize(.mini)
+                row(L("Stay on"), "sun.max") {
+                    Toggle(L("While an answer is in progress"), isOn: $keepScreenOn).toggleStyle(.switch).controlSize(.mini)
                         .onChange(of: keepScreenOn) { _, _ in KeepAwake.refresh() }
                 }
                 if keepScreenOn {
-                    row(L("Only on power adapter"), "powerplug") {
-                        Toggle("", isOn: $keepScreenOnPowerOnly).toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                    row(L("Battery"), "powerplug") {
+                        Toggle(L("Only on power adapter"), isOn: $keepScreenOnPowerOnly).toggleStyle(.switch).controlSize(.mini)
                             .onChange(of: keepScreenOnPowerOnly) { _, _ in KeepAwake.refresh() }
                     }
                     Text(L("The screen stays on until the answer ends, then sleeps as usual. Closing the lid still puts the Mac to sleep."))
                         .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             section(L("Approvals"), "checkmark.shield") {
                 if rules.rules.isEmpty {
                     Text(L("No command is always allowed. Use « Always allow » on an approval card."))
-                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26)
+                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26).fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(rules.rules, id: \.self) { rule in
                     HStack(spacing: 8) {
@@ -235,7 +236,8 @@ struct ChatSettingsView: View {
                 else if let symbol { Image(systemName: symbol).foregroundStyle(Color.notchAccent.opacity(0.85)) }
             }
             .frame(width: 18)
-            Text(title).font(.system(size: 12)).frame(width: 96, alignment: .leading)
+            Text(title).font(.system(size: 12)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                .frame(width: 104, alignment: .leading)
             control()
             Spacer(minLength: 0)
         }

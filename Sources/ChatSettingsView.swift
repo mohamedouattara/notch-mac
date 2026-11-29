@@ -25,6 +25,8 @@ struct ChatSettingsView: View {
     @AppStorage(ClipboardOffer.enabledKey) private var clipboardOffer = true
     @AppStorage(AnswerLanguage.key) private var answerLanguage = AnswerLanguage.auto
     @AppStorage(ClipboardOffer.secondsKey) private var clipboardSeconds = 10.0
+    @AppStorage(KeepAwake.enabledKey) private var keepScreenOn = false
+    @AppStorage(KeepAwake.powerOnlyKey) private var keepScreenOnPowerOnly = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -165,6 +167,20 @@ struct ChatSettingsView: View {
                         }
                         .pickerStyle(.segmented).labelsHidden().frame(width: 180)
                     }
+                }
+            }
+            section(L("Screen"), "display") {
+                row(L("While an answer is in progress"), "sun.max") {
+                    Toggle(L("Keep the screen on"), isOn: $keepScreenOn).toggleStyle(.switch).controlSize(.mini)
+                        .onChange(of: keepScreenOn) { _, _ in KeepAwake.refresh() }
+                }
+                if keepScreenOn {
+                    row(L("Only on power adapter"), "powerplug") {
+                        Toggle("", isOn: $keepScreenOnPowerOnly).toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                            .onChange(of: keepScreenOnPowerOnly) { _, _ in KeepAwake.refresh() }
+                    }
+                    Text(L("The screen stays on until the answer ends, then sleeps as usual. Closing the lid still puts the Mac to sleep."))
+                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26)
                 }
             }
             section(L("Approvals"), "checkmark.shield") {

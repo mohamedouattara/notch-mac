@@ -27,6 +27,7 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 ### Interface
 
 - The composer follows the width of the reading column instead of the window.
+- Option to keep the screen on while an answer is in progress (a macOS power assertion released when the answer ends), optionally only on the power adapter.
 - Simple mode by default and Advanced mode for technical details; light and dark appearance following the system; accent and secondary colors; a color per composer option; clearer clickable elements.
 - Clipboard and screenshot offers, ⌃⌥S capture and ⌘V paste of a screenshot; reading aloud with the system voice; dictation.
 - Projects with shared instructions, summarized titles, auto-organize, and deletion that lists and removes everything a chat produced.

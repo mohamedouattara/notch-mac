@@ -180,7 +180,9 @@ final class ChatSession: ObservableObject {
     enum State: Equatable { case idle, waiting, failed(String) }
 
     @Published private(set) var messages: [ChatMessage] = []
-    @Published private(set) var state: State = .idle
+    @Published private(set) var state: State = .idle {
+        didSet { if (state == .waiting) != (oldValue == .waiting) { KeepAwake.chatWorking(state == .waiting) } }
+    }
     @Published private(set) var label = ""
     /// Saved in history. True by default, as in ChatGPT or Claude; false = ephemeral conversation, erased when closed.
     @Published private(set) var kept = true

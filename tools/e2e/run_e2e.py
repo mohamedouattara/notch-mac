@@ -346,6 +346,35 @@ def test_codex_browser_same_tab():
     return f"same tab on the second turn · preview {shown[0]} · {len(servers)} browser server(s)"
 
 
+def test_keep_screen_on():
+    """With the option on, an answer holds a display-sleep assertion, released when it ends."""
+    def held():
+        out = subprocess.run(["pmset", "-g", "assertions"], capture_output=True, text=True).stdout
+        return "Notch: an answer is in progress" in out
+    saved = {k: subprocess.run(["defaults", "read", DOMAIN, k], capture_output=True, text=True).stdout.strip()
+             for k in ("keepScreenOnWhileWorking", "keepScreenOnPowerOnly")}
+    try:
+        defaults("keepScreenOnWhileWorking", "true", "-bool")
+        defaults("keepScreenOnPowerOnly", "false", "-bool")
+        new_chat()
+        ask("Écris trois phrases sur les marées.", **HAIKU, **PLAIN)
+        seen = False
+        for _ in range(40):
+            if held():
+                seen = True
+                break
+            if idle(chat()): break
+            time.sleep(0.25)
+        answered()
+        time.sleep(0.5)
+        assert seen, "no assertion while the answer ran"
+        assert not held(), "assertion still held after the answer"
+        return "held during the answer, released after"
+    finally:
+        for k, v in saved.items():
+            defaults(k, None) if v == "" else defaults(k, "true" if v == "1" else "false", "-bool")
+
+
 def test_delete_project_with_chats():
     ids = []
     for question in ("Réponds seulement : un.", "Réponds seulement : deux."):
@@ -646,7 +675,7 @@ def test_delete_cleans_up():
 TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mid_conversation, test_web_search_trace, test_browser_read_claude,
          test_browser_click_needs_approval, test_terminal_needs_approval, test_agent_switch_keeps_context,
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
-         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
+         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
          test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_clipboard_offer_appears_then_folds,
          test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_project_instructions, test_assistant_autonomy, test_queue_and_steer, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
 

@@ -14,8 +14,12 @@ Notch is one chat for your two AI subscriptions on the Mac. Ask once: Notch pick
 
 The notch started as a "Dynamic Island" for the Mac; it is still how Notch tells you what needs your attention, with event-driven updates and limited background work.
 
+[![Watch the 20-second launch video](docs/media/notch-launch.jpg)](docs/media/notch-launch.mp4)
+
+*20-second tour: a usage limit hit mid-answer, Codex taking over, a live chart in the chat, a command waiting for approval. [Watch the video](docs/media/notch-launch.mp4).*
+
 > [!NOTE]
-> Notch is a personal project. It is built and signed locally with a free Apple developer team and is not distributed on the Mac App Store.
+> Notch is open source (MIT) and welcomes contributions: see [CONTRIBUTING.md](CONTRIBUTING.md). It is built and signed locally with your own Apple developer team (a free one works) and is not distributed on the Mac App Store.
 
 ![Notch: agent approvals, live activities, app notifications and power events in the notch](docs/media/notch-hero.gif)
 
@@ -24,6 +28,21 @@ Several agents asking at once stack in the folded island with a counter; allow o
 ![Notch with two Claude Code sessions asking for a permission, one allowed and one denied](docs/media/notch-agents.gif)
 
 **Everything AI in Notch runs through the Claude Code and Codex CLIs installed on your Mac, with your Claude and ChatGPT subscriptions. No API key, no credits.**
+
+### What's new since 0.3
+
+| Feature | What you get |
+|---|---|
+| Never stuck on usage limits | At 95 % of a window, or when a limit hits mid-answer, the other agent continues with the context, the tools used, the images and a handoff brief written at 85 %. A visible notice says why. When both are limited, the message waits for the reset |
+| Usage at a glance | Both agents' 5-hour and weekly windows in the header, with countdowns matching the CLIs and a refresh button; tokens per answer in Advanced mode |
+| Visual artifacts | SVG, Mermaid, Vega-Lite and HTML answers render live in the chat (hover, tooltips), with an animated card while they are written, a full-size viewer and one-click save to Downloads |
+| Assistant mode | Hold ⌃⌥Space and speak, or type: the assistant turns on web, terminal and browser (you can keep any of them out) and asks before acting, with three autonomy levels |
+| Your own browser | The agents can use your Chrome (Claude in Chrome; Codex through Playwright MCP in extension mode). Reading is free, clicking and typing wait for approval |
+| Queue and steer | Return queues a message while an answer runs; ⌘Return steers the answer in progress |
+| Clipboard and screenshots | Notch offers actions when you copy text or an image or take a screenshot; ⌃⌥S captures an area; ⌘V pastes a ⌘⇧4 screenshot |
+| Simple and Advanced modes | Plain words by default; Advanced shows windows, tokens, effort and every model |
+| Projects and clean deletion | Chats grouped by project with shared instructions; deleting a chat lists and removes everything it produced |
+| Reading aloud and dictation | Answers read with the macOS system voice (can be a Siri voice); dictation in the composer |
 
 ### What's new in 0.3
 
@@ -52,6 +71,7 @@ Several agents asking at once stack in the folded island with a counter; allow o
 9. [How does Notch stay energy efficient?](#9-how-does-notch-stay-energy-efficient)
 10. [What are the known limitations?](#10-what-are-the-known-limitations)
 11. [How are the chat modes evaluated?](#11-how-are-the-chat-modes-evaluated)
+12. [How can I contribute?](#12-how-can-i-contribute)
 
 ---
 
@@ -82,6 +102,7 @@ It also offers **quick AI actions** on the clipboard and a **quick chat**, both 
 - A Mac with macOS 14 (Sonoma) or later. Macs without a notch get a pill drawn at the top of the screen.
 - Xcode, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) and an Apple developer team (a free team works; set `DEVELOPMENT_TEAM` in `project.yml`).
 - Optional: [Claude Code](https://docs.claude.com/en/docs/claude-code) and/or [Codex CLI](https://github.com/openai/codex), signed in with your subscription, for agent tracking, quick actions and chat.
+- Optional, for the Browser tool with Codex: Node.js and the Playwright MCP Bridge extension in Chrome (`./install.sh --browser`).
 
 ### Build and install
 
@@ -224,27 +245,75 @@ From a script or a keyboard shortcut tool: `notch ai summarize | rephrase | tran
 
 ### Chat
 
-Click the idle notch, choose **Open chat**, or press **⌃⌥Space**. The first screen shows up to five saved conversations. The chat supports **Return** to send, **Option–Return** for a new line, **⌘1–3** to switch between Quick, Verified and Debate, and **Esc** to close.
+Click the idle notch, choose **Open chat**, or press **⌃⌥Space**. The chat opens on its home: one field asks a question, searches your saved chats, or takes a `/` command. It can also live in its own window with a Dock icon (detach button in the header).
 
-- **Resize the chat** by dragging its lower-right corner. The header’s resize menu also offers step-by-step adjustment, **Maximize chat**, and **Reset chat size**. Notch remembers your size and fits it to the display.
-- **Quick actions** beside the message field can summarize, rephrase, translate or explain the draft, last answer or clipboard. Notch adds the result to the conversation. Each action uses one agent and leaves the draft intact.
+| Key | Action |
+|---|---|
+| **Return** | Send. While an answer runs: queue the message |
+| **⌘Return** | While an answer runs: steer it with this message |
+| **⇧Return** or **⌥Return** | New line |
+| **⌘1**, **⌘2**, **⌘3** | Quick, Verified (one agent checks the other), Debate |
+| **⌘N** or **⌘K** | New conversation |
+| **⌃⌥S** | Screenshot of an area or a window, added to the message |
+| **Esc** | Close |
 
-- **Model** lets you pick a Claude Code or Codex model and its reasoning effort for Quick chat. Changes apply to the next message in the same conversation. Notch reuses the current agent session when possible and sends the conversation transcript when switching between CLIs.
-- **Model usage** shows input, output and cached tokens by model for requests made through Notch since launch. Claude Code updates from streaming usage events. Codex updates after each turn. The popover also shows the latest subscription usage windows the CLIs reported.
-- **Attach a file** reads a local text file, CSV, code or a PDF with selectable text and includes the extracted text with your message. Image-only and locked PDFs cannot be read. The extracted text is kept locally if you save the chat.
-- **Create an image** runs a Codex turn with a dedicated output folder. Images and animated GIFs appear below the reply when Codex supplies a valid file. Select the filename to open it or **Download** to save the original file.
-- **Usage limits** switch Quick chat to the other installed CLI on demand. Verified, Debate and Second Opinion pause with a reason while either agent is unavailable. The **Model** menu lets you retry two-agent modes after access returns. There are no background quota checks.
-- **Code blocks** use syntax highlighting for common languages once the answer finishes. The copy button preserves the original text.
+#### Conversations
+
+- **History is kept by default**, as in ChatGPT or Claude. Click **Ephemeral** for a conversation erased when closed, including the agent's own session file.
+- **Projects** group conversations and give both agents the same instructions. **Organize** sorts chats into projects (interface only: nothing moves on disk).
+- **Deleting** a chat first lists what it produced (session files, attachments, generated files) and removes it cleanly.
+- **Titles** are short summaries written by a model.
+- **Language**: answers follow the language set in the settings, or the language of your message.
+
+#### Tools: web, terminal, browser
+
+Each tool has its own color in the composer when it is on.
+
+- **Web** lets the agent search and read pages, and cite its sources. Answers take longer (about 10 to 15 s instead of 3 to 5 s).
+- **Terminal** lets the agent run shell commands on your Mac. Every command is shown in full before it runs, with **Deny**, **Allow**, **Allow for this chat** and **Always allow** (a rule you can review in the settings; risky commands never become rules). An unanswered request is denied after 10 minutes.
+- **Browser** lets the agent use your own Chrome: Claude in Chrome for Claude Code, Playwright MCP in extension mode for Codex (`./install.sh --browser`). Reading pages runs freely; clicking, typing, sending forms and running scripts wait for approval.
+- When Notch refuses a call by itself (a rule, a timeout, a tool that is off), the chat says so and never presents it as your refusal.
+
+Claude Code runs with `--permission-prompt-tool stdio` and sends each permission request to Notch. Codex runs behind a `PreToolUse` hook (`tools/codex-approval`) that asks Notch and denies when Notch gives no clear answer.
+
+#### Assistant mode
+
+Turn it on in the settings or from the **+** menu. Hold **⌃⌥Space**, speak, release: Notch transcribes (macOS speech recognition), acts and answers aloud. Typed messages get the same treatment while the mode is on.
+
+- Turning the mode on turns on **web, terminal and browser**. Turn one off (in the composer or in **Settings › Assistant mode › Tools**) to keep it out of the assistant's reach; turning the mode off restores your previous choice.
+- **Autonomy**: *Always ask* (default: every action waits for you), *Safe by default* (reads, opens and ordinary commands run; deleting, sending, buying, installing or changing settings wait), *Full access* (everything runs except obviously destructive commands such as `sudo`, `rm -rf /` or disk formatting, which are always blocked).
+- Each message carries the current date and time, so the agent can answer "what time is it?" or plan relative to today.
+
+#### Visual artifacts
+
+When an answer contains a ```` ```svg ````, ```` ```mermaid ````, ```` ```vega-lite ```` or ```` ```html ```` block, or the agent writes a `.svg` or `.html` file, Notch shows it live in the conversation, as Claude does.
+
+- While the visual is being written, an animated card replaces the raw code.
+- Each card offers **Code / Preview**, **Expand**, **Full screen in Notch** and **Save to Downloads** (no dialog, nothing opens elsewhere). Links to a local `.svg` or `.html` file open in Notch too.
+- **Security**: the preview runs in a sealed web view: a strict Content Security Policy, no file access, no network except the pinned chart libraries (Mermaid 10.9.1, Vega 5.25.0, Vega-Lite 5.16.3, Vega-Embed 6.24.0 from jsDelivr), a non-persistent data store, no navigation; links open in your browser.
+- **Energy**: only the last answer renders live; older visuals show a **Show the preview** button.
+
+#### Never stuck on usage limits
+
+- At **85 %** of a usage window, the agent writes a short handoff brief.
+- At **95 %**, or when a limit hits in the middle of an answer, the other agent takes over at the same level, with the conversation, the tools used, the images, the partial answer and the brief. A notice in the chat says that the model switched and why.
+- When the first agent's window resets, Notch returns to it.
+- When both are limited, your message waits for the next reset (**Stop** cancels it).
+- Both agents' 5-hour and weekly windows are in the header, with countdowns matching the CLIs. Codex is read in real time from its logs (FSEvents); Claude from its stream, the refresh button and an optional status-line relay (`tools/configure-claude-statusline.py`).
+
+#### Clipboard, screenshots, files and voice
+
+- **Clipboard**: when you copy text or an image, Notch offers matching actions for a few seconds (adjustable, can be turned off). The clipboard is read once per second only while this option is on, and never while the screen is locked.
+- **Screenshots**: ⌃⌥S or the composer button; ⌘V pastes a ⌘⇧4 screenshot; Notch offers to use a screenshot right after you take it.
+- **Drop to analyze**: drag images or files onto the notch or into the chat. Up to four images per message; text, CSV, code and PDF files are read as text.
+- **Create an image** runs Codex with a dedicated output folder.
+- **Read aloud** uses the macOS system voice (choose a Siri voice in *Accessibility › Spoken Content* for the most natural result). **Dictation** uses macOS dictation.
+
+#### Simple and Advanced modes
+
+Simple mode (default) uses plain words and shows the essentials. Advanced mode shows usage windows, tokens and cache, reasoning effort, the reasoning itself and every model. The appearance (light, dark or system), text size, font, width, bubble and accent colors are in the settings.
 
 [Watch the English chat demo with a SQL code block and a follow-up in French](docs/media/notch-chat.gif).
-
-- **Ephemeral by default:** when you close the chat, nothing is kept, including the agent's own session file.
-- **Keep** (bookmark button, *Garder*) saves the conversation, including attachments and generated images, locally. Reopen it from the chat start screen, **History** or **Menu > Saved conversations**.
-- **History** is kept by default. Click **Ephemeral** for a conversation that is erased when closed. Control–Option–Space reopens the last conversation if you closed it less than 30 minutes ago; otherwise the chat opens on its home, where the field searches your saved chats as you type and lists them by day (pin, rename and delete on hover). Command–N or Command–K starts a new conversation.
-- **Drop to analyze**: drag images or files onto the notch (the chat opens) or into the chat. Up to four images per message, shown as thumbnails before sending; text, CSV, code and PDF files are read as text. Images are answered in Quick mode.
-- **Commands**: type `/` in the field (`/new`, `/web`, `/terminal`, `/quick`, `/verified`, `/debate`, `/ephemeral`, `/image`, `/summarize`, `/rephrase`, `/translate`, `/explain`, or their French names). `/translate Hello` translates the text; without text, quick actions use the clipboard.
-- **Web** (globe button) lets the agent search the web and read pages, and asks it to cite its sources. It is off by default because answers take longer (about 10 to 15 s instead of 3 to 5 s); while the agent searches, the island shows *Recherche sur le web…*. Turning it on or off during a conversation restarts the agent session with the same context. With the web on, the task level is at least *Standard*.
-- **Terminal** (terminal button) lets the agent act on your Mac by running shell commands. It is off by default. Every command is shown in full in the chat before it runs, with **Deny**, **Allow** and **Allow for this chat**. A request left unanswered for 10 minutes is denied, and stopping or closing the chat denies what is pending. Claude Code runs in manual permission mode and sends each prompt to Notch (`--permission-prompt-tool stdio`); Claude Code still runs read-only commands such as `ls` or `cat` without asking. Codex runs without its sandbox but behind a `PreToolUse` hook (`codex-approval`, installed by `install.sh`) that asks Notch and denies when Notch gives no clear answer. Terminal applies to Quick answers only, not to quick actions, images, Verified or Debate.
 
 Where saved conversations are stored:
 
@@ -264,13 +333,13 @@ From a script: `notch ask "your question"`.
 | Agent | Account | Notes |
 |---|---|---|
 | **Automatic** (default) | Claude subscription | The right model for the task, then the fastest (chapter 7) |
-| Claude Code | Claude subscription | `claude -p`, no hooks, no tools, empty working directory |
-| Codex | ChatGPT subscription | `codex exec`, read-only, no MCP servers or plugins, about twice as slow |
+| Claude Code | Claude subscription | `claude -p` in stream-json mode, one persistent session per conversation; tools only when you turn them on |
+| Codex | ChatGPT subscription | `codex exec` with resume; tools only when you turn them on, behind the approval hook |
 | Anthropic API | Pay-as-you-go API key | Optional; key stored in the macOS keychain, created at [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys) |
 
 The agent button in the AI bar cycles Automatic → Claude Code → Codex. Defaults and per-agent models are in **Menu > Intelligence**.
 
-**In summary:** your subscriptions answer, in a sandboxed context, only when you ask.
+**In summary:** your subscriptions answer, with the tools you turned on, and every action on your Mac waits for your approval unless you chose otherwise.
 
 ---
 
@@ -345,6 +414,13 @@ Use `notch media` to check whether the spectrum is active. `notch media spectrum
 - App notifications need Full Disk Access, and Notch cannot reply to them (macOS has no API for that); clicking opens the app.
 - Third-party apps cannot draw on the macOS lock screen: Notch relays important events as standard notifications instead.
 - Activities live in memory: they are lost when Notch restarts (SysMon republishes its persistent activities every 5 minutes).
+- Mermaid and Vega-Lite previews need the network once to load their pinned libraries; SVG and HTML previews work offline.
+- Claude's usage share is known after a Claude answer or a refresh; without the optional status-line relay it is not updated while you work in the terminal.
+- With a free Apple developer team the signature expires after 7 days: run `./install.sh` again.
+
+## 12. How can I contribute?
+
+Contributions are welcome: bug reports, ideas, translations, documentation and code. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the setup, the checks to run and the rules that keep Notch light and safe, and [SECURITY.md](SECURITY.md) to report a vulnerability privately.
 
 ## 11. How are the chat modes evaluated?
 
@@ -363,24 +439,31 @@ python3 eval/run_eval.py --resume eval/results/run-20261126-2029.json
 
 ```
 Sources/
-  App.swift               Entry point, bus routing
-  ActivityBus.swift       HTTP/1.1 server on a Unix socket (event-driven, deferred replies)
-  Activity.swift          Activity model and store (visibility, expiry)
-  ActivityStyle.swift     Event kinds, icons, colors, native app icons
-  Island.swift            Notch shape, fixed panel, hover sensor, animations
-  IslandView.swift        Island, rows, AI bar, AI result
-  ChatView.swift          Chat, global shortcut, keyable panel
-  ChatSession.swift       Persistent Claude Code session, Codex resume, saved conversations
-  ClaudeCodeAdapter.swift Claude Code hooks and permission requests
-  CodexAdapter.swift      Codex notify events
-  AIActions.swift         Quick actions, Anthropic API client (optional), keychain
-  AIAgents.swift          Agents, models, Codex and Claude Code runners
-  TaskRouter.swift        Task level rating
-  LatencyBench.swift      Latency measurements and fastest model
-  AppMenu.swift           Menu bar menu
-tools/notch               Command-line tool for the bus
-tools/codex-relay         Codex notify relay
-tools/make_icon.swift     Icon generator
+  App.swift                 Entry point, bus routes
+  ActivityBus.swift         HTTP/1.1 server on a Unix socket (event-driven, deferred replies)
+  Activity*.swift           Activity model, store, styles
+  Island.swift, IslandView  Notch shape, panel, hover, animations, rows
+  ChatSession.swift         Conversations, agent sessions, approvals, queue, handoff, usage-limit switching
+  ChatView.swift            Chat interface, composer, global shortcuts
+  ChatWindow.swift          Detached chat window
+  ChatHandoff.swift         Context transfer between agents (tool traces, brief)
+  AIAgents.swift            Claude Code and Codex runners, models
+  TaskRouter.swift          Task level rating and model choice
+  ModelUsage.swift          Usage windows read from both CLIs
+  UsagePressure.swift       When to switch agents and when to come back
+  ArtifactView.swift        Live visual artifacts (sealed web view)
+  Markdown.swift            Markdown, code highlighting, links
+  AssistantMode.swift       Assistant mode, autonomy, push-to-talk
+  ApprovalRules.swift       "Always allow" rules
+  ClipboardCard.swift       Clipboard and screenshot offers
+  Theme.swift               Palette, accent and secondary colors, button style
+  Localization.swift        English source strings and the French table
+tools/notch                 Command-line tool for the bus
+tools/codex-relay           Codex notify relay
+tools/codex-approval        Codex PreToolUse approval hook
+tools/check-runtime.sh      Runtime checks without any model call
+tools/e2e/run_e2e.py        End-to-end tests through the bus (calls the CLIs)
+eval/                       Benchmark of the chat modes
 ```
 
 See [docs/API.md](docs/API.md) for the bus reference and [CHANGELOG.md](CHANGELOG.md) for the version history.

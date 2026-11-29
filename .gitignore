@@ -4,3 +4,8 @@
 DerivedData/
 .DS_Store
 build/
+__pycache__/
+brag-output/
+tools/e2e/results/
+eval/results/run-*
+!eval/results/run-20261126-2029.*

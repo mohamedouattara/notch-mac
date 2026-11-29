@@ -4,6 +4,29 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 
 ## [Unreleased]
 
+### Chat that never stops
+
+- Switch to the other agent at 95 % of a usage window or when a limit hits mid-answer, with the conversation, tool traces, images, the partial answer and a handoff brief written at 85 %; show a notice; return after the reset; queue the message until the reset when both agents are limited.
+- Show both agents' 5-hour and weekly windows in the header with countdowns and a refresh button; read Codex usage in real time from its logs and Claude usage from its stream (optional status-line relay).
+- Queue messages while an answer runs (Return) and steer the answer in progress (⌘Return). Shift–Return inserts a new line.
+
+### Visual artifacts
+
+- Render SVG, Mermaid, Vega-Lite and HTML blocks, and `.svg` or `.html` files written by the agent, live in the chat inside a sealed web view (Content Security Policy, no file access, non-persistent store, no navigation).
+- Show an animated card while a visual is being written; open it full size in a Notch window; save it to Downloads in one click. Only the last answer renders live.
+
+### Assistant mode and tools
+
+- Add assistant mode: hold ⌃⌥Space and speak, or type; autonomy Always ask (default), Safe by default or Full access; destructive commands always blocked. Turning it on turns on web, terminal and browser, and any tool can be kept out.
+- Let agents use the user's own Chrome (Claude in Chrome; Codex through Playwright MCP in extension mode).
+- Add "Always allow" rules, never for risky commands. Explain rejections made by Notch instead of attributing them to the user.
+
+### Interface
+
+- Simple mode by default and Advanced mode for technical details; light and dark appearance following the system; accent and secondary colors; a color per composer option; clearer clickable elements.
+- Clipboard and screenshot offers, ⌃⌥S capture and ⌘V paste of a screenshot; reading aloud with the system voice; dictation.
+- Projects with shared instructions, summarized titles, auto-organize, and deletion that lists and removes everything a chat produced.
+
 ### Efficiency
 
 - Learn model latency from user requests and drop the four automatic benchmark probes that could run when opening the chat.

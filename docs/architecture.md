@@ -23,7 +23,7 @@ Notch is one SwiftUI app with no third-party Swift dependency. The diagram shows
   <img alt="Architecture of Notch: the Claude Code and Codex CLIs and your subscriptions at the top; inside Notch, the chat lane (agent runners, usage reader, chat session, chat and artifact views) and the attention lane (activity bus, activity store, island view); you at the bottom." src="media/architecture-light.svg">
 </picture>
 
-*Follow the numbers: 1 to 6 for a chat message (purple), A to C for what the notch shows (teal). The legend under the diagram explains each step.*
+*You ask in the chat (purple); Notch sends your message to Claude Code or Codex, and one takes over when the other reaches its usage limit. The notch (teal) shows agent requests and the activities of extensions (orange): separate apps such as SysMon or your own scripts. The legend is under the diagram.*
 
 It has four parts:
 
@@ -48,6 +48,8 @@ How a chat message travels:
 ---
 
 ## 2. How do I publish my own activities?
+
+An **extension** is a separate app or script that uses Notch to show its activities. SysMon, which reports battery and power events, is one; your build or deploy scripts can be others. Extensions are not part of Notch: they only talk to its bus.
 
 Use the `notch` tool or any HTTP client able to use a Unix socket:
 

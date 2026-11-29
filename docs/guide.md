@@ -142,7 +142,7 @@ Removing a conversation from the history (or clearing the history from the menu)
 - With Claude Code, one session stays open during the conversation, so follow-up messages do not pay the start-up time again. It is closed after 5 minutes without a message.
 
 > [!NOTE]
-> To keep the screen on during a long answer, turn on **Settings › Screen › Keep the screen on**. The screen stays on until the answer ends, then sleeps as usual; with **Only on power adapter** (on by default), it applies only while the Mac is plugged in. Closing the lid still puts the Mac to sleep.
+> To keep the screen on during a long answer, turn on **Settings › General › Screen › While an answer is in progress**. The screen stays on until the answer ends, then sleeps as usual; with **Only on power adapter** (on by default), it applies only while the Mac is plugged in. Closing the lid still puts the Mac to sleep.
 
 From a script: `notch ask "your question"`.
 

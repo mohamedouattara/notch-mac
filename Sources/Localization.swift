@@ -377,6 +377,7 @@ private let frenchStrings: [String: String] = [
         "Show in Finder": "Afficher dans le Finder",
         "Open %@": "Ouvrir %@",
         "Screen": "Écran",
+        "General": "Général",
         "Stay on": "Rester allumé",
         "Battery": "Batterie",
         "While an answer is in progress": "Pendant une réponse",

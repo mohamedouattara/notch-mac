@@ -27,196 +27,209 @@ struct ChatSettingsView: View {
     @AppStorage(ClipboardOffer.secondsKey) private var clipboardSeconds = 10.0
     @AppStorage(KeepAwake.enabledKey) private var keepScreenOn = false
     @AppStorage(KeepAwake.powerOnlyKey) private var keepScreenOnPowerOnly = true
+    /// The settings come in three tabs, so the panel stays short; the last one opened comes back.
+    @AppStorage("chatSettingsTab") private var tab = SettingsTab.display
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            section(L("Mode"), "person.crop.circle") {
-                row(L("Display"), "eye") {
-                    Picker("", selection: $mode) { ForEach(UIMode.allCases) { Text($0.title).tag($0) } }
-                        .pickerStyle(.segmented).labelsHidden().frame(width: 200)
-                }
-                Text(mode == .simple ? L("Plain words and the essentials. Switch to Advanced for windows, tokens and effort.")
-                                     : L("Every detail: usage windows, tokens and cache, reasoning effort, all models."))
-                    .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26).fixedSize(horizontal: false, vertical: true)
+            Picker("", selection: $tab) {
+                ForEach(SettingsTab.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
             }
-            section(L("Assistant mode"), "waveform") {
-                row(L("Like Siri"), "mic.fill") {
-                    Toggle(L("Hold ⌃⌥Space and speak"), isOn: $assistantOn).toggleStyle(.switch).controlSize(.mini)
+            .pickerStyle(.segmented).labelsHidden()
+            switch tab {
+            case .display:
+                section(L("Mode"), "person.crop.circle") {
+                    row(L("Display"), "eye") {
+                        Picker("", selection: $mode) { ForEach(UIMode.allCases) { Text($0.title).tag($0) } }
+                            .pickerStyle(.segmented).labelsHidden().frame(width: 200)
+                    }
+                    Text(mode == .simple ? L("Plain words and the essentials. Switch to Advanced for windows, tokens and effort.")
+                                         : L("Every detail: usage windows, tokens and cache, reasoning effort, all models."))
+                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26).fixedSize(horizontal: false, vertical: true)
                 }
-                if assistantOn {
-                    row(L("Tools"), "wrench.and.screwdriver") {
-                        HStack(spacing: 10) {
-                            ForEach(AssistantTool.allCases) { tool in
-                                Toggle(isOn: Binding(get: { _ = assistantExcluded; return AssistantMode.uses(tool) },
-                                                     set: { chat.setAssistantTool(tool, $0) })) {
-                                    Label(tool.title.capitalized, systemImage: tool.symbol)
+                section(L("Text"), "textformat") {
+                    row(L("Size"), "textformat.size") {
+                        HStack(spacing: 8) {
+                            Button { ChatTypography.step(-1) } label: { Image(systemName: "textformat.size.smaller") }
+                                .help(L("Smaller text (⌘−)"))
+                            Text("\(Int(ChatTypography.clamp(textSize))) pt").monospacedDigit().frame(width: 44)
+                            Button { ChatTypography.step(1) } label: { Image(systemName: "textformat.size.larger") }
+                                .help(L("Larger text (⌘+)"))
+                            Button { ChatTypography.reset() } label: { Label(L("Default"), systemImage: "arrow.uturn.backward") }.disabled(textSize == ChatTypography.standard)
+                        }
+                    }
+                    row(L("Font"), "character") {
+                        Picker("", selection: $font) { ForEach(ChatFont.allCases) { Text($0.shortTitle).tag($0) } }
+                            .pickerStyle(.segmented).labelsHidden()
+                    }
+                    row(L("Reading width"), "arrow.left.and.right.text.vertical") {
+                        Picker("", selection: $columnWidth) { ForEach(ChatWidth.allCases) { Text($0.shortTitle).tag($0) } }
+                            .pickerStyle(.segmented).labelsHidden()
+                    }
+                }
+                section(L("Appearance"), "paintpalette") {
+                    row(L("Color"), "paintbrush") {
+                        HStack(spacing: 8) {
+                            ForEach(AccentChoice.allCases) { choice in
+                                Button { accent = choice } label: {
+                                    Circle().fill(choice.color).frame(width: 18, height: 18)
+                                        .overlay(Circle().strokeBorder(.white, lineWidth: accent == choice ? 2 : 0))
+                                        .overlay(Circle().strokeBorder(choice.color, lineWidth: accent == choice ? 1 : 0).padding(-3))
                                 }
-                                .toggleStyle(.checkbox)
+                                .buttonStyle(.notch).help(choice.title).accessibilityLabel(choice.title)
                             }
                         }
                     }
-                    Text(L("Turned on with assistant mode. Untick a tool to keep it out of the assistant's reach."))
-                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26).fixedSize(horizontal: false, vertical: true)
-                    row(L("Autonomy"), "lock.shield") {
-                        Picker("", selection: $autonomy) { ForEach(AssistantAutonomy.allCases) { Text($0.title).tag($0) } }
-                            .pickerStyle(.segmented).labelsHidden().frame(width: 300)
-                    }
-                    Text(autonomy.detail).font(.system(size: 11))
-                        .foregroundStyle(autonomy == .full ? Color.notchWarning : .secondary)
-                        .fixedSize(horizontal: false, vertical: true).padding(.leading, 26)
-                }
-            }
-            section(L("Answers"), "character.bubble") {
-                row(L("Language"), "globe") {
-                    Picker("", selection: $answerLanguage) { ForEach(AnswerLanguage.allCases) { Text($0.title).tag($0) } }
-                        .labelsHidden().frame(width: 200)
-                }
-            }
-            section(L("Reading aloud"), "speaker.wave.2") {
-                row(L("Voice"), "person.wave.2") {
-                    Picker("", selection: $speechVoice) {
-                        Text(L("macOS system voice (can be Siri)")).tag(Speech.systemVoice)
-                        Text(L("Best installed voice")).tag("")
-                        ForEach(Speech.goodVoices, id: \.identifier) { v in
-                            Text("\(v.name) · \(v.language)" + (v.quality == .premium ? " · Premium" : "")).tag(v.identifier)
+                    row(L("Theme"), "circle.lefthalf.filled") {
+                        Picker("", selection: $appearance) {
+                            ForEach(IslandAppearance.allCases) { Label($0.shortTitle, systemImage: $0.symbol).tag($0) }
                         }
+                            .pickerStyle(.segmented).labelsHidden()
                     }
-                    .labelsHidden().frame(width: 220)
-                }
-                HStack {
-                    Spacer().frame(width: 26)
-                    Text(L("The most natural: choose a Siri voice as macOS system voice (Accessibility › Spoken Content › System voice), or download a Premium voice there."))
-                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Button(L("Open macOS settings")) {
-                        let urls = ["x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent",
-                                    "x-apple.systempreferences:com.apple.preference.universalaccess"]
-                        for raw in urls { if let url = URL(string: raw), NSWorkspace.shared.open(url) { break } }
+                    row(L("Your messages"), "bubble.right") {
+                        Picker("", selection: $bubbleStyle) { ForEach(ChatBubbleStyle.allCases) { Text($0.shortTitle).tag($0) } }
+                            .pickerStyle(.segmented).labelsHidden()
                     }
                 }
-            }
-            section(L("Text"), "textformat") {
-                row(L("Size"), "textformat.size") {
-                    HStack(spacing: 8) {
-                        Button { ChatTypography.step(-1) } label: { Image(systemName: "textformat.size.smaller") }
-                            .help(L("Smaller text (⌘−)"))
-                        Text("\(Int(ChatTypography.clamp(textSize))) pt").monospacedDigit().frame(width: 44)
-                        Button { ChatTypography.step(1) } label: { Image(systemName: "textformat.size.larger") }
-                            .help(L("Larger text (⌘+)"))
-                        Button { ChatTypography.reset() } label: { Label(L("Default"), systemImage: "arrow.uturn.backward") }.disabled(textSize == ChatTypography.standard)
+            case .assistant:
+                section(L("Assistant mode"), "waveform") {
+                    row(L("Like Siri"), "mic.fill") {
+                        Toggle(L("Hold ⌃⌥Space and speak"), isOn: $assistantOn).toggleStyle(.switch).controlSize(.mini)
                     }
-                }
-                row(L("Font"), "character") {
-                    Picker("", selection: $font) { ForEach(ChatFont.allCases) { Text($0.shortTitle).tag($0) } }
-                        .pickerStyle(.segmented).labelsHidden()
-                }
-                row(L("Reading width"), "arrow.left.and.right.text.vertical") {
-                    Picker("", selection: $columnWidth) { ForEach(ChatWidth.allCases) { Text($0.shortTitle).tag($0) } }
-                        .pickerStyle(.segmented).labelsHidden()
-                }
-            }
-            section(L("Appearance"), "paintpalette") {
-                row(L("Color"), "paintbrush") {
-                    HStack(spacing: 8) {
-                        ForEach(AccentChoice.allCases) { choice in
-                            Button { accent = choice } label: {
-                                Circle().fill(choice.color).frame(width: 18, height: 18)
-                                    .overlay(Circle().strokeBorder(.white, lineWidth: accent == choice ? 2 : 0))
-                                    .overlay(Circle().strokeBorder(choice.color, lineWidth: accent == choice ? 1 : 0).padding(-3))
+                    if assistantOn {
+                        row(L("Tools"), "wrench.and.screwdriver") {
+                            HStack(spacing: 10) {
+                                ForEach(AssistantTool.allCases) { tool in
+                                    Toggle(isOn: Binding(get: { _ = assistantExcluded; return AssistantMode.uses(tool) },
+                                                         set: { chat.setAssistantTool(tool, $0) })) {
+                                        Label(tool.title.capitalized, systemImage: tool.symbol)
+                                    }
+                                    .toggleStyle(.checkbox)
+                                }
                             }
-                            .buttonStyle(.notch).help(choice.title).accessibilityLabel(choice.title)
+                        }
+                        Text(L("Turned on with assistant mode. Untick a tool to keep it out of the assistant's reach."))
+                            .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26).fixedSize(horizontal: false, vertical: true)
+                        row(L("Autonomy"), "lock.shield") {
+                            Picker("", selection: $autonomy) { ForEach(AssistantAutonomy.allCases) { Text($0.title).tag($0) } }
+                                .pickerStyle(.segmented).labelsHidden().frame(width: 300)
+                        }
+                        Text(autonomy.detail).font(.system(size: 11))
+                            .foregroundStyle(autonomy == .full ? Color.notchWarning : .secondary)
+                            .fixedSize(horizontal: false, vertical: true).padding(.leading, 26)
+                    }
+                }
+                section(L("Answers"), "character.bubble") {
+                    row(L("Language"), "globe") {
+                        Picker("", selection: $answerLanguage) { ForEach(AnswerLanguage.allCases) { Text($0.title).tag($0) } }
+                            .labelsHidden().frame(width: 200)
+                    }
+                }
+                section(L("Reading aloud"), "speaker.wave.2") {
+                    row(L("Voice"), "person.wave.2") {
+                        Picker("", selection: $speechVoice) {
+                            Text(L("macOS system voice (can be Siri)")).tag(Speech.systemVoice)
+                            Text(L("Best installed voice")).tag("")
+                            ForEach(Speech.goodVoices, id: \.identifier) { v in
+                                Text("\(v.name) · \(v.language)" + (v.quality == .premium ? " · Premium" : "")).tag(v.identifier)
+                            }
+                        }
+                        .labelsHidden().frame(width: 220)
+                    }
+                    HStack {
+                        Spacer().frame(width: 26)
+                        Text(L("The most natural: choose a Siri voice as macOS system voice (Accessibility › Spoken Content › System voice), or download a Premium voice there."))
+                            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Button(L("Open macOS settings")) {
+                            let urls = ["x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent",
+                                        "x-apple.systempreferences:com.apple.preference.universalaccess"]
+                            for raw in urls { if let url = URL(string: raw), NSWorkspace.shared.open(url) { break } }
                         }
                     }
                 }
-                row(L("Theme"), "circle.lefthalf.filled") {
-                    Picker("", selection: $appearance) {
-                        ForEach(IslandAppearance.allCases) { Label($0.shortTitle, systemImage: $0.symbol).tag($0) }
+                section(L("Approvals"), "checkmark.shield") {
+                    if rules.rules.isEmpty {
+                        Text(L("No command is always allowed. Use « Always allow » on an approval card."))
+                            .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26).fixedSize(horizontal: false, vertical: true)
                     }
-                        .pickerStyle(.segmented).labelsHidden()
-                }
-                row(L("Your messages"), "bubble.right") {
-                    Picker("", selection: $bubbleStyle) { ForEach(ChatBubbleStyle.allCases) { Text($0.shortTitle).tag($0) } }
-                        .pickerStyle(.segmented).labelsHidden()
-                }
-            }
-            if mode == .advanced {
-            section(L("Usage in the header"), "gauge.with.dots.needle.33percent") {
-                row(L("Style"), "chart.bar.xaxis") {
-                    Picker("", selection: $usageStyle) {
-                        ForEach(UsageStyle.allCases) { Label($0.shortTitle, systemImage: $0.symbol).tag($0) }
-                    }
-                        .pickerStyle(.segmented).labelsHidden()
-                }
-                row("Claude Code", app: AIAgent.claudeCode.appBundle) {
-                    Picker("", selection: $claudeWindow) { ForEach(UsageWindowChoice.allCases) { Text($0.shortTitle).tag($0) } }
-                        .pickerStyle(.segmented).labelsHidden()
-                }
-                row("Codex", app: AIAgent.codex.appBundle) {
-                    Picker("", selection: $codexWindow) { ForEach(UsageWindowChoice.allCases) { Text($0.shortTitle).tag($0) } }
-                        .pickerStyle(.segmented).labelsHidden()
-                }
-            }
-            }
-            section(L("Clipboard"), "doc.on.clipboard") {
-                row(L("When I copy or take a screenshot"), "sparkles") {
-                    Toggle(L("Offer actions in the notch"), isOn: $clipboardOffer).toggleStyle(.switch).controlSize(.mini)
-                }
-                if clipboardOffer {
-                    row(L("Shown for"), "timer") {
-                        Picker("", selection: $clipboardSeconds) {
-                            Text("5 s").tag(5.0); Text("10 s").tag(10.0); Text("20 s").tag(20.0)
+                    ForEach(rules.rules, id: \.self) { rule in
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.notchSuccess).frame(width: 18)
+                            Text(rule.replacingOccurrences(of: "Bash: ", with: "")).font(.system(size: 12, design: .monospaced))
+                            Spacer()
+                            Button { rules.remove(rule) } label: { Image(systemName: "minus.circle") }
+                                .buttonStyle(.notch).foregroundStyle(.secondary).help(L("Ask again for this command"))
                         }
-                        .pickerStyle(.segmented).labelsHidden().frame(width: 180)
                     }
                 }
-            }
-            section(L("Screen"), "display") {
-                row(L("Stay on"), "sun.max") {
-                    Toggle(L("While an answer is in progress"), isOn: $keepScreenOn).toggleStyle(.switch).controlSize(.mini)
-                        .onChange(of: keepScreenOn) { _, _ in KeepAwake.refresh() }
-                }
-                if keepScreenOn {
-                    row(L("Battery"), "powerplug") {
-                        Toggle(L("Only on power adapter"), isOn: $keepScreenOnPowerOnly).toggleStyle(.switch).controlSize(.mini)
-                            .onChange(of: keepScreenOnPowerOnly) { _, _ in KeepAwake.refresh() }
+            case .general:
+                if mode == .advanced {
+                    section(L("Usage in the header"), "gauge.with.dots.needle.33percent") {
+                        row(L("Style"), "chart.bar.xaxis") {
+                            Picker("", selection: $usageStyle) {
+                                ForEach(UsageStyle.allCases) { Label($0.shortTitle, systemImage: $0.symbol).tag($0) }
+                            }
+                                .pickerStyle(.segmented).labelsHidden()
+                        }
+                        row("Claude Code", app: AIAgent.claudeCode.appBundle) {
+                            Picker("", selection: $claudeWindow) { ForEach(UsageWindowChoice.allCases) { Text($0.shortTitle).tag($0) } }
+                                .pickerStyle(.segmented).labelsHidden()
+                        }
+                        row("Codex", app: AIAgent.codex.appBundle) {
+                            Picker("", selection: $codexWindow) { ForEach(UsageWindowChoice.allCases) { Text($0.shortTitle).tag($0) } }
+                                .pickerStyle(.segmented).labelsHidden()
+                        }
                     }
-                    Text(L("The screen stays on until the answer ends, then sleeps as usual. Closing the lid still puts the Mac to sleep."))
-                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-            }
-            section(L("Approvals"), "checkmark.shield") {
-                if rules.rules.isEmpty {
-                    Text(L("No command is always allowed. Use « Always allow » on an approval card."))
-                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26).fixedSize(horizontal: false, vertical: true)
+                section(L("Clipboard"), "doc.on.clipboard") {
+                    row(L("When I copy or take a screenshot"), "sparkles") {
+                        Toggle(L("Offer actions in the notch"), isOn: $clipboardOffer).toggleStyle(.switch).controlSize(.mini)
+                    }
+                    if clipboardOffer {
+                        row(L("Shown for"), "timer") {
+                            Picker("", selection: $clipboardSeconds) {
+                                Text("5 s").tag(5.0); Text("10 s").tag(10.0); Text("20 s").tag(20.0)
+                            }
+                            .pickerStyle(.segmented).labelsHidden().frame(width: 180)
+                        }
+                    }
                 }
-                ForEach(rules.rules, id: \.self) { rule in
+                section(L("Screen"), "display") {
+                    row(L("Stay on"), "sun.max") {
+                        Toggle(L("While an answer is in progress"), isOn: $keepScreenOn).toggleStyle(.switch).controlSize(.mini)
+                            .onChange(of: keepScreenOn) { _, _ in KeepAwake.refresh() }
+                    }
+                    if keepScreenOn {
+                        row(L("Battery"), "powerplug") {
+                            Toggle(L("Only on power adapter"), isOn: $keepScreenOnPowerOnly).toggleStyle(.switch).controlSize(.mini)
+                                .onChange(of: keepScreenOnPowerOnly) { _, _ in KeepAwake.refresh() }
+                        }
+                        Text(L("The screen stays on until the answer ends, then sleeps as usual. Closing the lid still puts the Mac to sleep."))
+                            .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                section(L("Window"), "macwindow") {
                     HStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.notchSuccess).frame(width: 18)
-                        Text(rule.replacingOccurrences(of: "Bash: ", with: "")).font(.system(size: 12, design: .monospaced))
+                        if !detached {
+                            Button { onResize(.adjust(CGSize(width: -120, height: -80))) } label: { Label(L("Smaller"), systemImage: "arrow.down.right.and.arrow.up.left") }
+                            Button { onResize(.adjust(CGSize(width: 120, height: 80))) } label: { Label(L("Larger"), systemImage: "arrow.up.left.and.arrow.down.right") }
+                            Button { onResize(.maximize) } label: { Label(L("Maximize"), systemImage: "rectangle.inset.filled") }
+                            Button { onResize(.reset) } label: { Label(L("Reset"), systemImage: "arrow.counterclockwise") }
+                        }
                         Spacer()
-                        Button { rules.remove(rule) } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.notch).foregroundStyle(.secondary).help(L("Ask again for this command"))
-                    }
-                }
-            }
-            section(L("Window"), "macwindow") {
-                HStack(spacing: 8) {
-                    if !detached {
-                        Button { onResize(.adjust(CGSize(width: -120, height: -80))) } label: { Label(L("Smaller"), systemImage: "arrow.down.right.and.arrow.up.left") }
-                        Button { onResize(.adjust(CGSize(width: 120, height: 80))) } label: { Label(L("Larger"), systemImage: "arrow.up.left.and.arrow.down.right") }
-                        Button { onResize(.maximize) } label: { Label(L("Maximize"), systemImage: "rectangle.inset.filled") }
-                        Button { onResize(.reset) } label: { Label(L("Reset"), systemImage: "arrow.counterclockwise") }
-                    }
-                    Spacer()
-                    Button { chat.detached.toggle() } label: {
-                        Label(detached ? L("Attach") : L("Detach"), systemImage: detached ? "pip.enter" : "pip.exit")
+                        Button { chat.detached.toggle() } label: {
+                            Label(detached ? L("Attach") : L("Detach"), systemImage: detached ? "pip.enter" : "pip.exit")
+                        }
                     }
                 }
             }
         }
         .controlSize(.small)
         .padding(16)
-        .frame(width: 500)
+        .frame(width: 500, alignment: .top)
+        // Opaque: through the translucent popover, a colored message behind made a blurred stain on the settings.
+        .background(Color.islandBackground)
         .tint(Color.notchAccent)
     }
 
@@ -267,3 +280,15 @@ extension UsageWindowChoice {
 
 extension IslandAppearance { var symbol: String { switch self { case .system: "circle.lefthalf.filled"; case .light: "sun.max"; case .dark: "moon" } } }
 extension UsageStyle { var symbol: String { switch self { case .bars: "chart.bar.fill"; case .rings: "circle.circle"; case .remaining: "hourglass" } } }
+
+/// Tabs of the chat settings: how it looks, how the assistant behaves, and the rest.
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case display, assistant, general
+    var id: String { rawValue }
+    var title: String {
+        switch self { case .display: L("Display"); case .assistant: L("Assistant"); case .general: L("General") }
+    }
+    var symbol: String {
+        switch self { case .display: "textformat"; case .assistant: "waveform"; case .general: "gearshape" }
+    }
+}

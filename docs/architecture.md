@@ -23,7 +23,7 @@ Notch is one SwiftUI app with no third-party Swift dependency. The diagram shows
   <img alt="Architecture of Notch: the Claude Code and Codex CLIs and your subscriptions at the top; inside Notch, the chat lane (agent runners, usage reader, chat session, chat and artifact views) and the attention lane (activity bus, activity store, island view); you at the bottom." src="media/architecture-light.svg">
 </picture>
 
-*Arrows show who calls whom. Purple: the chat; teal: attention. Dashed: the cloud, reached only by the CLIs.*
+*Follow the numbers: 1 to 6 for a chat message (purple), A to C for what the notch shows (teal). The legend under the diagram explains each step.*
 
 It has four parts:
 

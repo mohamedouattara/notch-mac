@@ -402,7 +402,7 @@ private let frenchStrings: [String: String] = [
         "Stay on": "Rester allumé",
         "Battery": "Batterie",
         "While an answer is in progress": "Pendant une réponse",
-                "Only on power adapter": "Seulement sur secteur",
+        "Only on power adapter": "Seulement sur secteur",
         "The screen stays on until the answer ends, then sleeps as usual. Closing the lid still puts the Mac to sleep.": "L’écran reste allumé jusqu’à la fin de la réponse, puis se met en veille comme d’habitude. Fermer le capot met toujours le Mac en veille.",
         "Live": "En direct",
         "Show this tab in Chrome": "Afficher cet onglet dans Chrome",

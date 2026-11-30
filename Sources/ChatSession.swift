@@ -1895,6 +1895,48 @@ final class ChatSession: ObservableObject {
              document: question.document, image: question.imageRequest == true, images: question.images ?? [])
     }
 
+    /// Your message, rewritten: the conversation restarts from it, as in ChatGPT and Claude (the answers after it
+    /// go and the agent answers the new wording; the files you attached stay).
+    func editMessage(_ id: UUID, text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard state != .waiting, !t.isEmpty, let u = messages.firstIndex(where: { $0.id == id && $0.role == .user }) else { return }
+        let question = messages[u]
+        dropFrom(u)
+        send(t, clipboard: question.clipboard, quickAction: question.quickAction,
+             document: question.document, image: question.imageRequest == true, images: question.images ?? [])
+    }
+
+    /// Your message and the answer to it, removed. The agent starts again from the conversation as it now is.
+    func deleteMessage(_ id: UUID) {
+        guard state != .waiting, let u = messages.firstIndex(where: { $0.id == id && $0.role == .user }) else { return }
+        let end = messages[(u + 1)...].firstIndex { $0.role == .user } ?? messages.endIndex
+        let removed = messages[u..<end]
+        removed.filter { $0.role == .assistant }.flatMap { $0.images ?? [] }.map(\.turn).forEach { ChatImage.remove(conversationID, turn: $0) }
+        if handoffCovers > u { handoffNote = nil; handoffCovers = 0 }
+        messages.removeSubrange(u..<end)
+        retireSession()
+        if messages.isEmpty {
+            saved.removeAll { $0.id == conversationID }
+            writeSaved()
+        } else if kept {
+            persist()
+        }
+    }
+
+    /// Everything from message `u` on goes (generated images too), and the agent's session with it.
+    private func dropFrom(_ u: Int) {
+        let imageTurns = messages[u...].filter { $0.role == .assistant }.flatMap { $0.images ?? [] }.map(\.turn)
+        imageTurns.forEach { ChatImage.remove(conversationID, turn: $0) }
+        handoffRunner?.cancel()
+        handoffRunner = nil
+        if handoffCovers > u {
+            handoffNote = nil
+            handoffCovers = 0
+        }
+        messages.removeSubrange(u...)
+        retireSession()
+    }
+
     func copy(_ message: ChatMessage) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(message.text, forType: .string)

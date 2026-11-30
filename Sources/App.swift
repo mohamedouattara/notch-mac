@@ -251,6 +251,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let chat = island?.chat, let id = UUID(uuidString: parts[2]) else { return .init(status: 404, json: [:]) }
             chat.setProject(id, to: String(data: r.body, encoding: .utf8))
             return .init(status: 200, json: ["ok": true])
+        case ("PUT", "chat", 3) where parts[1] == "message":
+            // Rewrites one of your messages (body: the new text): the conversation restarts from it.
+            guard let chat = island?.chat, let id = UUID(uuidString: parts[2]),
+                  chat.messages.contains(where: { $0.id == id && $0.role == .user }) else { return .init(status: 404, json: [:]) }
+            chat.editMessage(id, text: String(data: r.body, encoding: .utf8) ?? "")
+            return .init(status: 202, json: ["ok": true])
+        case ("DELETE", "chat", 3) where parts[1] == "message":
+            guard let chat = island?.chat, let id = UUID(uuidString: parts[2]),
+                  chat.messages.contains(where: { $0.id == id && $0.role == .user }) else { return .init(status: 404, json: [:]) }
+            chat.deleteMessage(id)
+            return .init(status: 200, json: ["ok": true])
         case ("DELETE", "chat", 3) where parts[1] == "saved":
             // Deletes a saved chat and what it left in Notch (images, agent trace); files outside Notch are kept.
             guard let chat = island?.chat, let id = UUID(uuidString: parts[2]), let c = chat.saved.first(where: { $0.id == id }) else {
@@ -290,7 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                        "conversation": chat.currentConversationID.uuidString, "knowledgeUpdating": chat.knowledgeUpdating,
                                        "handoff": chat.currentHandoff ?? "",
                                        "messages": chat.messages.map { m -> [String: Any] in
-                                           ["role": m.role.rawValue, "text": m.text, "model": m.model ?? "", "provider": m.provider ?? "",
+                                           ["id": m.id.uuidString, "role": m.role.rawValue, "text": m.text, "model": m.model ?? "", "provider": m.provider ?? "",
                                             "switchNotice": m.switchNotice ?? "", "tools": (m.tools ?? []).map(\.summary), "browserView": m.browserView?.page ?? "",
                                             "images": (m.images ?? []).count, "thinking": m.thinking ?? "",
                                             "thinkingSeconds": m.thinkingSeconds ?? 0,

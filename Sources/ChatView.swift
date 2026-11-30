@@ -25,6 +25,11 @@ struct ChatView: View {
     @State private var showPins = false
     @State private var showKnowledge = false
     @State private var showFiles = false
+    /// Your message being rewritten, and the one waiting for the delete confirmation.
+    @State private var editingMessage: UUID?
+    @State private var editText = ""
+    @State private var deletingMessage: UUID?
+    @State private var hoveredMessage: UUID?
     /// ⌘F: a word searched in the open conversation, and the match shown.
     @State private var finding = false
     @State private var findText = ""
@@ -218,10 +223,37 @@ struct ChatView: View {
                         ForEach(chat.messages) { message in
                             let isLast = message.id == chat.messages.last?.id
                             VStack(alignment: .leading, spacing: 4) {
+                                if message.role == .user, editingMessage == message.id {
+                                    MessageEditor(text: $editText, size: textSize) {
+                                        editingMessage = nil
+                                    } onSave: {
+                                        chat.editMessage(message.id, text: editText)
+                                        editingMessage = nil
+                                    }
+                                } else {
                                 Bubble(message: message, typing: chat.state == .waiting && isLast)
                                     .environment(\.artifactsLive, isLast || message.id == chat.messages.last(where: { $0.role == .assistant })?.id)
                                     .environment(\.messageContext, MessageContext(conversation: chat.currentConversationID,
                                                                                    message: message.id, text: message.text))
+                                }
+                                // Your message: copy, edit or delete it, on hover (as in ChatGPT and Claude).
+                                if message.role == .user, editingMessage != message.id, message.quickAction == nil {
+                                    HStack(spacing: 2) {
+                                        Spacer()
+                                        Button { chat.copy(message) } label: { Image(systemName: "doc.on.doc") }
+                                            .help(L("Copy"))
+                                        Button { editText = message.text; editingMessage = message.id } label: { Image(systemName: "pencil") }
+                                            .help(L("Edit: the conversation starts again from this message"))
+                                        Button { deletingMessage = message.id } label: { Image(systemName: "trash") }
+                                            .help(L("Delete this message and its answer"))
+                                    }
+                                    .buttonStyle(.notchIcon)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.ink.opacity(0.6))
+                                    .disabled(chat.state == .waiting)
+                                    .opacity(hoveredMessage == message.id ? 1 : 0)
+                                    .animation(.easeOut(duration: 0.12), value: hoveredMessage)
+                                }
                                 // As in Claude and ChatGPT: while the agent works, a line under its answer says what it is
                                 // doing and for how long, so a pause in the text never looks like a finished answer.
                                 if isLast, chat.state == .waiting, message.role == .assistant, chat.depth == .quick, !chat.engineRunning {
@@ -237,6 +269,9 @@ struct ChatView: View {
                             .padding(highlighted == message.id ? 6 : 0)
                             .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .fill(Color.notchAccent.opacity(highlighted == message.id ? 0.12 : 0)))
+                            .onHover { inside in
+                                if inside { hoveredMessage = message.id } else if hoveredMessage == message.id { hoveredMessage = nil }
+                            }
                             .id(message.id)
                         }
                         // The end of the conversation: in view means the reader is at the latest message.
@@ -305,6 +340,15 @@ struct ChatView: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.2), value: atBottom)
+                .confirmationDialog(L("Delete this message and its answer?"),
+                                    isPresented: Binding(get: { deletingMessage != nil }, set: { if !$0 { deletingMessage = nil } })) {
+                    Button(L("Delete"), role: .destructive) {
+                        if let id = deletingMessage { withAnimation(.easeOut(duration: 0.2)) { chat.deleteMessage(id) } }
+                        deletingMessage = nil
+                    }
+                } message: {
+                    Text(L("The agent continues from the conversation without them."))
+                }
             }
     }
 
@@ -1540,5 +1584,44 @@ struct WorkingRing: View {
             guard !Motion.reduced else { return }
             withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) { angle = 360 }
         }
+    }
+}
+
+/// Rewriting one of your messages, in place: Return (or ⌘Return) sends the new wording, Esc cancels.
+struct MessageEditor: View {
+    @Binding var text: String
+    let size: CGFloat
+    let onCancel: () -> Void
+    let onSave: () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            TextField("", text: $text, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.system(size: size))
+                .lineLimit(1...12)
+                .focused($focused)
+                .onKeyPress(keys: [.return], phases: .down) { press in
+                    if press.modifiers.contains(.shift) || press.modifiers.contains(.option) {
+                        NSApp.sendAction(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), to: nil, from: nil)
+                        return .handled
+                    }
+                    onSave(); return .handled
+                }
+                .onExitCommand(perform: onCancel)
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.ink.opacity(0.06)))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.notchAccent.opacity(0.6), lineWidth: 1))
+            HStack(spacing: 8) {
+                Text(L("The answers after this message will be replaced.")).font(.system(size: 11)).foregroundStyle(.secondary)
+                Button(L("Cancel"), action: onCancel).buttonStyle(.notch)
+                Button(L("Send"), action: onSave).buttonStyle(.notch).foregroundStyle(Color.notchAccent)
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .font(.system(size: 12))
+        }
+        .padding(.leading, 60)
+        .onAppear { focused = true }
     }
 }

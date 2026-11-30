@@ -462,6 +462,35 @@ def test_memory_across_conversations():
         bus("DELETE", f"/chat/saved/{first}")
 
 
+def test_edit_and_delete_message():
+    """Editing a message restarts the conversation from it; deleting one removes it and its answer, for the agent too."""
+    new_chat()
+    ask("Mon chiffre préféré est 3. Réponds juste : noté.", **HAIKU, **PLAIN)
+    answered()
+    ask("Quel est mon chiffre préféré ? Réponds avec le chiffre seul.", **HAIKU, **PLAIN)
+    state = answered()
+    first = state["messages"][0]["id"]
+    status, _ = bus("PUT", f"/chat/message/{first}", "Mon chiffre préféré est 8. Réponds juste : noté.")
+    assert status == 202, status
+    time.sleep(1)
+    state = answered()
+    assert len(state["messages"]) == 2, [m["text"][:30] for m in state["messages"]]
+    assert "8" in state["messages"][0]["text"], state["messages"][0]["text"]
+    ask("Quel est mon chiffre préféré ? Réponds avec le chiffre seul.", **HAIKU, **PLAIN)
+    recalled = last(answered())["text"]
+    assert "8" in recalled and "3" not in recalled, recalled
+    # Delete the message that gave the number (and its answer): the agent no longer knows it.
+    given = answered()["messages"][0]["id"]
+    status, _ = bus("DELETE", f"/chat/message/{given}")
+    assert status == 200, status
+    state = chat()
+    assert len(state["messages"]) == 2 and "8" not in state["messages"][0]["text"], [m["text"][:30] for m in state["messages"]]
+    ask("Quel est mon chiffre préféré ? Si je ne te l'ai pas dit dans cette conversation, réponds exactement : inconnu.", **HAIKU, **PLAIN)
+    after = last(answered())["text"]
+    assert "8" not in after, after
+    return f"edited → {recalled.strip()} · after deleting the message: {after.strip()[:30]}"
+
+
 def test_delete_project_with_chats():
     ids = []
     for question in ("Réponds seulement : un.", "Réponds seulement : deux."):
@@ -762,7 +791,7 @@ def test_delete_cleans_up():
 TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mid_conversation, test_web_search_trace, test_browser_read_claude,
          test_browser_click_needs_approval, test_terminal_needs_approval, test_agent_switch_keeps_context,
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
-         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_claude_browser_view, test_knowledge_graph, test_teaching_style, test_memory_across_conversations, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
+         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_claude_browser_view, test_knowledge_graph, test_teaching_style, test_memory_across_conversations, test_edit_and_delete_message, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
          test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_clipboard_offer_appears_then_folds,
          test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_project_instructions, test_assistant_autonomy, test_queue_and_steer, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
 

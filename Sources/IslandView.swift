@@ -68,7 +68,7 @@ struct IslandView: View {
             } else if !store.visible.isEmpty {
                 wings.transition(.blurReplace)
             } else if model.mediaWings, let info = media.info {
-                MediaWings(info: info, height: model.geometry.notch.height).transition(.blurReplace)
+                MediaWings(info: info, height: model.geometry.compactHeight).transition(.blurReplace)
             }
         }
         .padding(.horizontal, top)                 // le contenu reste entre les raccords concaves
@@ -123,7 +123,7 @@ struct IslandView: View {
             }
             .frame(width: IslandModel.wing)
         }
-        .frame(height: model.geometry.notch.height)
+        .frame(height: model.geometry.compactHeight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(requests.isEmpty ? (top.map { "\($0.title), \($0.subtitle ?? "")" } ?? "")
                             : String(format: L("Agent requests waiting: %d"), requests.count))

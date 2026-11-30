@@ -77,8 +77,10 @@ struct NotchGeometry: Equatable {
     var visibleFrame: CGRect
     var notch: CGSize
     var hasNotch: Bool
+    /// Height of the content inside the closed island (without the gap above a floating one).
+    var compactHeight: CGFloat { hasNotch ? notch.height : notch.height - Self.floatingGap }
     /// Gap between the top of a screen without a notch and the floating island.
-    static let floatingGap: CGFloat = 6
+    static let floatingGap: CGFloat = 4
 
     static func current() -> NotchGeometry {
         let screen = IslandScreen.choice.screen()
@@ -92,7 +94,7 @@ struct NotchGeometry: Equatable {
         // A floating capsule a little taller than the menu bar, as the Dynamic Island in the iPhone's status bar.
         let menuBar = max(frame.maxY - screen.visibleFrame.maxY, 24)
         return NotchGeometry(screenFrame: frame, visibleFrame: screen.visibleFrame,
-                             notch: CGSize(width: 170, height: menuBar + NotchGeometry.floatingGap + 4), hasNotch: false)
+                             notch: CGSize(width: 110, height: NotchGeometry.floatingGap + 26), hasNotch: false)
     }
 }
 

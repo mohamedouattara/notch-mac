@@ -77,10 +77,11 @@ struct IslandView: View {
         .background(shape.fill(.islandBackground))
         .overlay {
             // A hairline keeps the black capsule visible on a dark menu bar or wallpaper.
-            if floating > 0 { shape.stroke(.white.opacity(model.expanded ? 0.08 : 0.16), lineWidth: 1) }
+            if floating > 0 { shape.stroke(.white.opacity(model.expanded ? 0.1 : 0.3), lineWidth: 2) }   // half of it shows, inside the clip
         }
         .clipShape(shape)                          // le contenu est révélé par la forme qui grandit
-        .shadow(color: .black.opacity(model.expanded ? 0.45 : 0), radius: 22, y: 10)
+        .shadow(color: .black.opacity(model.expanded ? 0.45 : floating > 0 ? 0.35 : 0), radius: model.expanded ? 22 : 5,
+                y: model.expanded ? 10 : 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.colorScheme, model.expanded ? appearance.scheme(system: systemScheme) : .dark)
     }

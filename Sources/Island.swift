@@ -78,7 +78,7 @@ struct NotchGeometry: Equatable {
     var notch: CGSize
     var hasNotch: Bool
     /// Gap between the top of a screen without a notch and the floating island.
-    static let floatingGap: CGFloat = 4
+    static let floatingGap: CGFloat = 6
 
     static func current() -> NotchGeometry {
         let screen = IslandScreen.choice.screen()

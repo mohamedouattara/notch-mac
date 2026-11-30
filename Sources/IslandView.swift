@@ -71,6 +71,18 @@ struct IslandView: View {
         .padding(.horizontal, top)                 // le contenu reste entre les raccords concaves
         .frame(width: size.width + top * 2, height: size.height, alignment: .top)
         .background(shape.fill(.islandBackground))
+        .overlay(alignment: .bottom) {
+            // On a screen without a notch, the closed pill is black on the menu bar: a handle shows where it is.
+            if !model.geometry.hasNotch, !model.expanded, store.visible.isEmpty, !model.mediaWings {
+                Capsule().fill(.white.opacity(0.45)).frame(width: 26, height: 3).padding(.bottom, 5)
+                    .transition(.opacity)
+            }
+        }
+        .overlay {
+            if !model.geometry.hasNotch, !model.expanded {
+                shape.stroke(.white.opacity(0.22), lineWidth: 1)
+            }
+        }
         .clipShape(shape)                          // le contenu est révélé par la forme qui grandit
         .shadow(color: .black.opacity(model.expanded ? 0.45 : 0), radius: 22, y: 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

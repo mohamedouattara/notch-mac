@@ -47,7 +47,7 @@ extension Notification.Name {
     static let notchShowMessage = Notification.Name("notchShowMessage")
 }
 
-/// Pins of every conversation, saved next to them (pins.json). Deleting a conversation deletes its pins.
+/// Pins of every conversation, saved in Notch's database. Deleting a conversation deletes its pins.
 @MainActor
 final class ChatPins: ObservableObject {
     static let shared = ChatPins()
@@ -58,7 +58,8 @@ final class ChatPins: ObservableObject {
     }
 
     private init() {
-        if let data = try? Data(contentsOf: Self.file), let saved = try? JSONDecoder().decode([ChatPin].self, from: data) {
+        if NotchStore.shared.available { pins = NotchStore.shared.loadPins() }
+        else if let data = try? Data(contentsOf: Self.file), let saved = try? JSONDecoder().decode([ChatPin].self, from: data) {
             pins = saved
         }
     }
@@ -110,6 +111,7 @@ final class ChatPins: ObservableObject {
     }
 
     private func save() {
+        if NotchStore.shared.available { return NotchStore.shared.savePins(pins) }
         try? FileManager.default.createDirectory(at: Self.file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(pins).write(to: Self.file, options: .atomic)
     }

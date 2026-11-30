@@ -11,6 +11,7 @@ struct MarkdownView: View {
     var size: CGFloat? = nil
     var highlightCode = true
     @Environment(\.chatTextSize) private var chatTextSize
+    @Environment(\.findTerm) private var findTerm
 
     private var base: CGFloat { size ?? chatTextSize }
     private var lineSpacing: CGFloat { ChatTypography.lineSpacing(base) }
@@ -75,8 +76,8 @@ struct MarkdownView: View {
     }
 
     private func inline(_ s: String) -> some View {
-        Text(InlineLinks.enrich((try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-             ?? AttributedString(s)))
+        Text(FindTerm.mark(InlineLinks.enrich((try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+             ?? AttributedString(s)), findTerm))
             .font(.system(size: base))
             .lineSpacing(lineSpacing)
             .fixedSize(horizontal: false, vertical: true)
@@ -458,5 +459,31 @@ enum InlineLinks {
         while !FileManager.default.fileExists(atPath: target.path), target.path != "/" { target.deleteLastPathComponent() }
         NSWorkspace.shared.activateFileViewerSelecting([target])
         return .handled
+    }
+}
+
+/// The word searched in the conversation (⌘F): marked in the answers' text.
+enum FindTerm {
+    static func mark(_ text: AttributedString, _ term: String) -> AttributedString {
+        guard term.count >= 2 else { return text }
+        var result = text
+        let plain = String(text.characters)
+        var start = plain.startIndex
+        while let r = plain.range(of: term, options: [.caseInsensitive, .diacriticInsensitive], range: start..<plain.endIndex) {
+            let lower = plain.distance(from: plain.startIndex, to: r.lowerBound), length = plain.distance(from: r.lowerBound, to: r.upperBound)
+            let a = result.index(result.startIndex, offsetByCharacters: lower)
+            let b = result.index(a, offsetByCharacters: length)
+            result[a..<b].backgroundColor = Color.yellow.opacity(0.45)
+            start = r.upperBound
+        }
+        return result
+    }
+}
+
+private struct FindTermKey: EnvironmentKey { static let defaultValue = "" }
+extension EnvironmentValues {
+    var findTerm: String {
+        get { self[FindTermKey.self] }
+        set { self[FindTermKey.self] = newValue }
     }
 }

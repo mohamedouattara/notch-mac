@@ -392,18 +392,22 @@ def test_knowledge_graph():
     answered()
     ask("Le robot Pélican tourne chaque nuit. Réponds juste : compris.", **HAIKU, **PLAIN)
     conv = answered()["conversation"]
-    path = os.path.expanduser(f"~/Library/Application Support/Notch/knowledge/{conv.upper()}.json")
+    db = os.path.expanduser("~/Library/Application Support/Notch/notch.sqlite")
+    def stored():
+        out = subprocess.run(["sqlite3", db, f"SELECT data FROM knowledge WHERE conversation = '{conv.upper()}'"],
+                             capture_output=True, text=True).stdout.strip()
+        return json.loads(out) if out else None
     end = time.time() + 90
-    while time.time() < end and not os.path.exists(path):
+    while time.time() < end and not stored():
         time.sleep(2)
-    assert os.path.exists(path), "no glossary written"
-    graph = json.load(open(path))
+    graph = stored()
+    assert graph, "no glossary written"
     names = [t["name"].lower() for t in graph["terms"]]
     assert any("orca_db" in n for n in names), names
     new_chat()
     status, _ = bus("DELETE", f"/chat/saved/{conv}")
     assert status == 200, status
-    assert not os.path.exists(path), "glossary kept after deletion"
+    assert not stored(), "glossary kept after deletion"
     return f"{len(names)} terms, {len(graph['relations'])} links: {', '.join(names[:5])}"
 
 
@@ -421,6 +425,22 @@ def test_teaching_style():
         return f"{words} words · bold terms: {text.count('**') // 2}"
     finally:
         defaults("answerStyle", saved or None)
+
+
+def test_memory_across_conversations():
+    """A new conversation's first message brings passages of past conversations on the same subject."""
+    new_chat()
+    ask("Retiens ceci pour plus tard : le code d'accès du projet Hibiscus est 7731. Réponds juste : noté.", keep=True, **HAIKU, **PLAIN)
+    first = answered()["conversation"]
+    try:
+        new_chat()
+        ask("Quel est le code d'accès du projet Hibiscus ? Réponds avec le code seul.", **HAIKU, **PLAIN)
+        text = last(answered())["text"]
+        assert "7731" in text, text
+        return f"recalled from another conversation: {text.strip()[:40]}"
+    finally:
+        new_chat()
+        bus("DELETE", f"/chat/saved/{first}")
 
 
 def test_delete_project_with_chats():
@@ -723,7 +743,7 @@ def test_delete_cleans_up():
 TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mid_conversation, test_web_search_trace, test_browser_read_claude,
          test_browser_click_needs_approval, test_terminal_needs_approval, test_agent_switch_keeps_context,
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
-         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_claude_browser_view, test_knowledge_graph, test_teaching_style, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
+         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_claude_browser_view, test_knowledge_graph, test_teaching_style, test_memory_across_conversations, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
          test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_clipboard_offer_appears_then_folds,
          test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_project_instructions, test_assistant_autonomy, test_queue_and_steer, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
 

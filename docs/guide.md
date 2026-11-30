@@ -134,7 +134,7 @@ Where saved conversations are stored:
 
 | What | Location |
 |---|---|
-| Messages shown in Notch, title, date, agent, model | `~/Library/Application Support/Notch/conversations.json` (50 most recent) |
+| Conversations and messages, pins, glossaries (with a full-text index) | `~/Library/Application Support/Notch/notch.sqlite` (500 most recent conversations) |
 | Claude Code session (full context, used to resume) | `~/.claude/projects/-Users-<you>-Library-Application-Support-Notch-workspace/<session-id>.jsonl` |
 | Codex session | `~/.codex/sessions/…/<session-id>…` |
 
@@ -149,6 +149,9 @@ Removing a conversation from the history (or clearing the history from the menu)
 
 > [!NOTE]
 > Every few messages, Notch notes the conversation's terms and their definitions. The graph button in the chat header opens this glossary (correct or delete a term, open the interactive graph); the chats' home opens the graph of all conversations or of a project. The agent receives it when it takes a conversation over. For explanations that teach without being long, choose **Settings › Assistant › Answers › Style › Teaching**.
+
+> [!TIP]
+> Press ⌘F in a conversation to find a word: the matches are highlighted, Return and ⇧Return go through them. The chats' home searches every conversation, accents ignored. With **Memory** on (Settings › Assistant › Answers), the first message of a new conversation reminds the agent of past conversations on the same subject.
 
 > [!TIP]
 > Pin a chart or an image with its 📌 button to see it again later: the pin count in the chat header lists the conversation's pins, and the chats' home shows them all. In the viewer, pinch or ⌘-scroll to zoom and drag to move.

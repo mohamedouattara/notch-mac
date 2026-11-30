@@ -318,7 +318,10 @@ final class ChatSession: ObservableObject {
     }
 
     init() {
-        if let data = try? Data(contentsOf: storeURL), let list = try? JSONDecoder().decode([SavedConversation].self, from: data) {
+        // The database (imported from conversations.json on first launch); the JSON file only if SQLite failed.
+        if NotchStore.shared.available {
+            saved = NotchStore.shared.loadConversations()
+        } else if let data = try? Data(contentsOf: storeURL), let list = try? JSONDecoder().decode([SavedConversation].self, from: data) {
             saved = list
         }
         if AssistantMode.enabled { applyAssistantTools() }
@@ -752,6 +755,19 @@ final class ChatSession: ObservableObject {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        if NotchStore.shared.available {
+            // Full-text index: every word, accents ignored, best matches first; then titles.
+            let byID = Dictionary(uniqueKeysWithValues: saved.map { ($0.id, $0) })
+            var seen = Set<UUID>()
+            var found: [(conversation: SavedConversation, excerpt: String?)] = []
+            for hit in NotchStore.shared.search(q) where !seen.contains(hit.conversation) {
+                guard let c = byID[hit.conversation] else { continue }
+                seen.insert(c.id)
+                found.append((c, hit.snippet))
+            }
+            for c in saved where !seen.contains(c.id) && c.title.range(of: q, options: options) != nil { found.append((c, nil)) }
+            return found
+        }
         return saved.compactMap { c in
             for m in c.messages {
                 guard let r = m.text.range(of: q, options: options) else { continue }
@@ -1181,6 +1197,7 @@ final class ChatSession: ObservableObject {
         attemptID = UUID()
         toolIndex = [:]
         var text = needsHistory ? contextualPrompt(request.prompt) : request.prompt
+        if !needsHistory, let memory = memoryFor(request.prompt) { text = memory + "\n\nCurrent user message:\n" + text }
         var attachments = request.attachments
         if needsHistory, !request.image {
             // Handoff: earlier images go again, so the new agent sees what the first one saw.
@@ -2035,6 +2052,19 @@ final class ChatSession: ObservableObject {
         Knowledge.save(knowledge, conversationID)
     }
 
+    /// The first message of a conversation: passages of past conversations about the same subject, so the agent
+    /// knows what was already said, decided or defined. Only then (later messages have the conversation itself,
+    /// and the instructions stay the same for the cache).
+    private func memoryFor(_ question: String) -> String? {
+        guard Knowledge.memoryEnabled, NotchStore.shared.available,
+              messages.filter({ $0.role == .user }).count == 1 else { return nil }
+        let titles = Dictionary(uniqueKeysWithValues: saved.map { ($0.id, $0.title) })
+        let hits = NotchStore.shared.related(to: question, excluding: conversationID).filter { titles[$0.conversation] != nil }
+        guard !hits.isEmpty else { return nil }
+        let lines = hits.map { "- From « \(titles[$0.conversation]!) »: \($0.snippet)" }
+        return "Passages from the user's past conversations that may relate to this message (use them only if relevant; they may be outdated, and the user's message prevails):\n" + lines.joined(separator: "\n")
+    }
+
     /// Terms of the same project's other conversations, for the agent.
     private var projectTerms: [KnowledgeTerm] {
         guard let project = currentProject else { return [] }
@@ -2137,6 +2167,7 @@ final class ChatSession: ObservableObject {
     }
 
     private func writeSaved() {
+        if NotchStore.shared.available { NotchStore.shared.sync(Array(saved.prefix(500))); return }
         if let data = try? JSONEncoder().encode(Array(saved.prefix(500))) { try? data.write(to: storeURL, options: .atomic) }
     }
 

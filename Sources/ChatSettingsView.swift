@@ -31,6 +31,7 @@ struct ChatSettingsView: View {
     @AppStorage("chatSettingsTab") private var tab = SettingsTab.display
     @AppStorage(IslandScreen.key) private var islandScreen = IslandScreen.builtIn
     @AppStorage(Knowledge.enabledKey) private var knowledgeOn = true
+    @AppStorage(Knowledge.memoryKey) private var memoryOn = true
     @AppStorage(AnswerStyle.key) private var answerStyle = AnswerStyle.standard
 
     var body: some View {
@@ -125,6 +126,10 @@ struct ChatSettingsView: View {
                 section(L("Answers"), "character.bubble") {
                     row(L("Knowledge"), "point.3.connected.trianglepath.dotted") {
                         Toggle(L("Build a glossary of each conversation"), isOn: $knowledgeOn).toggleStyle(.switch).controlSize(.mini)
+                    }
+                    row(L("Memory"), "brain") {
+                        Toggle(L("Remind the agent of past conversations on the same subject"), isOn: $memoryOn)
+                            .toggleStyle(.switch).controlSize(.mini)
                     }
                     row(L("Style"), "graduationcap") {
                         Picker("", selection: $answerStyle) { ForEach(AnswerStyle.allCases) { Text($0.title).tag($0) } }

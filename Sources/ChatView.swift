@@ -24,6 +24,11 @@ struct ChatView: View {
     @State private var highlighted: UUID?
     @State private var showPins = false
     @State private var showKnowledge = false
+    /// ⌘F: a word searched in the open conversation, and the match shown.
+    @State private var finding = false
+    @State private var findText = ""
+    @State private var findIndex = 0
+    @FocusState private var findFocused: Bool
     @ObservedObject private var pins = ChatPins.shared
     @State private var showUsage = false
     @State private var showSettings = false
@@ -75,7 +80,9 @@ struct ChatView: View {
                             selection: selection, onActivate: activate, onCommand: { run($0, rest: "") },
                             onClipboardAsk: { attach = true; focused = true; ClipboardWatcher.shared.dismiss() })
             } else {
+                if finding { findBar }
                 messageList
+                    .environment(\.findTerm, finding ? findText.trimmingCharacters(in: .whitespaces) : "")
                 // The composer follows the reading column (its text lines up with the messages), not the window.
                 VStack(spacing: 8) {
                     statusViews
@@ -145,6 +152,63 @@ struct ChatView: View {
     }
 
     private static let bottomID = "chat-bottom"
+
+    /// Messages of the open conversation that contain the searched word (accents and case ignored).
+    private var findMatches: [UUID] {
+        let term = findText.trimmingCharacters(in: .whitespaces)
+        guard term.count >= 2 else { return [] }
+        return chat.messages.filter { $0.text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) != nil }.map(\.id)
+    }
+
+    private func showMatch(_ index: Int) {
+        let matches = findMatches
+        guard !matches.isEmpty else { return }
+        findIndex = (index + matches.count) % matches.count
+        NotificationCenter.default.post(name: .notchShowMessage, object: matches[findIndex])
+    }
+
+    /// Search in the conversation, as ⌘F in a browser: the count, previous and next (Return, ⇧Return), Esc closes.
+    private var findBar: some View {
+        let count = findMatches.count
+        return HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(L("Find in this conversation"), text: $findText)
+                .textFieldStyle(.plain).focused($findFocused)
+                .onSubmit { showMatch(findIndex + 1) }
+                .onChange(of: findText) { _, _ in findIndex = 0; showMatch(0) }
+                .onKeyPress(keys: [.return], phases: .down) { press in
+                    guard press.modifiers.contains(.shift) else { return .ignored }
+                    showMatch(findIndex - 1); return .handled
+                }
+                .onExitCommand { closeFind() }
+            if findText.trimmingCharacters(in: .whitespaces).count >= 2 {
+                Text(count == 0 ? L("No match") : "\(min(findIndex + 1, count)) / \(count)")
+                    .font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
+            }
+            Button { showMatch(findIndex - 1) } label: { Image(systemName: "chevron.up") }
+                .buttonStyle(.notchIcon).disabled(count == 0).help(L("Previous (⇧Return)"))
+            Button { showMatch(findIndex + 1) } label: { Image(systemName: "chevron.down") }
+                .buttonStyle(.notchIcon).disabled(count == 0).help(L("Next (Return)"))
+            Button(action: closeFind) { Image(systemName: "xmark") }
+                .buttonStyle(.notchIcon).help(L("Close (Esc)"))
+        }
+        .font(.system(size: 12.5))
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.ink.opacity(0.06)))
+        .padding(.horizontal, 12)
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    private func closeFind() {
+        withAnimation(.easeOut(duration: 0.15)) { finding = false }
+        findText = ""
+        focused = true
+    }
+
+    private func openFind() {
+        withAnimation(.easeOut(duration: 0.15)) { finding = true }
+        DispatchQueue.main.async { findFocused = true }
+    }
 
     private var messageList: some View {
             ScrollViewReader { proxy in
@@ -315,6 +379,10 @@ struct ChatView: View {
                 .layoutPriority(-2)
             }
             Spacer(minLength: 4)
+            if !isHome, !chat.messages.isEmpty {
+                iconButton("magnifyingglass", L("Find in this conversation (⌘F)")) { finding ? closeFind() : openFind() }
+                    .keyboardShortcut("f", modifiers: .command)
+            }
             if !isHome, Knowledge.enabled, !chat.knowledge.isEmpty {
                 Button { showKnowledge.toggle() } label: {
                     Image(systemName: "point.3.connected.trianglepath.dotted")

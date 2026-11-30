@@ -32,6 +32,9 @@ struct KnowledgeGraph: Codable, Equatable {
 enum Knowledge {
     static let enabledKey = "knowledgeGraph"
     static var enabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
+    /// The first message of a conversation brings passages of past conversations about the same subject.
+    static let memoryKey = "conversationMemory"
+    static var memoryEnabled: Bool { UserDefaults.standard.object(forKey: memoryKey) as? Bool ?? true }
     /// First extraction after this many messages, then once per `every` new ones.
     static let first = 4, every = 6
     static let maxTerms = 80
@@ -42,15 +45,20 @@ enum Knowledge {
     private static func file(_ conversation: UUID) -> URL { folder.appendingPathComponent(conversation.uuidString + ".json") }
 
     static func load(_ conversation: UUID) -> KnowledgeGraph {
-        (try? Data(contentsOf: file(conversation))).flatMap { try? JSONDecoder().decode(KnowledgeGraph.self, from: $0) } ?? KnowledgeGraph()
+        if NotchStore.shared.available { return NotchStore.shared.loadKnowledge(conversation) ?? KnowledgeGraph() }
+        return (try? Data(contentsOf: file(conversation))).flatMap { try? JSONDecoder().decode(KnowledgeGraph.self, from: $0) } ?? KnowledgeGraph()
     }
 
     static func save(_ graph: KnowledgeGraph, _ conversation: UUID) {
+        if NotchStore.shared.available { return NotchStore.shared.saveKnowledge(graph, conversation) }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? JSONEncoder().encode(graph).write(to: file(conversation), options: .atomic)
     }
 
-    static func remove(_ conversation: UUID) { try? FileManager.default.removeItem(at: file(conversation)) }
+    static func remove(_ conversation: UUID) {
+        if NotchStore.shared.available { return NotchStore.shared.removeKnowledge(conversation) }
+        try? FileManager.default.removeItem(at: file(conversation))
+    }
 
     static func needsUpdate(_ graph: KnowledgeGraph, messages: Int) -> Bool {
         graph.covered == 0 ? messages >= first : messages - graph.covered >= every

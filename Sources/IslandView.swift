@@ -56,7 +56,10 @@ struct IslandView: View {
     var body: some View {
         let top = model.topRadius
         let bottom: CGFloat = model.expanded ? 28 : 10
-        let shape = NotchShape(topRadius: top, bottomRadius: bottom)
+        let floating = model.geometry.hasNotch ? 0 : NotchGeometry.floatingGap
+        // Without a notch: a capsule when closed (the radius is capped at half the height), a rounded panel when open.
+        let shape = NotchShape(topRadius: top, bottomRadius: floating > 0 ? (model.expanded ? 30 : 100) : bottom,
+                               floating: floating)
 
         ZStack(alignment: .top) {
             if model.expanded {
@@ -69,19 +72,12 @@ struct IslandView: View {
             }
         }
         .padding(.horizontal, top)                 // le contenu reste entre les raccords concaves
+        .padding(.top, floating)
         .frame(width: size.width + top * 2, height: size.height, alignment: .top)
         .background(shape.fill(.islandBackground))
-        .overlay(alignment: .bottom) {
-            // On a screen without a notch, the closed pill is black on the menu bar: a handle shows where it is.
-            if !model.geometry.hasNotch, !model.expanded, store.visible.isEmpty, !model.mediaWings {
-                Capsule().fill(.white.opacity(0.45)).frame(width: 26, height: 3).padding(.bottom, 5)
-                    .transition(.opacity)
-            }
-        }
         .overlay {
-            if !model.geometry.hasNotch, !model.expanded {
-                shape.stroke(.white.opacity(0.22), lineWidth: 1)
-            }
+            // A hairline keeps the black capsule visible on a dark menu bar or wallpaper.
+            if floating > 0 { shape.stroke(.white.opacity(model.expanded ? 0.08 : 0.16), lineWidth: 1) }
         }
         .clipShape(shape)                          // le contenu est révélé par la forme qui grandit
         .shadow(color: .black.opacity(model.expanded ? 0.45 : 0), radius: 22, y: 10)

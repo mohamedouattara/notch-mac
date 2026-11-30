@@ -8,6 +8,9 @@ import Carbon
 struct NotchShape: Shape {
     var topRadius: CGFloat
     var bottomRadius: CGFloat
+    /// On a screen without a notch: the gap above the island, which then floats as a capsule (closed) or a rounded
+    /// panel (open), like the iPhone's Dynamic Island. 0 keeps the shape of the notch.
+    var floating: CGFloat = 0
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(topRadius, bottomRadius) }
@@ -15,6 +18,11 @@ struct NotchShape: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
+        if floating > 0 {
+            let body = CGRect(x: rect.minX + topRadius, y: rect.minY + floating,
+                              width: max(0, rect.width - topRadius * 2), height: max(0, rect.height - floating))
+            return RoundedRectangle(cornerRadius: min(bottomRadius, body.height / 2), style: .continuous).path(in: body)
+        }
         let t = min(topRadius, rect.width / 4), b = min(bottomRadius, rect.height / 2)
         var p = Path()
         p.move(to: CGPoint(x: rect.minX, y: rect.minY))
@@ -69,6 +77,8 @@ struct NotchGeometry: Equatable {
     var visibleFrame: CGRect
     var notch: CGSize
     var hasNotch: Bool
+    /// Gap between the top of a screen without a notch and the floating island.
+    static let floatingGap: CGFloat = 4
 
     static func current() -> NotchGeometry {
         let screen = IslandScreen.choice.screen()
@@ -79,9 +89,10 @@ struct NotchGeometry: Equatable {
                                  notch: CGSize(width: frame.width - left.width - right.width,
                                                height: screen.safeAreaInsets.top), hasNotch: true)
         }
+        // A floating capsule a little taller than the menu bar, as the Dynamic Island in the iPhone's status bar.
         let menuBar = max(frame.maxY - screen.visibleFrame.maxY, 24)
         return NotchGeometry(screenFrame: frame, visibleFrame: screen.visibleFrame,
-                             notch: CGSize(width: 190, height: menuBar), hasNotch: false)
+                             notch: CGSize(width: 170, height: menuBar + NotchGeometry.floatingGap + 4), hasNotch: false)
     }
 }
 

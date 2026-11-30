@@ -79,12 +79,19 @@ struct ChatView: View {
             header
             ListeningBanner()
             if isHome {
-                // Home: the field first, as in Spotlight; history and commands below, filtered as you type.
-                inputBar
-                statusViews
-                HomePalette(chat: chat, query: draft.trimmingCharacters(in: .whitespacesAndNewlines), items: paletteItems,
-                            selection: selection, onActivate: activate, onCommand: { run($0, rest: "") },
-                            onClipboardAsk: { attach = true; focused = true; ClipboardWatcher.shared.dismiss() })
+                // Home: a greeting, the field, then what to pick up again — in the same centered column as a
+                // conversation, so the eye never travels across the whole window.
+                VStack(spacing: 10) {
+                    if draft.isEmpty { HomeGreeting().transition(.opacity) }
+                    inputBar
+                    statusViews
+                    HomePalette(chat: chat, query: draft.trimmingCharacters(in: .whitespacesAndNewlines), items: paletteItems,
+                                selection: selection, onActivate: activate, onCommand: { run($0, rest: "") },
+                                onClipboardAsk: { attach = true; focused = true; ClipboardWatcher.shared.dismiss() })
+                }
+                .frame(maxWidth: ChatTypography.columnWidth(textSize, columnWidth) + 24)
+                .frame(maxWidth: .infinity)
+                .animation(.easeOut(duration: 0.2), value: draft.isEmpty)
             } else {
                 if finding { findBar }
                 messageList
@@ -428,57 +435,35 @@ struct ChatView: View {
                 iconButton("magnifyingglass", L("Find in this conversation (⌘F)")) { finding ? closeFind() : openFind() }
                     .keyboardShortcut("f", modifiers: .command)
             }
+            // The conversation's chips, one style: files, knowledge, pins (each in its feature's color).
             let files = isHome ? [] : ConversationFile.all(in: chat.messages)
             if !files.isEmpty {
-                Button { showFiles.toggle() } label: {
-                    Label("\(files.count)", systemImage: "paperclip")
-                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(ToolTint.attachment)
-                        .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(Capsule().fill(ToolTint.attachment.opacity(0.14)))
-                }
-                .buttonStyle(.plain).fixedSize()
-                .help(L("Files of this conversation"))
-                .accessibilityLabel(String(format: L("Files of this conversation: %d"), files.count))
-                .popover(isPresented: $showFiles, arrowEdge: .bottom) {
-                    ConversationFilesPanel(files: files) { showFiles = false }
-                }
+                HeaderChip(symbol: "paperclip", count: files.count, tint: ToolTint.attachment,
+                           help: String(format: L("Files of this conversation: %d"), files.count)) { showFiles.toggle() }
+                    .popover(isPresented: $showFiles, arrowEdge: .bottom) {
+                        ConversationFilesPanel(files: files) { showFiles = false }
+                    }
             }
             if !isHome, Knowledge.enabled, !chat.knowledge.isEmpty || chat.knowledgeUpdating {
-                Button { showKnowledge.toggle() } label: {
-                    HStack(spacing: 4) {
-                        // While the glossary is being built or updated: a small spinner beside the symbol.
-                        if chat.knowledgeUpdating { ProgressView().controlSize(.mini) }
-                        Image(systemName: "point.3.connected.trianglepath.dotted")
-                            .symbolEffect(.pulse, options: .repeating, isActive: chat.knowledgeUpdating && !Motion.reduced)
-                    }
-                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.notchSecondary)
-                    .padding(.horizontal, 6).padding(.vertical, 3)
-                    .background(Capsule().fill(Color.notchSecondary.opacity(0.14)))
+                HeaderChip(symbol: "point.3.connected.trianglepath.dotted",
+                           count: chat.knowledge.isEmpty ? nil : chat.knowledge.terms.count,
+                           tint: .notchSecondary, busy: chat.knowledgeUpdating,
+                           help: chat.knowledgeUpdating
+                               ? (chat.knowledge.isEmpty ? L("Building the glossary of this conversation…") : L("Updating the glossary of this conversation…"))
+                               : String(format: L("Knowledge of this conversation: %d terms"), chat.knowledge.terms.count)) {
+                    if !chat.knowledge.isEmpty { showKnowledge.toggle() }
                 }
-                .buttonStyle(.plain).fixedSize()
-                .disabled(chat.knowledge.isEmpty)
-                .help(chat.knowledgeUpdating
-                      ? (chat.knowledge.isEmpty ? L("Building the glossary of this conversation…") : L("Updating the glossary of this conversation…"))
-                      : String(format: L("Knowledge of this conversation: %d terms"), chat.knowledge.terms.count))
-                .accessibilityLabel(L("Knowledge of this conversation"))
                 .popover(isPresented: $showKnowledge, arrowEdge: .bottom) {
                     KnowledgePanel(chat: chat, title: chat.saved.first { $0.id == chat.currentConversationID }?.title ?? L("Conversation"))
                 }
             }
             let pinCount = pins.pins(in: chat.currentConversationID).count
             if !isHome, pinCount > 0 {
-                Button { showPins.toggle() } label: {
-                    Label("\(pinCount)", systemImage: "pin.fill")
-                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.notchAccent)
-                        .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(Capsule().fill(Color.notchAccent.opacity(0.14)))
-                }
-                .buttonStyle(.plain).fixedSize()
-                .help(L("Pinned in this conversation"))
-                .accessibilityLabel(String(format: L("%d pinned"), pinCount))
-                .popover(isPresented: $showPins, arrowEdge: .bottom) {
-                    PinsPanel(conversation: chat.currentConversationID) { showPins = false }
-                }
+                HeaderChip(symbol: "pin.fill", count: pinCount, tint: .notchAccent,
+                           help: String(format: L("%d pinned"), pinCount)) { showPins.toggle() }
+                    .popover(isPresented: $showPins, arrowEdge: .bottom) {
+                        PinsPanel(conversation: chat.currentConversationID) { showPins = false }
+                    }
             }
             // The usage fits the room left: full, then compact (bars only), then a single button. The back button
             // and the model picker keep their place (they used to be pushed off the narrow island).

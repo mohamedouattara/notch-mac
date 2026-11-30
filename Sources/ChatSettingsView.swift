@@ -253,7 +253,7 @@ struct ChatSettingsView: View {
             }
         }
         .controlSize(.small)
-        .padding(16)
+        .padding(DS.gutter)
         .frame(width: 500, alignment: .top)
         // Opaque: through the translucent popover, a colored message behind made a blurred stain on the settings.
         .background(Color.islandBackground)
@@ -262,8 +262,7 @@ struct ChatSettingsView: View {
 
     private func section(_ title: String, _ symbol: String, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(title.uppercased(), systemImage: symbol)
-                .font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+            SectionTitle(title, symbol: symbol)
             content()
         }
     }

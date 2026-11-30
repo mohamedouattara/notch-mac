@@ -172,8 +172,7 @@ struct PinsPanel: View {
     var body: some View {
         let pins = store.pins(in: conversation)
         VStack(alignment: .leading, spacing: 8) {
-            Label(L("Pinned in this conversation"), systemImage: "pin.fill")
-                .font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            SectionTitle(L("Pinned in this conversation"), symbol: "pin.fill")
             if pins.isEmpty {
                 Text(L("Pin a chart, a diagram or an image with its 📌 button to find it here."))
                     .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -185,7 +184,7 @@ struct PinsPanel: View {
             }
             .frame(maxHeight: 360)
         }
-        .padding(14)
+        .padding(DS.gutter)
         .frame(width: 380)
     }
 
@@ -219,7 +218,7 @@ struct PinsPanel: View {
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.ink.opacity(0.05)))
+        .card(radius: DS.rowRadius)
         .contentShape(Rectangle())
         .onTapGesture { pin.open() }
     }
@@ -259,22 +258,21 @@ struct PinnedStrip: View {
         let pins = store.pins.filter { saved[$0.conversation] != nil }
         if !pins.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Label(L("Pinned"), systemImage: "pin.fill")
-                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                SectionTitle(L("Pinned visuals"), symbol: "pin.fill")
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(pins.prefix(20)) { pin in
                             Button { pin.open() } label: {
                                 HStack(spacing: 8) {
-                                    PinThumbnail(pin: pin, size: 30)
+                                    PinThumbnail(pin: pin, size: 36)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(pin.title).font(.system(size: 11.5, weight: .semibold)).lineLimit(1)
                                         Text(saved[pin.conversation]?.title ?? "").font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
                                     }
                                     .frame(maxWidth: 160, alignment: .leading)
                                 }
-                                .padding(6)
-                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.ink.opacity(0.06)))
+                                .padding(7)
+                                .card(radius: DS.rowRadius)
                             }
                             .buttonStyle(.plain)
                             .help(L("Open full size"))

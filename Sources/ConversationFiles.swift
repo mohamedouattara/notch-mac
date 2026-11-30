@@ -63,14 +63,14 @@ struct ConversationFilesPanel: View {
             section(L("Attached by you"), files.filter { $0.origin == .attached })
             section(L("Created by the agent"), files.filter { $0.origin == .created })
         }
-        .padding(14)
+        .padding(DS.gutter)
         .frame(width: 380)
     }
 
     @ViewBuilder private func section(_ title: String, _ items: [ConversationFile]) -> some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text(title.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                SectionTitle(title)
                 ScrollView {
                     VStack(spacing: 4) { ForEach(items) { row($0) } }
                 }
@@ -108,7 +108,7 @@ struct ConversationFilesPanel: View {
                 .buttonStyle(.notchIcon).help(L("Go to the message"))
         }
         .padding(6)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.ink.opacity(0.05)))
+        .card(radius: DS.rowRadius)
         .contentShape(Rectangle())
         .onTapGesture { file.open() }
         .help(L("Open"))

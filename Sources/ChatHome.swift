@@ -144,7 +144,7 @@ enum HistorySections {
             else if c.date >= weekAgo { week.append(c) }
             else { older.append(c) }
         }
-        var sections = [Section(title: L("Pinned"), project: nil, count: pinned.count, items: pinned)]
+        var sections = [Section(title: L("Favorites"), project: nil, count: pinned.count, items: pinned)]
         for name in projects.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
             let items = projects[name]!
             sections.append(Section(title: name, project: name, count: items.count, items: collapsed.contains(name) ? [] : items))
@@ -184,36 +184,15 @@ struct HomePalette: View {
 
     var body: some View {
       VStack(spacing: 0) {
-        if query.isEmpty, let store = chat.store {
-            AgentSessionsView(store: store, compact: uiMode == .simple).padding(.horizontal, 12).padding(.bottom, 6)
-        }
-        if query.isEmpty {
-            PinnedStrip(chat: chat).padding(.horizontal, 12).padding(.bottom, 6)
-            if Knowledge.enabled, !chat.saved.isEmpty {
-                HStack { KnowledgeHomeMenu(chat: chat); Spacer() }.padding(.horizontal, 12).padding(.bottom, 4)
-            }
-        }
-        if query.isEmpty {
-            ClipboardCard(onAction: { action in
-                if let text = ClipboardWatcher.shared.text { chat.apply(action, to: text); ClipboardWatcher.shared.dismiss() }
-            }, onAsk: {
-                if let image = ClipboardWatcher.shared.imageURL { chat.droppedFiles.append(image); ClipboardWatcher.shared.dismiss() }
-                else { onClipboardAsk?() }
-            }, onImageAction: { action, url in
-                chat.send(action.prompt, attachClipboard: false, attachments: [url])
-                ClipboardWatcher.shared.dismiss()
-            }, compact: uiMode == .simple)
-            .padding(.horizontal, 12).padding(.bottom, 6)
-        }
-        // Outside the scrolling list: rows redrawn on hover no longer get in the way of its menu.
-        if query.isEmpty && !chat.saved.isEmpty && uiMode == .advanced { organizeBar }
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 3) {
                     if query.isEmpty {
+                        homeTop
                         if chat.saved.isEmpty {
                             EmptyChat()
                         } else {
+                            conversationsTitle.padding(.horizontal, 14).padding(.top, 10)
                             ForEach(sections, id: \.key) { section in
                                 if let project = section.project { projectHeader(project, count: section.count) }
                                 else { sectionHeader(section.title) }
@@ -290,6 +269,57 @@ struct HomePalette: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.9), value: deletingProject)
     }
 
+    /// What to pick up, from the most likely to the least: a suggestion, the agents at work, the clipboard, the last
+    /// conversations as cards, the pinned visuals. Blocks with nothing to show are left out.
+    @ViewBuilder private var homeTop: some View {
+        let recent = Array(chat.saved.sorted { ($0.pinned == true ? 1 : 0, $0.date) > ($1.pinned == true ? 1 : 0, $1.date) }.prefix(3))
+        VStack(alignment: .leading, spacing: 16) {
+            if let last = chat.saved.max(by: { $0.date < $1.date }) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        SuggestionChip(symbol: "arrow.uturn.backward", title: String(format: L("Resume « %@ »"), last.title)) {
+                            onActivate(.conversation(last, excerpt: nil))
+                        }
+                        if let project = last.project {
+                            SuggestionChip(symbol: "folder.badge.plus", title: String(format: L("New chat in « %@ »"), project),
+                                           tint: .notchSecondary) { chat.newConversation(inProject: project) }
+                        }
+                    }
+                }
+            }
+            if let store = chat.store { AgentSessionsView(store: store, compact: uiMode == .simple) }
+            ClipboardCard(onAction: { action in
+                if let text = ClipboardWatcher.shared.text { chat.apply(action, to: text); ClipboardWatcher.shared.dismiss() }
+            }, onAsk: {
+                if let image = ClipboardWatcher.shared.imageURL { chat.droppedFiles.append(image); ClipboardWatcher.shared.dismiss() }
+                else { onClipboardAsk?() }
+            }, onImageAction: { action, url in
+                chat.send(action.prompt, attachClipboard: false, attachments: [url])
+                ClipboardWatcher.shared.dismiss()
+            }, compact: uiMode == .simple)
+            if !recent.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionTitle(L("Resume"), symbol: "clock.arrow.circlepath")
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(recent) { c in ResumeCard(conversation: c) { onActivate(.conversation(c, excerpt: nil)) } }
+                    }
+                }
+            }
+            PinnedStrip(chat: chat)
+        }
+        .padding(.horizontal, 14).padding(.top, 4)
+    }
+
+    /// The list's title, with what applies to all conversations: the knowledge graph and the organization.
+    private var conversationsTitle: some View {
+        SectionTitle(title: L("Conversations"), symbol: "bubble.left.and.bubble.right") {
+            HStack(spacing: 10) {
+                if Knowledge.enabled { KnowledgeHomeMenu(chat: chat) }
+                if uiMode == .advanced { organizeMenu }
+            }
+        }
+    }
+
     /// Sections with the index of their first row, in the same order as the flat list used by the keyboard.
     private var sections: [(key: String, title: String, project: String?, count: Int, start: Int, items: [SavedConversation])] {
         var start = 0
@@ -300,30 +330,24 @@ struct HomePalette: View {
     }
 
     /// Automatic organization into projects (interface only), the auto mode for new chats, and undo.
-    private var organizeBar: some View {
+    private var organizeMenu: some View {
         HStack(spacing: 6) {
-            Spacer()
             if chat.organizing {
                 ProgressView().controlSize(.mini)
-                Text(L("Organizing…")).font(.system(size: 10.5)).foregroundStyle(.ink.opacity(0.55))
-            } else if chat.organizeUndo != nil {
-                Button(L("Undo organization")) { chat.undoOrganize() }
-                    .buttonStyle(.notch).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.ink.opacity(0.6))
+                Text(L("Organizing…")).font(.system(size: 10.5))
             }
             Menu {
                 Button(L("Organize into projects now")) { chat.organizeAutomatically() }
                 Toggle(L("Auto-organize new chats"), isOn: $chat.autoOrganize)
                 Button(L("Generate missing titles")) { chat.retitleOlderConversations() }
                     .disabled(!chat.canRetitleHistory)
-                if chat.organizeUndo != nil { Button(L("Undo organization")) { chat.undoOrganize() } }
+                if chat.organizeUndo != nil { Divider(); Button(L("Undo organization")) { chat.undoOrganize() } }
             } label: {
                 Label(L("Organize"), systemImage: "folder.badge.gearshape").font(.system(size: 10.5, weight: .semibold))
             }
             .menuStyle(.borderlessButton).fixedSize()
-            .foregroundStyle(.ink.opacity(0.6))
             .help(L("Group your chats by project, in Notch only (no files are moved)"))
         }
-        .padding(.horizontal, 14).padding(.top, 2)
     }
 
     private func projectHeader(_ name: String, count: Int) -> some View {
@@ -375,9 +399,7 @@ struct HomePalette: View {
     }
 
     private func sectionHeader(_ title: String) -> some View {
-        Text(title.uppercased())
-            .font(.system(size: 10, weight: .semibold)).foregroundStyle(.ink.opacity(0.45))
-            .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 2)
+        SectionTitle(title).padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 2)
     }
 
     @ViewBuilder private func row(_ item: PaletteItem, index: Int) -> some View {
@@ -424,31 +446,23 @@ struct HomePalette: View {
                 .padding(.horizontal, 8)
                 .onAppear { renameFocused = true }
         } else {
-            line(symbol: c.pinned == true ? "pin.fill" : "bubble.left", title: c.title, detail: excerpt,
-                 trailing: hovered == c.id.uuidString ? nil : Self.time(c.date), selected: selected,
+            // The date and the agent right under the title (not at the far end of the row); actions on hover.
+            line(symbol: c.pinned == true ? "star.fill" : "bubble.left", title: c.title,
+                 detail: excerpt ?? Self.detail(c), trailing: nil, selected: selected,
                  hover: hovered == c.id.uuidString) {
                 if hovered == c.id.uuidString {
                     HStack(spacing: 8) {
-                        smallButton(c.pinned == true ? "pin.slash" : "pin", c.pinned == true ? L("Unpin") : L("Pin")) { chat.togglePin(c.id) }
+                        smallButton(c.pinned == true ? "star.slash" : "star", c.pinned == true ? L("Remove from favorites") : L("Add to favorites")) { chat.togglePin(c.id) }
                         smallButton("pencil", L("Rename")) { renameText = c.title; renaming = c.id }
                         smallButton("trash", L("Delete")) { deleting = c }
                     }
-                } else {
-                    // Tools this conversation used: one small icon per kind.
-                    let kinds = ToolKindsCache.kinds(c)
-                    if !kinds.isEmpty {
-                        HStack(spacing: 4) {
-                            ForEach(kinds, id: \.self) { Image(systemName: $0.symbol) }
-                        }
-                        .font(.system(size: 10)).foregroundStyle(.ink.opacity(0.4))
-                        .help(L("Tools used"))
-                    }
                 }
             }
+            .help(Self.toolsHelp(c))
             .onTapGesture { onActivate(.conversation(c, excerpt: excerpt)) }
             .onHover { hovered = $0 ? c.id.uuidString : (hovered == c.id.uuidString ? nil : hovered) }
             .contextMenu {
-                Button(c.pinned == true ? L("Unpin") : L("Pin")) { chat.togglePin(c.id) }
+                Button(c.pinned == true ? L("Remove from favorites") : L("Add to favorites")) { chat.togglePin(c.id) }
                 Button(L("Rename")) { renameText = c.title; renaming = c.id }
                 Menu(L("Move to project")) {
                     ForEach(chat.projects.filter { $0 != c.project }, id: \.self) { name in
@@ -494,6 +508,22 @@ struct HomePalette: View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 11)) }
             .buttonStyle(.notch).foregroundStyle(.ink.opacity(0.7))
             .help(help).accessibilityLabel(help)
+    }
+
+    /// "10:42 · Codex", or "29 Nov · Claude Code": under a conversation's title.
+    static func detail(_ c: SavedConversation) -> String {
+        [time(c.date), AIAgent(rawValue: c.agent)?.title].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The tools a conversation used, in its tooltip (they no longer crowd the row).
+    static func toolsHelp(_ c: SavedConversation) -> String {
+        let kinds = ToolKindsCache.kinds(c)
+        return kinds.isEmpty ? c.title : c.title + " — " + L("Tools used") + ": " + kinds.map { kind -> String in
+            switch kind {
+            case .search: L("Web"); case .page: L("Pages"); case .browser: L("Browser")
+            case .command: L("Terminal"); case .file: L("Files"); case .other: L("Tools")
+            }
+        }.joined(separator: ", ")
     }
 
     /// 10:42 today, otherwise the day.
@@ -543,5 +573,66 @@ enum ToolKindsCache {
         let kinds = ToolsUsedView.Kind.allCases.filter(used.contains)
         cache[c.id] = (c.date, c.messages.count, kinds)
         return kinds
+    }
+}
+
+/// A conversation to pick up: its title, where it is from, and the start of the last answer.
+struct ResumeCard: View {
+    /// The start of an answer as plain words: no code blocks, Markdown marks or link addresses.
+    static func preview(_ text: String) -> String {
+        var t = text.replacing(#/```[\s\S]*?(```|$)/#, with: " ")
+        t = t.replacing(#/\[([^\]]*)\]\([^)]*\)/#) { String($0.output.1) }
+        t = t.replacing(#/[#*_`>|]+/#, with: "")
+        return t.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(220).description
+    }
+
+    let conversation: SavedConversation
+    let open: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        let c = conversation
+        let last = c.messages.last { $0.role == .assistant && !$0.text.isEmpty }?.text
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 5) {
+                    if c.pinned == true { Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(Color.notchAccent) }
+                    Text(c.title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.ink).lineLimit(2)
+                }
+                if let last {
+                    Text(Self.preview(last)).font(.system(size: 11)).foregroundStyle(.ink.opacity(0.55)).lineLimit(2)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 5) {
+                    if let agent = AIAgent(rawValue: c.agent), let icon = AppIcons.icon(agent.appBundle) {
+                        Image(nsImage: icon).resizable().frame(width: 12, height: 12)
+                    }
+                    Text([c.project, HomePalette.time(c.date)].compactMap { $0 }.joined(separator: " · "))
+                        .font(.system(size: 10.5)).foregroundStyle(.ink.opacity(0.45)).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
+            .padding(10)
+            .card(hovered: hovered)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .accessibilityLabel(c.title)
+    }
+}
+
+/// Above the home's field: a greeting by time of day and what Notch is for, in one line each.
+struct HomeGreeting: View {
+    var body: some View {
+        let hour = Calendar.current.component(.hour, from: Date())
+        VStack(spacing: 3) {
+            Text(hour < 5 || hour >= 18 ? L("Good evening") : L("Hello"))
+                .font(.system(size: 20, weight: .semibold)).foregroundStyle(.ink)
+            Text(L("Ask Claude Code and Codex, or pick up where you left off."))
+                .font(.system(size: 12)).foregroundStyle(.ink.opacity(0.55))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 6)
     }
 }

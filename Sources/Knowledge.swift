@@ -194,9 +194,7 @@ struct KnowledgePanel: View {
             .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label(L("Knowledge of this conversation"), systemImage: "point.3.connected.trianglepath.dotted")
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                Spacer()
+                SectionTitle(L("Knowledge of this conversation"), symbol: "point.3.connected.trianglepath.dotted")
                 Button {
                     if let page = Knowledge.page(for: chat.knowledge, title: title) {
                         ArtifactViewer.show(kind: .html, code: page, title: title)
@@ -220,7 +218,7 @@ struct KnowledgePanel: View {
             Text(L("Drawn from the conversation every few messages. Correct a definition with a double-click; the agent receives this glossary when it takes the conversation over."))
                 .font(.system(size: 10.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
+        .padding(DS.gutter)
         .frame(width: 400)
     }
 
@@ -249,7 +247,7 @@ struct KnowledgePanel: View {
                 .buttonStyle(.notchIcon).foregroundStyle(.secondary).help(L("Delete this term"))
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.ink.opacity(0.05)))
+        .card(radius: DS.rowRadius)
     }
 }
 

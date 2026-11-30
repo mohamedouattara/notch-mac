@@ -29,6 +29,7 @@ struct ChatSettingsView: View {
     @AppStorage(KeepAwake.powerOnlyKey) private var keepScreenOnPowerOnly = true
     /// The settings come in three tabs, so the panel stays short; the last one opened comes back.
     @AppStorage("chatSettingsTab") private var tab = SettingsTab.display
+    @AppStorage(IslandScreen.key) private var islandScreen = IslandScreen.builtIn
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -208,6 +209,16 @@ struct ChatSettingsView: View {
                             .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                }
+                section(L("Screens"), "display.2") {
+                    row(L("Show Notch on"), "macbook.and.display") {
+                        Picker("", selection: $islandScreen) { ForEach(IslandScreen.allCases) { Text($0.title).tag($0) } }
+                            .pickerStyle(.segmented).labelsHidden().frame(width: 230)
+                    }
+                    Text(islandScreen == .builtIn ? L("The Mac's screen, in its notch (the main screen when the lid is closed).")
+                         : islandScreen == .main ? L("The screen with the menu bar. Without a notch, Notch is a pill at the top center.")
+                         : L("Notch moves to the screen of the app you switch to. Without a notch, it is a pill at the top center."))
+                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26).fixedSize(horizontal: false, vertical: true)
                 }
                 section(L("Window"), "macwindow") {
                     HStack(spacing: 8) {

@@ -30,6 +30,39 @@ struct NotchShape: Shape {
     }
 }
 
+/// The screen Notch lives on. On a screen without a notch, Notch draws a pill at the top center of it.
+enum IslandScreen: String, CaseIterable, Identifiable {
+    /// The Mac's own screen, with its notch (the main screen when the lid is closed).
+    case builtIn
+    /// The screen with the menu bar, chosen in System Settings › Displays.
+    case main
+    /// The screen you are working on: Notch moves there when you switch to an app on another screen.
+    case active
+
+    static let key = "islandScreen"
+    static var choice: IslandScreen { UserDefaults.standard.string(forKey: key).flatMap(IslandScreen.init) ?? .builtIn }
+    var id: String { rawValue }
+
+    var title: String {
+        switch self { case .builtIn: L("Built-in"); case .main: L("Main"); case .active: L("Active") }
+    }
+
+    /// The screen of the pointer, where the user just switched app.
+    static var pointerScreen: NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }
+    }
+
+    func screen() -> NSScreen {
+        let notched = NSScreen.screens.first { $0.safeAreaInsets.top > 0 }
+        switch self {
+        case .builtIn: return notched ?? NSScreen.screens[0]
+        case .main: return NSScreen.screens[0]
+        case .active: return IslandScreen.pointerScreen ?? notched ?? NSScreen.screens[0]
+        }
+    }
+}
+
 /// Dimensions de l'encoche (ou de la pastille dessinée sur un écran sans encoche).
 struct NotchGeometry: Equatable {
     var screenFrame: CGRect
@@ -38,7 +71,7 @@ struct NotchGeometry: Equatable {
     var hasNotch: Bool
 
     static func current() -> NotchGeometry {
-        let screen = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
+        let screen = IslandScreen.choice.screen()
         let frame = screen.frame
         if screen.safeAreaInsets.top > 0,
            let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
@@ -307,6 +340,15 @@ final class IslandController {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.place() }
         }
+        // "Active screen": Notch moves when you switch to an app on another screen (an event, not a pointer watch).
+        // It stays put while open, and moves when it closes.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.followActiveScreen() }
+        }
+        UserDefaults.standard.publisher(for: \.islandScreen).dropFirst().removeDuplicates().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.place() }
+        }.store(in: &cancellables)
         NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
@@ -768,6 +810,12 @@ final class IslandController {
         return CGRect(x: g.screenFrame.midX - width / 2, y: g.screenFrame.maxY - size.height, width: width, height: size.height)
     }
 
+    private func followActiveScreen() {
+        guard IslandScreen.choice == .active, !model.expanded,
+              let screen = IslandScreen.pointerScreen, screen.frame != model.geometry.screenFrame else { return }
+        place()
+    }
+
     private func place() {
         model.geometry = .current()
         model.chatSize = model.fittingChatSize(preferredChatSize)
@@ -803,7 +851,7 @@ final class IslandController {
         fitPanel()
         let rect = islandRect()
         if sensor.frame != rect { sensor.setFrame(rect, display: false) }
-        let visible = !isHidden && !LockScreen.shared.locked && (model.expanded || model.geometry.hasNotch || !store.visible.isEmpty || model.mediaWings)
+        let visible = !isHidden && !LockScreen.shared.locked && (model.expanded || model.geometry.hasNotch || IslandScreen.choice != .builtIn || !store.visible.isEmpty || model.mediaWings)
         let spectrum = visible && model.expanded && model.peeking == nil && !model.chatShowing && !model.aiShowing && model.mediaWings
         AudioSpectrum.shared.setVisible(spectrum && !Motion.reduced && !ProcessInfo.processInfo.isLowPowerModeEnabled)
         let tracking = rect.offsetBy(dx: -panel.frame.minX, dy: -panel.frame.minY)
@@ -881,4 +929,8 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseEntered(with event: NSEvent) { super.mouseEntered(with: event); onEnter?() }
     override func mouseExited(with event: NSEvent) { super.mouseExited(with: event); onExit?() }
+}
+
+extension UserDefaults {
+    @objc dynamic var islandScreen: String? { string(forKey: IslandScreen.key) }
 }

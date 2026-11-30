@@ -28,6 +28,7 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 ### Interface
 
 - The composer follows the width of the reading column instead of the window.
+- Option to show Notch on another screen (Settings › General › Screens): the built-in screen (default), the main screen, or the active screen, which Notch follows when you switch to an app on another screen. Without a notch, Notch is a pill at the top center.
 - While the agent works, a line under its answer shows the current step and the time spent, and a soft glow turns around the stop button.
 - Format the message with ⌘B, ⌘I, ⌘E (code), ⌘K (link), ⇧⌘X, ⇧⌘C (code block), ⇧⌘L (list) or the Aa menu; your messages show the styles.
 - Chat settings in three tabs (Display, Assistant, General) in an opaque panel, so every setting stays visible; the last tab opened comes back.

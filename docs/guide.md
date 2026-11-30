@@ -144,6 +144,9 @@ Removing a conversation from the history (or clearing the history from the menu)
 > [!NOTE]
 > To keep the screen on during a long answer, turn on **Settings › General › Screen › While an answer is in progress**. The screen stays on until the answer ends, then sleeps as usual; with **Only on power adapter** (on by default), it applies only while the Mac is plugged in. Closing the lid still puts the Mac to sleep.
 
+> [!NOTE]
+> With several screens, choose where Notch appears in **Settings › General › Screens**: the Mac's screen (default), the main screen, or the active screen. On a screen without a notch, Notch is a pill at the top center.
+
 > [!TIP]
 > Format a message with the **Aa** menu next to the send button, or with ⌘B (bold), ⌘I (italic), ⌘E (code), ⌘K (link), ⇧⌘X (strikethrough), ⇧⌘C (code block) and ⇧⌘L (list). The agents receive Markdown.
 

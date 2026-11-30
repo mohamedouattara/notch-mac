@@ -35,8 +35,10 @@ enum Knowledge {
     /// The first message of a conversation brings passages of past conversations about the same subject.
     static let memoryKey = "conversationMemory"
     static var memoryEnabled: Bool { UserDefaults.standard.object(forKey: memoryKey) as? Bool ?? true }
-    /// First extraction after this many messages, then once per `every` new ones.
-    static let first = 4, every = 6
+    /// Once per `every` new messages, and only in a substantial conversation: a short exchange gains nothing from
+    /// a glossary (the agent has it all in view) and would cost a model call for nothing.
+    static let every = 6
+    static let longMessages = 10, denseMessages = 4, denseCharacters = 3000
     static let maxTerms = 80
 
     private static var folder: URL {
@@ -60,15 +62,31 @@ enum Knowledge {
         try? FileManager.default.removeItem(at: file(conversation))
     }
 
-    static func needsUpdate(_ graph: KnowledgeGraph, messages: Int) -> Bool {
-        graph.covered == 0 ? messages >= first : messages - graph.covered >= every
+    /// Substantial: 10 messages or more, or 4 or more with about two pages of text (a pasted document, long answers).
+    static func isSubstantial(_ messages: [ChatMessage]) -> Bool {
+        messages.count >= longMessages
+            || (messages.count >= denseMessages && messages.reduce(0) { $0 + content($1).count } >= denseCharacters)
+    }
+
+    /// What a message says, with the document or clipboard attached to it (a long paste becomes a document).
+    static func content(_ m: ChatMessage) -> String {
+        [m.text, m.document?.text, m.clipboard].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    /// The extraction reads at most this many of the latest messages (an old, long conversation stays cheap).
+    static let window = 30
+
+    static func needsUpdate(_ graph: KnowledgeGraph, messages: [ChatMessage]) -> Bool {
+        guard isSubstantial(messages) else { return false }
+        return graph.covered == 0 || messages.count - graph.covered >= every
     }
 
     /// The request to the small model: the new part of the conversation, and the terms already known (to extend
     /// them rather than repeat them).
     static func prompt(messages: [ChatMessage], from start: Int, known: KnowledgeGraph) -> String {
-        let part = messages[min(start, messages.count)...].map {
-            ($0.role == .user ? "User: " : "Assistant: ") + String($0.text.prefix(2500))
+        let from = min(max(start, messages.count - window), messages.count)
+        let part = messages[from...].map {
+            ($0.role == .user ? "User: " : "Assistant: ") + String(content($0).prefix(2500))
         }.joined(separator: "\n\n")
         let names = known.terms.map(\.name).joined(separator: ", ")
         return """
@@ -185,6 +203,12 @@ struct KnowledgePanel: View {
                     }
                 } label: { Label(L("Open the graph"), systemImage: "arrow.up.left.and.arrow.down.right") }
                     .buttonStyle(.notch)
+            }
+            if chat.knowledgeUpdating {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text(L("Updating with the latest messages…")).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
             }
             TextField(L("Search a term…"), text: $query).textFieldStyle(.roundedBorder)
             ScrollView {

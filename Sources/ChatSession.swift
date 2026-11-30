@@ -418,6 +418,8 @@ final class ChatSession: ObservableObject {
         state = .idle
         label = agent.title + " · " + (model.isEmpty ? L("default") : model)
         open = true
+        // A substantial conversation from before the glossary existed gets one now, in the background.
+        knowledgeIfNeeded()
     }
 
     /// Ferme la conversation. Éphémère : rien n'est conservé (trace de l'agent comprise).
@@ -2019,12 +2021,14 @@ final class ChatSession: ObservableObject {
 
     /// The conversation's glossary, read by the header and the agent; bumped when it changes.
     @Published private(set) var knowledge = KnowledgeGraph()
-    private var knowledgeInFlight: Set<UUID> = []
+    /// Glossaries being built or updated (the header shows it for the open conversation).
+    @Published private(set) var knowledgeInFlight: Set<UUID> = []
+    var knowledgeUpdating: Bool { knowledgeInFlight.contains(conversationID) }
 
     /// Every few messages, in the background: the new terms of the conversation and their links.
     private func knowledgeIfNeeded() {
         guard Knowledge.enabled, kept, !knowledgeInFlight.contains(conversationID),
-              Knowledge.needsUpdate(knowledge, messages: messages.count) else { return }
+              Knowledge.needsUpdate(knowledge, messages: messages) else { return }
         let id = conversationID, count = messages.count
         knowledgeInFlight.insert(id)
         utilityCall(Knowledge.prompt(messages: messages, from: knowledge.covered, known: knowledge)) { [weak self] json in

@@ -24,6 +24,7 @@ struct ChatView: View {
     @State private var highlighted: UUID?
     @State private var showPins = false
     @State private var showKnowledge = false
+    @State private var showFiles = false
     /// ⌘F: a word searched in the open conversation, and the match shown.
     @State private var finding = false
     @State private var findText = ""
@@ -383,15 +384,38 @@ struct ChatView: View {
                 iconButton("magnifyingglass", L("Find in this conversation (⌘F)")) { finding ? closeFind() : openFind() }
                     .keyboardShortcut("f", modifiers: .command)
             }
-            if !isHome, Knowledge.enabled, !chat.knowledge.isEmpty {
-                Button { showKnowledge.toggle() } label: {
-                    Image(systemName: "point.3.connected.trianglepath.dotted")
-                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.notchSecondary)
-                        .padding(.horizontal, 6).padding(.vertical, 3)
-                        .background(Capsule().fill(Color.notchSecondary.opacity(0.14)))
+            let files = isHome ? [] : ConversationFile.all(in: chat.messages)
+            if !files.isEmpty {
+                Button { showFiles.toggle() } label: {
+                    Label("\(files.count)", systemImage: "paperclip")
+                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(ToolTint.attachment)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Capsule().fill(ToolTint.attachment.opacity(0.14)))
                 }
                 .buttonStyle(.plain).fixedSize()
-                .help(String(format: L("Knowledge of this conversation: %d terms"), chat.knowledge.terms.count))
+                .help(L("Files of this conversation"))
+                .accessibilityLabel(String(format: L("Files of this conversation: %d"), files.count))
+                .popover(isPresented: $showFiles, arrowEdge: .bottom) {
+                    ConversationFilesPanel(files: files) { showFiles = false }
+                }
+            }
+            if !isHome, Knowledge.enabled, !chat.knowledge.isEmpty || chat.knowledgeUpdating {
+                Button { showKnowledge.toggle() } label: {
+                    HStack(spacing: 4) {
+                        // While the glossary is being built or updated: a small spinner beside the symbol.
+                        if chat.knowledgeUpdating { ProgressView().controlSize(.mini) }
+                        Image(systemName: "point.3.connected.trianglepath.dotted")
+                            .symbolEffect(.pulse, options: .repeating, isActive: chat.knowledgeUpdating && !Motion.reduced)
+                    }
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.notchSecondary)
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .background(Capsule().fill(Color.notchSecondary.opacity(0.14)))
+                }
+                .buttonStyle(.plain).fixedSize()
+                .disabled(chat.knowledge.isEmpty)
+                .help(chat.knowledgeUpdating
+                      ? (chat.knowledge.isEmpty ? L("Building the glossary of this conversation…") : L("Updating the glossary of this conversation…"))
+                      : String(format: L("Knowledge of this conversation: %d terms"), chat.knowledge.terms.count))
                 .accessibilityLabel(L("Knowledge of this conversation"))
                 .popover(isPresented: $showKnowledge, arrowEdge: .bottom) {
                     KnowledgePanel(chat: chat, title: chat.saved.first { $0.id == chat.currentConversationID }?.title ?? L("Conversation"))

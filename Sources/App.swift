@@ -287,7 +287,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                        "agent": chat.agent.rawValue, "model": chat.model, "effort": chat.effort.rawValue,
                                        "depth": chat.depth.rawValue, "web": chat.webAccess, "terminal": chat.terminalAccess, "browser": chat.browserAccess,
                                        "approvals": chat.approvals.map { ["agent": $0.agent.rawValue, "tool": $0.tool, "detail": $0.detail] },
-                                       "conversation": chat.currentConversationID.uuidString,
+                                       "conversation": chat.currentConversationID.uuidString, "knowledgeUpdating": chat.knowledgeUpdating,
                                        "handoff": chat.currentHandoff ?? "",
                                        "messages": chat.messages.map { m -> [String: Any] in
                                            ["role": m.role.rawValue, "text": m.text, "model": m.model ?? "", "provider": m.provider ?? "",

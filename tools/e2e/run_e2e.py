@@ -386,29 +386,48 @@ def test_claude_browser_view():
 
 
 def test_knowledge_graph():
-    """After two exchanges, a background call writes the conversation's glossary; deleting it removes the file."""
-    new_chat()
-    ask("Dans notre projet fictif, ORCA_DB est la base de recette et le robot Pélican importe les factures dans ORCA_DB. Réponds juste : noté.", keep=True, **HAIKU, **PLAIN)
-    answered()
-    ask("Le robot Pélican tourne chaque nuit. Réponds juste : compris.", **HAIKU, **PLAIN)
-    conv = answered()["conversation"]
+    """No glossary for a short exchange; a substantial one gets it in the background; deleting it removes it."""
     db = os.path.expanduser("~/Library/Application Support/Notch/notch.sqlite")
-    def stored():
+    def stored(conv):
         out = subprocess.run(["sqlite3", db, f"SELECT data FROM knowledge WHERE conversation = '{conv.upper()}'"],
                              capture_output=True, text=True).stdout.strip()
         return json.loads(out) if out else None
+    # Short: two quick exchanges, nothing is built.
+    new_chat()
+    ask("Le robot Pélican importe les factures dans ORCA_DB. Réponds juste : noté.", keep=True, **HAIKU, **PLAIN)
+    answered()
+    ask("Il tourne chaque nuit. Réponds juste : compris.", **HAIKU, **PLAIN)
+    short = answered()["conversation"]
+    time.sleep(12)
+    short_graph = stored(short)
+    new_chat()
+    bus("DELETE", f"/chat/saved/{short}")
+    assert not short_graph, "glossary built for a short exchange"
+    # Substantial: a long brief (about two pages), then a follow-up.
+    brief = ("Projet fictif Albatros. ORCA_DB est la base de recette ; le robot Pélican importe chaque nuit les factures "
+             "des fournisseurs dans ORCA_DB, puis le service Héron contrôle les montants et signale les écarts au tableau "
+             "de bord Mouette. ") * 16
+    new_chat()
+    ask(brief + "Réponds juste : noté.", keep=True, **HAIKU, **PLAIN)
+    answered()
+    ask("Le service Héron envoie aussi un résumé hebdomadaire. Réponds juste : compris.", **HAIKU, **PLAIN)
+    conv = answered()["conversation"]
+    seen_updating = False
     end = time.time() + 90
-    while time.time() < end and not stored():
-        time.sleep(2)
-    graph = stored()
-    assert graph, "no glossary written"
+    while time.time() < end and not stored(conv):
+        seen_updating = seen_updating or chat().get("knowledgeUpdating") is True
+        time.sleep(1)
+    graph = stored(conv)
+    assert graph, "no glossary written for a substantial conversation"
+    assert seen_updating, "the header never showed the glossary being built"
+    assert chat().get("knowledgeUpdating") is False, "still shown as updating after the glossary was written"
     names = [t["name"].lower() for t in graph["terms"]]
     assert any("orca_db" in n for n in names), names
     new_chat()
     status, _ = bus("DELETE", f"/chat/saved/{conv}")
     assert status == 200, status
-    assert not stored(), "glossary kept after deletion"
-    return f"{len(names)} terms, {len(graph['relations'])} links: {', '.join(names[:5])}"
+    assert not stored(conv), "glossary kept after deletion"
+    return f"short: none · building shown · substantial: {len(names)} terms, {len(graph['relations'])} links ({', '.join(names[:4])})"
 
 
 def test_teaching_style():

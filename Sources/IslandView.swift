@@ -58,7 +58,7 @@ struct IslandView: View {
         let bottom: CGFloat = model.expanded ? 28 : 10
         let floating = model.geometry.hasNotch ? 0 : model.resting ? 1 : NotchGeometry.floatingGap
         // Without a notch: a capsule when closed (the radius is capped at half the height), a rounded panel when open.
-        let shape = NotchShape(topRadius: top, bottomRadius: floating > 0 ? (model.expanded ? 30 : 100) : bottom,
+        let shape = NotchShape(topRadius: top, bottomRadius: floating > 0 ? (model.expanded ? 24 : 100) : bottom,
                                floating: floating)
 
         ZStack(alignment: .top) {
@@ -133,7 +133,8 @@ struct IslandView: View {
 
     private var expandedContent: some View {
         VStack(spacing: 0) {
-            Color.clear.frame(height: model.geometry.notch.height)   // zone de la caméra
+            // The camera's band under a notch; on a floating panel, only a margin (the gap is already above).
+            Color.clear.frame(height: model.geometry.hasNotch ? model.geometry.notch.height : 12)
             if model.clipboardPeek && !(chat.open && !chat.detached) && !ai.isShowing && model.peeking == nil {
                 // Text just copied: the card alone, then the island folds after the chosen time.
                 ClipboardCard(onAction: { ai.run($0); ClipboardWatcher.shared.dismiss(); onClipboardDone() },

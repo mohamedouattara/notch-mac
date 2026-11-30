@@ -160,19 +160,19 @@ final class IslandModel: ObservableObject {
         let g = geometry.notch
         if expanded {
             if clipboardPeek && !chatShowing && peeking == nil {
-                return CGSize(width: IslandModel.expandedWidth, height: g.height + IslandModel.clipboardHeight + 22)
+                return CGSize(width: IslandModel.expandedWidth, height: header + IslandModel.clipboardHeight + 22)
             }
             if chatShowing && peeking == nil {
-                return CGSize(width: chatSize.width, height: g.height + chatSize.height)
+                return CGSize(width: chatSize.width, height: header + chatSize.height)
             }
             if aiShowing && peeking == nil {
-                return CGSize(width: IslandModel.expandedWidth, height: g.height + IslandModel.aiResultHeight + 14)
+                return CGSize(width: IslandModel.expandedWidth, height: header + IslandModel.aiResultHeight + 14)
             }
             let media = peeking == nil && mediaCard
             let rows = peeking != nil ? 1 : (media && totalCount == 0 ? 0 : max(min(totalCount, Self.rowLimit(media: media)), 1))
             let bar = peeking != nil ? 0 : IslandModel.aiBarHeight + (clipboardCard ? IslandModel.clipboardHeight : 0)
             return CGSize(width: IslandModel.expandedWidth,
-                          height: g.height + CGFloat(rows) * IslandModel.rowHeight + (media ? IslandModel.mediaCardHeight : 0) + bar + 18 + detailHeight)
+                          height: header + CGFloat(rows) * IslandModel.rowHeight + (media ? IslandModel.mediaCardHeight : 0) + bar + 18 + detailHeight)
         }
         // Without a notch and with nothing to show, Notch rests as a thin line at the top edge: it does not cover the
         // windows below (on a screen without a menu bar, a capsule would sit over their tabs and toolbars). Pushing
@@ -182,6 +182,10 @@ final class IslandModel: ObservableObject {
         return CGSize(width: g.width + wings, height: g.height)
     }
     var topRadius: CGFloat { expanded ? 16 : 7 }
+    /// Top of the open island: the camera's band under a notch; without one, the gap above the floating panel, a
+    /// margin, and a bottom margin that clears its large rounded corners.
+    var header: CGFloat { geometry.hasNotch ? geometry.notch.height : NotchGeometry.floatingGap + 12 + floatingFooter }
+    var floatingFooter: CGFloat { geometry.hasNotch ? 0 : 6 }
     static let restingSize = CGSize(width: 90, height: 7)
     /// Set by the island controller: closed on a screen without a notch, with no activity and no media.
     @Published var resting = false

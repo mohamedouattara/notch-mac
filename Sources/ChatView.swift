@@ -18,6 +18,8 @@ struct ChatView: View {
     /// Images waiting to be sent for analysis (dropped or chosen), four at most.
     @State private var pendingImages: [URL] = []
     @State private var dropTargeted = false
+    /// The end of the conversation is in view (the arrow to the latest message shows otherwise).
+    @State private var atBottom = true
     @State private var showUsage = false
     @State private var showSettings = false
     @State private var showModels = false
@@ -137,6 +139,8 @@ struct ChatView: View {
                 .accessibilityHidden(true)
     }
 
+    private static let bottomID = "chat-bottom"
+
     private var messageList: some View {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -160,6 +164,10 @@ struct ChatView: View {
                             }
                             .id(message.id)
                         }
+                        // The end of the conversation: in view means the reader is at the latest message.
+                        Color.clear.frame(height: 1).id(Self.bottomID)
+                            .onAppear { atBottom = true }
+                            .onDisappear { atBottom = false }
                     }
                     // Centered reading column, as in the Claude and ChatGPT apps.
                     .frame(maxWidth: ChatTypography.columnWidth(textSize, columnWidth))
@@ -167,16 +175,53 @@ struct ChatView: View {
                     .padding(.vertical, 6)
                     .frame(maxWidth: .infinity)
                 }
+                // An existing conversation opens on its latest messages.
+                .defaultScrollAnchor(.bottom)
+                .onAppear { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+                .onChange(of: chat.currentConversationID) { _, _ in
+                    DispatchQueue.main.async { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+                }
+                .onChange(of: chat.messages.count) { _, _ in
+                    // A message sent: back to the end, wherever the reader was.
+                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+                }
                 .onChange(of: chat.messages.last?.text) { _, _ in
-                    // Réponse issue d'un débat : on se place au début (badge, réponse), sinon on suit la fin du texte.
-                    guard let last = chat.messages.last else { return }
+                    // Réponse issue d'un débat : on se place au début (badge, réponse), sinon on suit la fin du texte —
+                    // sauf si le lecteur est remonté lire plus haut : on ne l'arrache pas à sa lecture.
+                    guard let last = chat.messages.last, atBottom || last.debate != nil else { return }
                     withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(last.id, anchor: last.debate != nil ? .top : .bottom) }
                 }
                 .onChange(of: chat.state) { _, state in
                     // Answer finished: reveal its footer (model, duration, actions).
-                    guard state == .idle, let last = chat.messages.last, last.debate == nil else { return }
-                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(last.id, anchor: .bottom) }
+                    guard state == .idle, atBottom, let last = chat.messages.last, last.debate == nil else { return }
+                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
                 }
+                .overlay(alignment: .bottom) {
+                    // Scrolled up: an arrow brings back the latest message, as in the ChatGPT and Claude apps.
+                    if !atBottom, !chat.messages.isEmpty {
+                        Button {
+                            withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+                        } label: {
+                            Image(systemName: "arrow.down")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.ink.opacity(0.85))
+                                .frame(width: 32, height: 32)
+                                .background(Circle().fill(.regularMaterial))
+                                .overlay(Circle().strokeBorder(.ink.opacity(0.12), lineWidth: 1))
+                                .overlay(alignment: .topTrailing) {
+                                    // New text arrived below while the reader was up.
+                                    if chat.state == .waiting { Circle().fill(Color.notchAccent).frame(width: 8, height: 8) }
+                                }
+                                .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.bottom, 10)
+                        .help(L("Go to the latest message"))
+                        .accessibilityLabel(L("Go to the latest message"))
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                    }
+                }
+                .animation(.easeOut(duration: 0.2), value: atBottom)
             }
     }
 

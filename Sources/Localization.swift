@@ -379,6 +379,7 @@ private let frenchStrings: [String: String] = [
         "Screen": "Écran",
         "General": "Général",
         "Working…": "En cours…",
+        "Go to the latest message": "Aller au dernier message",
         "Built-in": "Intégré",
         "Main": "Principal",
         "Active": "Actif",

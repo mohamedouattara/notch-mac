@@ -17,6 +17,8 @@ targets:
       - Sources
       - path: tools/codex-approval
         buildPhase: resources
+      - path: tools/knowledge/knowledge-graph.html
+        buildPhase: resources
     info:
       path: Sources/Info.plist
       properties:

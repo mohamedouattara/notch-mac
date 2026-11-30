@@ -385,6 +385,44 @@ def test_claude_browser_view():
     return f"preview of {m['browserView']}"
 
 
+def test_knowledge_graph():
+    """After two exchanges, a background call writes the conversation's glossary; deleting it removes the file."""
+    new_chat()
+    ask("Dans notre projet fictif, ORCA_DB est la base de recette et le robot Pélican importe les factures dans ORCA_DB. Réponds juste : noté.", keep=True, **HAIKU, **PLAIN)
+    answered()
+    ask("Le robot Pélican tourne chaque nuit. Réponds juste : compris.", **HAIKU, **PLAIN)
+    conv = answered()["conversation"]
+    path = os.path.expanduser(f"~/Library/Application Support/Notch/knowledge/{conv.upper()}.json")
+    end = time.time() + 90
+    while time.time() < end and not os.path.exists(path):
+        time.sleep(2)
+    assert os.path.exists(path), "no glossary written"
+    graph = json.load(open(path))
+    names = [t["name"].lower() for t in graph["terms"]]
+    assert any("orca_db" in n for n in names), names
+    new_chat()
+    status, _ = bus("DELETE", f"/chat/saved/{conv}")
+    assert status == 200, status
+    assert not os.path.exists(path), "glossary kept after deletion"
+    return f"{len(names)} terms, {len(graph['relations'])} links: {', '.join(names[:5])}"
+
+
+def test_teaching_style():
+    """Teaching style: technical terms in bold and explained, and the answer stays short."""
+    saved = subprocess.run(["defaults", "read", DOMAIN, "answerStyle"], capture_output=True, text=True).stdout.strip()
+    try:
+        defaults("answerStyle", "teaching")
+        new_chat()
+        ask("Qu'est-ce qu'une clé primaire et à quoi sert un index dans une base de données ?", **HAIKU, **PLAIN)
+        text = last(answered())["text"]
+        words = len(text.split())
+        assert "**" in text, text
+        assert words < 320, f"{words} words"
+        return f"{words} words · bold terms: {text.count('**') // 2}"
+    finally:
+        defaults("answerStyle", saved or None)
+
+
 def test_delete_project_with_chats():
     ids = []
     for question in ("Réponds seulement : un.", "Réponds seulement : deux."):
@@ -685,7 +723,7 @@ def test_delete_cleans_up():
 TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mid_conversation, test_web_search_trace, test_browser_read_claude,
          test_browser_click_needs_approval, test_terminal_needs_approval, test_agent_switch_keeps_context,
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
-         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_claude_browser_view, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
+         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_claude_browser_view, test_knowledge_graph, test_teaching_style, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
          test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_clipboard_offer_appears_then_folds,
          test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_project_instructions, test_assistant_autonomy, test_queue_and_steer, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
 

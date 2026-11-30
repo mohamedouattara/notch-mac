@@ -189,6 +189,9 @@ struct HomePalette: View {
         }
         if query.isEmpty {
             PinnedStrip(chat: chat).padding(.horizontal, 12).padding(.bottom, 6)
+            if Knowledge.enabled, !chat.saved.isEmpty {
+                HStack { KnowledgeHomeMenu(chat: chat); Spacer() }.padding(.horizontal, 12).padding(.bottom, 4)
+            }
         }
         if query.isEmpty {
             ClipboardCard(onAction: { action in

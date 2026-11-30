@@ -147,6 +147,9 @@ Removing a conversation from the history (or clearing the history from the menu)
 > [!NOTE]
 > With several screens, choose where Notch appears in **Settings › General › Screens**: the Mac's screen (default), the main screen, or the active screen. On a screen without a notch, Notch is a pill at the top center.
 
+> [!NOTE]
+> Every few messages, Notch notes the conversation's terms and their definitions. The graph button in the chat header opens this glossary (correct or delete a term, open the interactive graph); the chats' home opens the graph of all conversations or of a project. The agent receives it when it takes a conversation over. For explanations that teach without being long, choose **Settings › Assistant › Answers › Style › Teaching**.
+
 > [!TIP]
 > Pin a chart or an image with its 📌 button to see it again later: the pin count in the chat header lists the conversation's pins, and the chats' home shows them all. In the viewer, pinch or ⌘-scroll to zoom and drag to move.
 

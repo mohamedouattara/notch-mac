@@ -232,6 +232,7 @@ final class ChatSession: ObservableObject {
     private var runningTerminal: Bool?
     private var runningBrowser: Bool?
     private var runningLanguage: AnswerLanguage?
+    private var runningStyle: AnswerStyle?
     /// Web, terminal and browser access of the Claude session in use.
     private var sessionAccess: [Bool]?
     private var runningEffort: ChatEffort?
@@ -280,7 +281,9 @@ final class ChatSession: ObservableObject {
     /// Last address Claude in Chrome opened, shown with its screenshots.
     private var lastBrowserPage: String?
 
-    private var conversationID = UUID()
+    private var conversationID = UUID() {
+        didSet { if conversationID != oldValue { knowledge = Knowledge.load(conversationID) } }
+    }
     private(set) var agent: AIAgent = .claudeCode
     private(set) var model = ""
     private var sessionID: String?
@@ -456,6 +459,7 @@ final class ChatSession: ObservableObject {
             if let id = sessionID { Self.deleteAgentTrace(sessionID: id, agent: agent) }
             ChatImage.remove(conversationID)
             ChatPins.shared.removeAll(in: conversationID)
+            Knowledge.remove(conversationID)
         }
         messages = []
         sessionID = nil
@@ -854,7 +858,7 @@ final class ChatSession: ObservableObject {
         for url in trash { try? FileManager.default.trashItem(at: url, resultingItemURL: nil) }
         saved.removeAll { $0.id == id }
         if id == conversationID, open { kept = false }   // the open conversation becomes ephemeral
-        else { ChatImage.remove(id); ChatPins.shared.removeAll(in: id) }
+        else { ChatImage.remove(id); ChatPins.shared.removeAll(in: id); Knowledge.remove(id) }
         writeSaved()
     }
 
@@ -1160,7 +1164,9 @@ final class ChatSession: ObservableObject {
         let history = messages.dropLast(2).map { ($0.role == .user ? "User: " : "Assistant: ") + $0.promptText }
         guard !history.isEmpty else { return question }
         let brief = handoffNote.map { "Handoff brief written by the previous assistant (follow its directives):\n" + $0 + "\n\n" } ?? ""
-        return brief + "Previous conversation (for context only):\n" + history.joined(separator: "\n\n")
+        // The agent takes the conversation over without its context: the glossary gives it the exact vocabulary.
+        let glossary = Knowledge.enabled ? Knowledge.briefing(knowledge, project: projectTerms).map { $0 + "\n\n" } ?? "" : ""
+        return brief + glossary + "Previous conversation (for context only):\n" + history.joined(separator: "\n\n")
             + "\n\nCurrent user message:\n" + question
     }
 
@@ -1270,7 +1276,7 @@ final class ChatSession: ObservableObject {
         activity = nil
     }
 
-    private static var basePrompt: String { "You are a chat assistant built into the Mac's notch. " + AnswerLanguage.instruction + " Be brief and directly useful. Use Markdown when it helps: headings, lists, tables, code blocks with a language tag. To show a chart, a diagram or a drawing, put it in the answer as a ```svg block (interactivity allowed: <title> tooltips, CSS :hover), a ```mermaid block, a ```vega-lite JSON block or a ```html block; Notch displays them live. Never give only a file path for a visual. If you also save it as a file, Notch shows the file too: do not add a link or tell the user to open it elsewhere." }
+    private static var basePrompt: String { "You are a chat assistant built into the Mac's notch. " + AnswerLanguage.instruction + " Be brief and directly useful." + AnswerStyle.current.instruction + " Use Markdown when it helps: headings, lists, tables, code blocks with a language tag. To show a chart, a diagram or a drawing, put it in the answer as a ```svg block (interactivity allowed: <title> tooltips, CSS :hover), a ```mermaid block, a ```vega-lite JSON block or a ```html block; Notch displays them live. Never give only a file path for a visual. If you also save it as a file, Notch shows the file too: do not add a link or tell the user to open it elsewhere." }
     /// Consigne selon les accès : sans web ni terminal, aucun outil ; avec le web, sources citées ;
     /// avec le terminal, commandes sur le Mac, chacune approuvée par l'utilisateur.
     private func systemPrompt(web: Bool, terminal: Bool) -> String {
@@ -1303,7 +1309,7 @@ final class ChatSession: ObservableObject {
         // Modèle changé (niveau relevé) : la session repart avec le nouveau modèle, contexte conservé (--resume).
         if process?.isRunning == true, runningModel != model || runningWeb != web
             || runningTerminal != terminal || runningEffort != effort || runningBrowser != (turn?.browser == true)
-            || runningLanguage != AnswerLanguage.current {
+            || runningLanguage != AnswerLanguage.current || runningStyle != AnswerStyle.current {
             // The answer language is in the session's instructions: a change starts a new session.
             stopProcess(immediately: true)
         }
@@ -1398,6 +1404,7 @@ final class ChatSession: ObservableObject {
         runningBrowser = turn?.browser == true
         runningEffort = effort
         runningLanguage = AnswerLanguage.current
+        runningStyle = AnswerStyle.current
         input = inp.fileHandleForWriting
     }
 
@@ -1989,7 +1996,49 @@ final class ChatSession: ObservableObject {
             if usedNativeSession { checkTokenUse() }
             prepareHandoffIfNeeded()
             titleIfNeeded()
+            knowledgeIfNeeded()
         }
+    }
+
+    /// The conversation's glossary, read by the header and the agent; bumped when it changes.
+    @Published private(set) var knowledge = KnowledgeGraph()
+    private var knowledgeInFlight: Set<UUID> = []
+
+    /// Every few messages, in the background: the new terms of the conversation and their links.
+    private func knowledgeIfNeeded() {
+        guard Knowledge.enabled, kept, !knowledgeInFlight.contains(conversationID),
+              Knowledge.needsUpdate(knowledge, messages: messages.count) else { return }
+        let id = conversationID, count = messages.count
+        knowledgeInFlight.insert(id)
+        utilityCall(Knowledge.prompt(messages: messages, from: knowledge.covered, known: knowledge)) { [weak self] json in
+            guard let self else { return }
+            self.knowledgeInFlight.remove(id)
+            guard let json else { return }
+            var graph = id == self.conversationID ? self.knowledge : Knowledge.load(id)
+            Knowledge.merge(json, into: &graph)
+            graph.covered = count
+            Knowledge.save(graph, id)
+            if id == self.conversationID { self.knowledge = graph }
+        }
+    }
+
+    /// A correction from the user: the term keeps this definition, or goes away.
+    func updateTerm(_ term: KnowledgeTerm, definition: String?) {
+        if let definition, !definition.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let i = knowledge.terms.firstIndex(where: { $0.id == term.id }) {
+            knowledge.terms[i].definition = definition.trimmingCharacters(in: .whitespacesAndNewlines)
+            knowledge.terms[i].edited = true
+        } else if definition == nil {
+            knowledge.terms.removeAll { $0.id == term.id }
+            knowledge.relations.removeAll { $0.from.lowercased() == term.id || $0.to.lowercased() == term.id }
+        }
+        Knowledge.save(knowledge, conversationID)
+    }
+
+    /// Terms of the same project's other conversations, for the agent.
+    private var projectTerms: [KnowledgeTerm] {
+        guard let project = currentProject else { return [] }
+        return Knowledge.combined(saved.filter { $0.project == project && $0.id != conversationID }).map(\.term)
     }
 
     /// Near its usage limit, the agent writes a brief for the one that will take over: the user's directives and

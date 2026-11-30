@@ -30,6 +30,8 @@ struct ChatSettingsView: View {
     /// The settings come in three tabs, so the panel stays short; the last one opened comes back.
     @AppStorage("chatSettingsTab") private var tab = SettingsTab.display
     @AppStorage(IslandScreen.key) private var islandScreen = IslandScreen.builtIn
+    @AppStorage(Knowledge.enabledKey) private var knowledgeOn = true
+    @AppStorage(AnswerStyle.key) private var answerStyle = AnswerStyle.standard
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -121,6 +123,15 @@ struct ChatSettingsView: View {
                     }
                 }
                 section(L("Answers"), "character.bubble") {
+                    row(L("Knowledge"), "point.3.connected.trianglepath.dotted") {
+                        Toggle(L("Build a glossary of each conversation"), isOn: $knowledgeOn).toggleStyle(.switch).controlSize(.mini)
+                    }
+                    row(L("Style"), "graduationcap") {
+                        Picker("", selection: $answerStyle) { ForEach(AnswerStyle.allCases) { Text($0.title).tag($0) } }
+                            .pickerStyle(.segmented).labelsHidden().frame(width: 200)
+                    }
+                    Text(answerStyle.summary)
+                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26).fixedSize(horizontal: false, vertical: true)
                     row(L("Language"), "globe") {
                         Picker("", selection: $answerLanguage) { ForEach(AnswerLanguage.allCases) { Text($0.title).tag($0) } }
                             .labelsHidden().frame(width: 200)

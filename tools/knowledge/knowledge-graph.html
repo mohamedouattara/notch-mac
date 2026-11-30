@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knowledge graph</title>
+<style>
+:root { --bg:#fbfbfd; --panel:#ffffff; --ink:#1d1d1f; --muted:#6e6e78; --line:#d9d9e0; --edge:#b8b8c4; --accent:#7b4fd6; --hi:#0b8a91; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#0f1115; --panel:#171a20; --ink:#e8ebf0; --muted:#9aa3b2; --line:#2b3038; --edge:#454c57; --accent:#b48cff; --hi:#4dd1d6; }
+}
+* { box-sizing: border-box; }
+html, body { margin:0; padding:0; height:100%; background:var(--bg); color:var(--ink);
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+#app { display:grid; grid-template-columns: minmax(0,1fr) 340px; height:100vh; }
+@media (max-width: 760px) { #app { grid-template-columns: 1fr; grid-template-rows: 55vh 45vh; } }
+#stage { position:relative; overflow:hidden; }
+svg { width:100%; height:100%; display:block; cursor:grab; }
+svg:active { cursor:grabbing; }
+.edge { stroke:var(--edge); stroke-width:1.2; }
+.edge.on { stroke:var(--hi); stroke-width:2; }
+.elabel { fill:var(--muted); font-size:10px; paint-order:stroke; stroke:var(--bg); stroke-width:3px; pointer-events:none; }
+.node circle { stroke:var(--bg); stroke-width:2; cursor:pointer; }
+.node text { fill:var(--ink); font-size:12px; font-weight:600; paint-order:stroke; stroke:var(--bg); stroke-width:4px; pointer-events:none; }
+.node.dim, .edge.dim, .elabel.dim { opacity:.15; }
+.node.on circle { stroke:var(--hi); stroke-width:3; }
+header { position:absolute; top:12px; left:14px; right:14px; pointer-events:none; }
+header h1 { margin:0; font-size:17px; }
+header p { margin:2px 0 0; color:var(--muted); font-size:12px; }
+#legend { position:absolute; left:14px; bottom:12px; display:flex; flex-wrap:wrap; gap:6px 12px; font-size:11.5px; color:var(--muted); }
+#legend span::before { content:""; display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; background:var(--c); vertical-align:-1px; }
+#zoom { position:absolute; right:12px; bottom:12px; display:flex; gap:4px; }
+button { font:inherit; font-size:12px; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:4px 9px; cursor:pointer; }
+aside { background:var(--panel); border-left:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
+@media (max-width: 760px) { aside { border-left:0; border-top:1px solid var(--line); } }
+#search { margin:12px; padding:8px 10px; border-radius:9px; border:1px solid var(--line); background:var(--bg); color:var(--ink); font:inherit; }
+#detail { padding:0 14px 10px; border-bottom:1px solid var(--line); }
+#detail h2 { margin:4px 0 4px; font-size:16px; }
+#detail .def { margin:0 0 8px; }
+#detail .meta { color:var(--muted); font-size:12px; }
+#detail ul { margin:6px 0 0; padding-left:18px; }
+#detail li { margin:2px 0; }
+#detail a, #list a { color:var(--accent); text-decoration:none; cursor:pointer; }
+#list { overflow:auto; padding:6px 14px 14px; }
+#list .t { padding:7px 0; border-bottom:1px solid var(--line); }
+#list .t b { display:block; }
+#list .t small { color:var(--muted); }
+.empty { color:var(--muted); padding:24px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <svg id="svg"><g id="view"><g id="edges"></g><g id="nodes"></g></g></svg>
+    <header><h1 id="title"></h1><p id="subtitle"></p></header>
+    <div id="legend"></div>
+    <div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit">Fit</button></div>
+  </div>
+  <aside>
+    <input id="search" type="search" placeholder="Search a term…" aria-label="Search a term">
+    <div id="detail"></div>
+    <div id="list"></div>
+  </aside>
+</div>
+<script>
+const DATA = /*KG_DATA*/null;
+(function () {
+  const data = DATA || { title: "Knowledge graph", terms: [], relations: [] };
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  $("title").textContent = data.title || "Knowledge graph";
+  $("subtitle").textContent = data.subtitle || `${data.terms.length} terms · ${data.relations.length} links`;
+  document.title = data.title || "Knowledge graph";
+
+  const palette = ["#7b4fd6", "#0b8a91", "#c26a06", "#2f7d32", "#c2185b", "#1565c0", "#6d4c41", "#5e35b1", "#00838f"];
+  const groups = [...new Set(data.terms.map(t => t.group || "—"))];
+  const color = g => palette[groups.indexOf(g || "—") % palette.length];
+  if (groups.length > 1) $("legend").innerHTML = groups.map(g => `<span style="--c:${color(g)}">${esc(g)}</span>`).join("");
+
+  const key = s => String(s).toLowerCase().trim();
+  const nodes = data.terms.map((t, i) => ({ ...t, i, k: key(t.name), x: 0, y: 0, vx: 0, vy: 0 }));
+  const byKey = new Map(nodes.map(n => [n.k, n]));
+  const links = data.relations.map(r => ({ ...r, s: byKey.get(key(r.from)), t: byKey.get(key(r.to)) })).filter(l => l.s && l.t && l.s !== l.t);
+  nodes.forEach(n => n.deg = links.filter(l => l.s === n || l.t === n).length);
+
+  if (!nodes.length) { $("stage").innerHTML = '<p class="empty">No term yet. The graph fills in as the conversation goes on.</p>'; }
+
+  // Force layout, computed once (then static: nothing runs while you read).
+  const W = 1000, H = 700;
+  nodes.forEach((n, i) => { const a = i * 2.39996, r = 30 * Math.sqrt(i + 1); n.x = W / 2 + r * Math.cos(a); n.y = H / 2 + r * Math.sin(a); });
+  for (let step = 0; step < 320; step++) {
+    const cool = 1 - step / 320;
+    for (let a = 0; a < nodes.length; a++) for (let b = a + 1; b < nodes.length; b++) {
+      const p = nodes[a], q = nodes[b]; let dx = p.x - q.x, dy = p.y - q.y; let d2 = dx * dx + dy * dy || 0.01;
+      const f = 2600 / d2; const d = Math.sqrt(d2); dx /= d; dy /= d;
+      p.vx += dx * f; p.vy += dy * f; q.vx -= dx * f; q.vy -= dy * f;
+    }
+    links.forEach(l => { const dx = l.t.x - l.s.x, dy = l.t.y - l.s.y, d = Math.hypot(dx, dy) || 1, f = (d - 120) * 0.02;
+      l.s.vx += dx / d * f; l.s.vy += dy / d * f; l.t.vx -= dx / d * f; l.t.vy -= dy / d * f; });
+    nodes.forEach(n => { n.vx += (W / 2 - n.x) * 0.004; n.vy += (H / 2 - n.y) * 0.004;
+      n.x += Math.max(-30, Math.min(30, n.vx)) * cool; n.y += Math.max(-30, Math.min(30, n.vy)) * cool; n.vx *= 0.5; n.vy *= 0.5; });
+  }
+
+  const NS = "http://www.w3.org/2000/svg";
+  const make = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+  links.forEach(l => {
+    l.el = make("line", { class: "edge", x1: l.s.x, y1: l.s.y, x2: l.t.x, y2: l.t.y }, $("edges"));
+    if (l.label) { l.lb = make("text", { class: "elabel", x: (l.s.x + l.t.x) / 2, y: (l.s.y + l.t.y) / 2, "text-anchor": "middle" }, $("edges")); l.lb.textContent = l.label; }
+  });
+  nodes.forEach(n => {
+    const g = make("g", { class: "node", transform: `translate(${n.x},${n.y})`, tabindex: 0, role: "button", "aria-label": n.name }, $("nodes"));
+    make("circle", { r: 6 + Math.min(10, n.deg * 1.6), fill: color(n.group) }, g);
+    const t = make("text", { x: 0, y: -(10 + Math.min(10, n.deg * 1.6)), "text-anchor": "middle" }, g); t.textContent = n.name;
+    g.addEventListener("click", e => { e.stopPropagation(); select(n); });
+    g.addEventListener("keydown", e => { if (e.key === "Enter") select(n); });
+    n.el = g;
+  });
+
+  // Pan and zoom: drag, wheel or pinch, the buttons.
+  const svg = $("svg"), view = $("view"); let vb = { x: 0, y: 0, w: W, h: H };
+  const apply = () => svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+  const fit = () => { if (!nodes.length) return apply(); const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y), m = 60;
+    // A small graph is not blown up: at least 900 × 620 units in view, centered.
+    const w = Math.max(900, Math.max(...xs) - Math.min(...xs) + 2 * m), h = Math.max(620, Math.max(...ys) - Math.min(...ys) + 2 * m);
+    const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
+    vb = { x: cx - w / 2, y: cy - h / 2, w, h }; apply(); };
+  const zoomBy = (f, cx, cy) => { cx ??= vb.x + vb.w / 2; cy ??= vb.y + vb.h / 2; vb = { x: cx - (cx - vb.x) * f, y: cy - (cy - vb.y) * f, w: vb.w * f, h: vb.h * f }; apply(); };
+  svg.addEventListener("wheel", e => { e.preventDefault(); const r = svg.getBoundingClientRect();
+    const cx = vb.x + (e.clientX - r.left) / r.width * vb.w, cy = vb.y + (e.clientY - r.top) / r.height * vb.h; zoomBy(Math.exp(e.deltaY * 0.0015), cx, cy); }, { passive: false });
+  let drag = null;
+  svg.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, vb: { ...vb } }; });
+  window.addEventListener("pointermove", e => { if (!drag) return; const r = svg.getBoundingClientRect();
+    vb.x = drag.vb.x - (e.clientX - drag.x) / r.width * vb.w; vb.y = drag.vb.y - (e.clientY - drag.y) / r.height * vb.h; apply(); });
+  window.addEventListener("pointerup", () => drag = null);
+  svg.addEventListener("click", () => select(null));
+  $("zin").onclick = () => zoomBy(0.8); $("zout").onclick = () => zoomBy(1.25); $("zfit").onclick = fit;
+  fit();
+
+  // Selection: the term, its definition and its links; the rest fades.
+  function select(n) {
+    const near = new Set(n ? [n] : []);
+    links.forEach(l => { const on = n && (l.s === n || l.t === n); if (on) { near.add(l.s); near.add(l.t); }
+      l.el.classList.toggle("on", !!on); l.el.classList.toggle("dim", !!n && !on); if (l.lb) l.lb.classList.toggle("dim", !!n && !on); });
+    nodes.forEach(m => { m.el.classList.toggle("dim", !!n && !near.has(m)); m.el.classList.toggle("on", m === n); });
+    if (!n) { $("detail").innerHTML = ""; return; }
+    const rel = links.filter(l => l.s === n || l.t === n).map(l => l.s === n
+      ? `<li>${esc(l.label || "related to")} <a data-k="${esc(l.t.k)}">${esc(l.t.name)}</a></li>`
+      : `<li><a data-k="${esc(l.s.k)}">${esc(l.s.name)}</a> ${esc(l.label || "related to")} this</li>`).join("");
+    const src = (n.sources || []).length ? `<p class="meta">Seen in: ${n.sources.map(esc).join(" · ")}</p>` : "";
+    $("detail").innerHTML = `<h2>${esc(n.name)}</h2><p class="def">${esc(n.definition || "")}</p>${n.group ? `<p class="meta">${esc(n.group)}</p>` : ""}${src}${rel ? `<ul>${rel}</ul>` : ""}`;
+  }
+  document.addEventListener("click", e => { const k = e.target.dataset && e.target.dataset.k; if (k && byKey.get(k)) { e.preventDefault(); select(byKey.get(k)); } });
+
+  // Glossary, alphabetical, filtered by the search.
+  function list(q) {
+    q = key(q || "");
+    const shown = nodes.filter(n => !q || n.k.includes(q) || key(n.definition || "").includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+    $("list").innerHTML = shown.map(n => `<div class="t"><b><a data-k="${esc(n.k)}">${esc(n.name)}</a></b><small>${esc(n.definition || "")}</small></div>`).join("")
+      || '<p class="empty">No matching term.</p>';
+  }
+  $("search").addEventListener("input", e => list(e.target.value));
+  list("");
+})();
+</script>
+</body>
+</html>

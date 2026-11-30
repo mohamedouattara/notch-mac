@@ -23,6 +23,7 @@ struct ChatView: View {
     /// The message a pin led to, lit for a moment.
     @State private var highlighted: UUID?
     @State private var showPins = false
+    @State private var showKnowledge = false
     @ObservedObject private var pins = ChatPins.shared
     @State private var showUsage = false
     @State private var showSettings = false
@@ -314,6 +315,20 @@ struct ChatView: View {
                 .layoutPriority(-2)
             }
             Spacer(minLength: 4)
+            if !isHome, Knowledge.enabled, !chat.knowledge.isEmpty {
+                Button { showKnowledge.toggle() } label: {
+                    Image(systemName: "point.3.connected.trianglepath.dotted")
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.notchSecondary)
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(Capsule().fill(Color.notchSecondary.opacity(0.14)))
+                }
+                .buttonStyle(.plain).fixedSize()
+                .help(String(format: L("Knowledge of this conversation: %d terms"), chat.knowledge.terms.count))
+                .accessibilityLabel(L("Knowledge of this conversation"))
+                .popover(isPresented: $showKnowledge, arrowEdge: .bottom) {
+                    KnowledgePanel(chat: chat, title: chat.saved.first { $0.id == chat.currentConversationID }?.title ?? L("Conversation"))
+                }
+            }
             let pinCount = pins.pins(in: chat.currentConversationID).count
             if !isHome, pinCount > 0 {
                 Button { showPins.toggle() } label: {

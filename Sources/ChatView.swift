@@ -20,6 +20,10 @@ struct ChatView: View {
     @State private var dropTargeted = false
     /// The end of the conversation is in view (the arrow to the latest message shows otherwise).
     @State private var atBottom = true
+    /// The message a pin led to, lit for a moment.
+    @State private var highlighted: UUID?
+    @State private var showPins = false
+    @ObservedObject private var pins = ChatPins.shared
     @State private var showUsage = false
     @State private var showSettings = false
     @State private var showModels = false
@@ -150,6 +154,8 @@ struct ChatView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Bubble(message: message, typing: chat.state == .waiting && isLast)
                                     .environment(\.artifactsLive, isLast || message.id == chat.messages.last(where: { $0.role == .assistant })?.id)
+                                    .environment(\.messageContext, MessageContext(conversation: chat.currentConversationID,
+                                                                                   message: message.id, text: message.text))
                                 // As in Claude and ChatGPT: while the agent works, a line under its answer says what it is
                                 // doing and for how long, so a pause in the text never looks like a finished answer.
                                 if isLast, chat.state == .waiting, message.role == .assistant, chat.depth == .quick, !chat.engineRunning {
@@ -162,6 +168,9 @@ struct ChatView: View {
                                     MessageFooter(message: message, isLast: isLast, chat: chat)
                                 }
                             }
+                            .padding(highlighted == message.id ? 6 : 0)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(Color.notchAccent.opacity(highlighted == message.id ? 0.12 : 0)))
                             .id(message.id)
                         }
                         // The end of the conversation: in view means the reader is at the latest message.
@@ -195,6 +204,14 @@ struct ChatView: View {
                     // Answer finished: reveal its footer (model, duration, actions).
                     guard state == .idle, atBottom, let last = chat.messages.last, last.debate == nil else { return }
                     withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .notchShowMessage)) { note in
+                    // A pin's "Go to the message": the answer comes into view, lit for a moment.
+                    guard let id = note.object as? UUID, chat.messages.contains(where: { $0.id == id }) else { return }
+                    withAnimation(.easeOut(duration: 0.35)) { proxy.scrollTo(id, anchor: .center); highlighted = id }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                        withAnimation(.easeOut(duration: 0.5)) { if highlighted == id { highlighted = nil } }
+                    }
                 }
                 .overlay(alignment: .bottom) {
                     // Scrolled up: an arrow brings back the latest message, as in the ChatGPT and Claude apps.
@@ -297,6 +314,21 @@ struct ChatView: View {
                 .layoutPriority(-2)
             }
             Spacer(minLength: 4)
+            let pinCount = pins.pins(in: chat.currentConversationID).count
+            if !isHome, pinCount > 0 {
+                Button { showPins.toggle() } label: {
+                    Label("\(pinCount)", systemImage: "pin.fill")
+                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.notchAccent)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Capsule().fill(Color.notchAccent.opacity(0.14)))
+                }
+                .buttonStyle(.plain).fixedSize()
+                .help(L("Pinned in this conversation"))
+                .accessibilityLabel(String(format: L("%d pinned"), pinCount))
+                .popover(isPresented: $showPins, arrowEdge: .bottom) {
+                    PinsPanel(conversation: chat.currentConversationID) { showPins = false }
+                }
+            }
             // The usage fits the room left: full, then compact (bars only), then a single button. The back button
             // and the model picker keep their place (they used to be pushed off the narrow island).
             ViewThatFits(in: .horizontal) {

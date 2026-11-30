@@ -15,6 +15,8 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 - Render SVG, Mermaid, Vega-Lite and HTML blocks, and `.svg` or `.html` files written by the agent, live in the chat inside a sealed web view (Content Security Policy, no file access, non-persistent store, no navigation).
 - Show an animated card while a visual is being written; open it full size in a Notch window; save it to Downloads in one click. Only the last answer renders live.
 - Open any image of the conversation (attached or generated) full size in Notch's viewer with one click.
+- Pin charts, diagrams, pages and images to see them again: 📌 on each visual, a pin count in the chat header opening the conversation's pins (open full size, go to the message, rename, unpin), and the pins of every conversation on the chats' home. Pins keep a copy of the visual and go away with their conversation.
+- Zoom in the viewers: pinch, ⌘-scroll around the pointer, ⌘+ ⌘− ⌘0 ⌘9, double-click to switch between fitted and actual size, drag or scroll to move; images open fitted to the window.
 - Open the files the agents link to: Markdown and text in a Notch reader, images and visuals in Notch's viewer, folders in the Finder, other files with their default app (links with spaces or relative paths used to fail with error -50).
 
 ### Assistant mode and tools

@@ -148,6 +148,9 @@ Removing a conversation from the history (or clearing the history from the menu)
 > With several screens, choose where Notch appears in **Settings › General › Screens**: the Mac's screen (default), the main screen, or the active screen. On a screen without a notch, Notch is a pill at the top center.
 
 > [!TIP]
+> Pin a chart or an image with its 📌 button to see it again later: the pin count in the chat header lists the conversation's pins, and the chats' home shows them all. In the viewer, pinch or ⌘-scroll to zoom and drag to move.
+
+> [!TIP]
 > Format a message with the **Aa** menu next to the send button, or with ⌘B (bold), ⌘I (italic), ⌘E (code), ⌘K (link), ⇧⌘X (strikethrough), ⇧⌘C (code block) and ⇧⌘L (list). The agents receive Markdown.
 
 From a script: `notch ask "your question"`.

@@ -188,6 +188,9 @@ struct HomePalette: View {
             AgentSessionsView(store: store, compact: uiMode == .simple).padding(.horizontal, 12).padding(.bottom, 6)
         }
         if query.isEmpty {
+            PinnedStrip(chat: chat).padding(.horizontal, 12).padding(.bottom, 6)
+        }
+        if query.isEmpty {
             ClipboardCard(onAction: { action in
                 if let text = ClipboardWatcher.shared.text { chat.apply(action, to: text); ClipboardWatcher.shared.dismiss() }
             }, onAsk: {

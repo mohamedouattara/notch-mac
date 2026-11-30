@@ -261,6 +261,8 @@ struct BrowserViewCard: View {
 
 struct ChatImagePreview: View {
     let artifact: ChatImage
+    @Environment(\.messageContext) private var messageContext
+    @ObservedObject private var pins = ChatPins.shared
     @State private var saving = false
     @State private var saveError = false
 
@@ -279,6 +281,13 @@ struct ChatImagePreview: View {
                     Label(artifact.name, systemImage: "arrow.up.right.square").lineLimit(1)
                 }
                 Spacer(minLength: 4)
+                if let context = messageContext {
+                    Button { pins.toggle(image: artifact.url, context: context) } label: {
+                        let pinned = pins.isPinned(artifact.url.path, in: context.conversation)
+                        Label(pinned ? L("Pinned") : L("Pin"), systemImage: pinned ? "pin.fill" : "pin")
+                            .foregroundStyle(pinned ? Color.notchAccent : .primary)
+                    }
+                }
                 Button(action: download) {
                     Label(L("Download"), systemImage: "arrow.down.to.line")
                 }

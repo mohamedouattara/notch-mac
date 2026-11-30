@@ -90,6 +90,8 @@ enum ArtifactKind: String {
 struct ArtifactWebView: NSViewRepresentable {
     let html: String
     @Binding var height: CGFloat
+    /// In the full-size viewer: pinch and the zoom controls enlarge the visual.
+    var zoom: ZoomController? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -100,6 +102,7 @@ struct ArtifactWebView: NSViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         view.setValue(false, forKey: "drawsBackground")
+        zoom?.attach(view)
         view.loadHTMLString(html, baseURL: nil)
         context.coordinator.loaded = html
         return view
@@ -142,6 +145,8 @@ struct ArtifactCard: View {
     var file: URL? = nil
     /// Live in the last answer only; older ones wait for a click (each live preview runs a web engine).
     @Environment(\.artifactsLive) private var liveByDefault
+    @Environment(\.messageContext) private var messageContext
+    @ObservedObject private var pins = ChatPins.shared
     @State private var opened = false
     @State private var height: CGFloat = 260
     @State private var showCode = false
@@ -160,6 +165,13 @@ struct ArtifactCard: View {
                 button(showCode ? L("Preview") : L("Code"), showCode ? "eye" : "chevron.left.forwardslash.chevron.right") { showCode.toggle() }
                 button(expanded ? L("Reduce") : L("Expand"), expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
                     withAnimation(.easeOut(duration: 0.2)) { expanded.toggle() }
+                }
+                if let context = messageContext {
+                    PinButton(pinned: pins.isPinned(ChatPins.key(code: code), in: context.conversation)) {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            pins.toggle(kind: kind, code: code, context: context, name: file?.lastPathComponent)
+                        }
+                    }
                 }
                 button(L("Full screen in Notch"), "rectangle.expand.vertical") {
                     ArtifactViewer.show(kind: kind, code: code, title: file?.lastPathComponent ?? kind.title)
@@ -414,6 +426,7 @@ private struct DocumentViewerContent: View {
 private struct ImageViewerContent: View {
     let url: URL
     @State private var image: NSImage?
+    @StateObject private var zoom = ZoomController()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -425,6 +438,7 @@ private struct ImageViewerContent: View {
                         .font(.system(size: 11)).foregroundStyle(.ink.opacity(0.6))
                 }
                 Spacer()
+                if image != nil { ZoomControls(zoom: zoom) }
                 Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
                     Label(L("Show in Finder"), systemImage: "folder")
                 }
@@ -435,7 +449,9 @@ private struct ImageViewerContent: View {
             Divider()
             Group {
                 if let image {
-                    Image(nsImage: image).resizable().interpolation(.high).scaledToFit().padding(12)
+                    // Pinch, ⌘-scroll or double-click to zoom; drag or scroll to move.
+                    ZoomableImage(image: image, zoom: zoom)
+                        .help(L("Pinch or ⌘-scroll to zoom, double-click to switch between fitted and actual size, drag to move"))
                 } else {
                     ProgressView().controlSize(.small)
                 }
@@ -456,6 +472,7 @@ private struct ArtifactViewerContent: View {
     let title: String
     let close: () -> Void
     @State private var height: CGFloat = 400
+    @StateObject private var zoom = ZoomController()
     @State private var showCode = false
     @State private var saved = false
     @Environment(\.colorScheme) private var scheme
@@ -466,6 +483,7 @@ private struct ArtifactViewerContent: View {
                 Image(systemName: kind.symbol).foregroundStyle(Color.notchSecondary)
                 Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Spacer()
+                if !showCode { ZoomControls(zoom: zoom, canFit: false) }
                 Button { showCode.toggle() } label: {
                     Label(showCode ? L("Preview") : L("Code"), systemImage: showCode ? "eye" : "chevron.left.forwardslash.chevron.right")
                 }
@@ -486,7 +504,7 @@ private struct ArtifactViewerContent: View {
                         .font(.system(size: 12, design: .monospaced)).textSelection(.enabled).padding(16).fixedSize()
                 }
             } else {
-                ArtifactWebView(html: kind.page(code, dark: scheme == .dark), height: $height)
+                ArtifactWebView(html: kind.page(code, dark: scheme == .dark), height: $height, zoom: zoom)
             }
         }
         .frame(minWidth: 480, minHeight: 320)

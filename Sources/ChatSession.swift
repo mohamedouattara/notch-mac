@@ -455,6 +455,7 @@ final class ChatSession: ObservableObject {
         } else {
             if let id = sessionID { Self.deleteAgentTrace(sessionID: id, agent: agent) }
             ChatImage.remove(conversationID)
+            ChatPins.shared.removeAll(in: conversationID)
         }
         messages = []
         sessionID = nil
@@ -853,7 +854,7 @@ final class ChatSession: ObservableObject {
         for url in trash { try? FileManager.default.trashItem(at: url, resultingItemURL: nil) }
         saved.removeAll { $0.id == id }
         if id == conversationID, open { kept = false }   // the open conversation becomes ephemeral
-        else { ChatImage.remove(id) }
+        else { ChatImage.remove(id); ChatPins.shared.removeAll(in: id) }
         writeSaved()
     }
 

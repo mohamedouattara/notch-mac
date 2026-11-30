@@ -21,8 +21,8 @@ struct SectionTitle<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .semibold)) }
-            Text(title.uppercased()).font(.system(size: 10.5, weight: .semibold)).tracking(0.4)
+            if let symbol { Image(systemName: symbol).font(.system(size: 11, weight: .semibold)) }
+            Text(title.uppercased()).font(.system(size: 11.5, weight: .semibold)).tracking(0.4)
             Spacer(minLength: 6)
             trailing()
         }
@@ -81,27 +81,5 @@ struct HeaderChip: View {
         .buttonStyle(.plain).fixedSize()
         .help(help)
         .accessibilityLabel(help)
-    }
-}
-
-/// A suggestion under the composer: a capsule with a symbol, one tap.
-struct SuggestionChip: View {
-    let symbol: String
-    let title: String
-    var tint: Color = .notchAccent
-    let action: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Label { Text(title).lineLimit(1) } icon: { Image(systemName: symbol).foregroundStyle(tint) }
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.ink.opacity(0.85))
-                .padding(.horizontal, 11).frame(height: 28)
-                .background(Capsule().fill(.ink.opacity(hovered ? DS.hover : DS.rest)))
-                .overlay(Capsule().strokeBorder(.ink.opacity(0.08), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
     }
 }

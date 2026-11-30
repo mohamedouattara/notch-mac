@@ -250,31 +250,3 @@ struct KnowledgePanel: View {
         .card(radius: DS.rowRadius)
     }
 }
-
-/// On the chats' home: the graph of all conversations, or of one project.
-struct KnowledgeHomeMenu: View {
-    @ObservedObject var chat: ChatSession
-
-    var body: some View {
-        let projects = Array(Set(chat.saved.compactMap(\.project))).sorted()
-        Menu {
-            Button(L("All conversations")) { open(chat.saved, title: L("All conversations")) }
-            if !projects.isEmpty {
-                Divider()
-                ForEach(projects, id: \.self) { project in
-                    Button(project) { open(chat.saved.filter { $0.project == project }, title: project) }
-                }
-            }
-        } label: {
-            Label(L("Knowledge graph"), systemImage: "point.3.connected.trianglepath.dotted")
-                .font(.system(size: 11, weight: .semibold))
-        }
-        .menuStyle(.borderlessButton).fixedSize()
-        .help(L("The terms of your conversations and how they relate"))
-    }
-
-    private func open(_ conversations: [SavedConversation], title: String) {
-        guard let page = Knowledge.page(for: conversations, title: title) else { return }
-        ArtifactViewer.show(kind: .html, code: page, title: title)
-    }
-}

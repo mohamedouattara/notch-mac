@@ -188,7 +188,6 @@ struct HomePalette: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 3) {
                     if query.isEmpty {
-                        homeTop
                         if chat.saved.isEmpty {
                             EmptyChat()
                         } else {
@@ -269,55 +268,47 @@ struct HomePalette: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.9), value: deletingProject)
     }
 
-    /// What to pick up, from the most likely to the least: a suggestion, the agents at work, the clipboard, the last
-    /// conversations as cards, the pinned visuals. Blocks with nothing to show are left out.
-    @ViewBuilder private var homeTop: some View {
-        let recent = Array(chat.saved.sorted { ($0.pinned == true ? 1 : 0, $0.date) > ($1.pinned == true ? 1 : 0, $1.date) }.prefix(3))
-        VStack(alignment: .leading, spacing: 16) {
-            if let last = chat.saved.max(by: { $0.date < $1.date }) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        SuggestionChip(symbol: "arrow.uturn.backward", title: String(format: L("Resume « %@ »"), last.title)) {
-                            onActivate(.conversation(last, excerpt: nil))
-                        }
-                        if let project = last.project {
-                            SuggestionChip(symbol: "folder.badge.plus", title: String(format: L("New chat in « %@ »"), project),
-                                           tint: .notchSecondary) { chat.newConversation(inProject: project) }
+    /// The list's title. Everything that applies to all conversations sits in one menu: the knowledge graph,
+    /// the pinned visuals and the organization.
+    private var conversationsTitle: some View {
+        SectionTitle(title: L("Conversations")) {
+            Menu {
+                if Knowledge.enabled {
+                    Button { openGraph(chat.saved, title: L("All conversations")) } label: {
+                        Label(L("Knowledge graph"), systemImage: "point.3.connected.trianglepath.dotted")
+                    }
+                    let projects = Array(Set(chat.saved.compactMap(\.project))).sorted()
+                    if !projects.isEmpty {
+                        Menu(L("Knowledge graph of a project")) {
+                            ForEach(projects, id: \.self) { name in
+                                Button(name) { openGraph(chat.saved.filter { $0.project == name }, title: name) }
+                            }
                         }
                     }
                 }
-            }
-            if let store = chat.store { AgentSessionsView(store: store, compact: uiMode == .simple) }
-            ClipboardCard(onAction: { action in
-                if let text = ClipboardWatcher.shared.text { chat.apply(action, to: text); ClipboardWatcher.shared.dismiss() }
-            }, onAsk: {
-                if let image = ClipboardWatcher.shared.imageURL { chat.droppedFiles.append(image); ClipboardWatcher.shared.dismiss() }
-                else { onClipboardAsk?() }
-            }, onImageAction: { action, url in
-                chat.send(action.prompt, attachClipboard: false, attachments: [url])
-                ClipboardWatcher.shared.dismiss()
-            }, compact: uiMode == .simple)
-            if !recent.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionTitle(L("Resume"), symbol: "clock.arrow.circlepath")
-                    HStack(alignment: .top, spacing: 8) {
-                        ForEach(recent) { c in ResumeCard(conversation: c) { onActivate(.conversation(c, excerpt: nil)) } }
+                let pins = ChatPins.shared.pins.filter { pin in chat.saved.contains { $0.id == pin.conversation } }
+                if !pins.isEmpty {
+                    Menu(L("Pinned visuals")) {
+                        ForEach(pins.prefix(20)) { pin in Button(pin.title) { pin.open() } }
                     }
                 }
+                Divider()
+                Button(L("Organize into projects now")) { chat.organizeAutomatically() }
+                Toggle(L("Auto-organize new chats"), isOn: $chat.autoOrganize)
+                Button(L("Generate missing titles")) { chat.retitleOlderConversations() }.disabled(!chat.canRetitleHistory)
+                if chat.organizeUndo != nil { Button(L("Undo organization")) { chat.undoOrganize() } }
+            } label: {
+                if chat.organizing { ProgressView().controlSize(.mini) }
+                else { Image(systemName: "ellipsis.circle").font(.system(size: 15)) }
             }
-            PinnedStrip(chat: chat)
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help(L("Knowledge graph, pinned visuals, organize"))
         }
-        .padding(.horizontal, 14).padding(.top, 4)
     }
 
-    /// The list's title, with what applies to all conversations: the knowledge graph and the organization.
-    private var conversationsTitle: some View {
-        SectionTitle(title: L("Conversations"), symbol: "bubble.left.and.bubble.right") {
-            HStack(spacing: 10) {
-                if Knowledge.enabled { KnowledgeHomeMenu(chat: chat) }
-                if uiMode == .advanced { organizeMenu }
-            }
-        }
+    private func openGraph(_ conversations: [SavedConversation], title: String) {
+        guard let page = Knowledge.page(for: conversations, title: title) else { return }
+        ArtifactViewer.show(kind: .html, code: page, title: title)
     }
 
     /// Sections with the index of their first row, in the same order as the flat list used by the keyboard.
@@ -329,27 +320,6 @@ struct HomePalette: View {
         }
     }
 
-    /// Automatic organization into projects (interface only), the auto mode for new chats, and undo.
-    private var organizeMenu: some View {
-        HStack(spacing: 6) {
-            if chat.organizing {
-                ProgressView().controlSize(.mini)
-                Text(L("Organizing…")).font(.system(size: 10.5))
-            }
-            Menu {
-                Button(L("Organize into projects now")) { chat.organizeAutomatically() }
-                Toggle(L("Auto-organize new chats"), isOn: $chat.autoOrganize)
-                Button(L("Generate missing titles")) { chat.retitleOlderConversations() }
-                    .disabled(!chat.canRetitleHistory)
-                if chat.organizeUndo != nil { Divider(); Button(L("Undo organization")) { chat.undoOrganize() } }
-            } label: {
-                Label(L("Organize"), systemImage: "folder.badge.gearshape").font(.system(size: 10.5, weight: .semibold))
-            }
-            .menuStyle(.borderlessButton).fixedSize()
-            .help(L("Group your chats by project, in Notch only (no files are moved)"))
-        }
-    }
-
     private func projectHeader(_ name: String, count: Int) -> some View {
         let folded = chat.collapsedProjects.contains(name)
         return Button { withAnimation(.easeOut(duration: 0.15)) { chat.toggleProjectFolded(name) } } label: {
@@ -357,8 +327,8 @@ struct HomePalette: View {
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
                     .rotationEffect(.degrees(folded ? 0 : 90))
                 Image(systemName: folded ? "folder" : "folder.fill").foregroundStyle(Color.notchAccent.opacity(0.85))
-                Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.ink.opacity(0.85)).lineLimit(1)
-                Text("\(count)").font(.system(size: 10, weight: .medium)).foregroundStyle(.ink.opacity(0.45))
+                Text(name).font(.system(size: 14, weight: .semibold)).foregroundStyle(.ink.opacity(0.85)).lineLimit(1)
+                Text("\(count)").font(.system(size: 12, weight: .medium)).foregroundStyle(.ink.opacity(0.45))
                 if chat.projectInstructions[name] != nil {
                     Image(systemName: "doc.text").font(.system(size: 10)).foregroundStyle(.ink.opacity(0.45))
                         .help(L("This project has instructions"))
@@ -481,11 +451,11 @@ struct HomePalette: View {
     private func line(symbol: String, title: String, detail: String?, trailing: String?, selected: Bool, hover: Bool = false,
                       @ViewBuilder accessory: () -> some View = { EmptyView() }) -> some View {
         HStack(spacing: 8) {
-            ChatIcon(name: symbol, size: 12).frame(width: 16).foregroundStyle(.ink.opacity(0.6))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).lineLimit(1).foregroundStyle(.ink.opacity(0.92))
+            ChatIcon(name: symbol, size: 14).frame(width: 20).foregroundStyle(.ink.opacity(0.5))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).lineLimit(1).foregroundStyle(.ink)
                 if let detail {
-                    Text(detail).lineLimit(2).font(.system(size: 10)).foregroundStyle(.ink.opacity(0.5))
+                    Text(detail).lineLimit(2).font(.system(size: 12)).foregroundStyle(.ink.opacity(0.5))
                 }
             }
             Spacer(minLength: 6)
@@ -494,8 +464,8 @@ struct HomePalette: View {
                 Text(trailing).font(.system(size: 10)).foregroundStyle(.ink.opacity(0.45))
             }
         }
-        .font(.system(size: 12))
-        .padding(.horizontal, 10).padding(.vertical, 6)
+        .font(.system(size: 14))
+        .padding(.horizontal, 12).padding(.vertical, 8)
         // Hover as in the Claude and ChatGPT sidebars: a soft highlight that fades in and out.
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
             .fill(.ink.opacity(selected ? 0.16 : hover ? 0.08 : 0.0001)))
@@ -576,62 +546,12 @@ enum ToolKindsCache {
     }
 }
 
-/// A conversation to pick up: its title, where it is from, and the start of the last answer.
-struct ResumeCard: View {
-    /// The start of an answer as plain words: no code blocks, Markdown marks or link addresses.
-    static func preview(_ text: String) -> String {
-        var t = text.replacing(#/```[\s\S]*?(```|$)/#, with: " ")
-        t = t.replacing(#/\[([^\]]*)\]\([^)]*\)/#) { String($0.output.1) }
-        t = t.replacing(#/[#*_`>|]+/#, with: "")
-        return t.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(220).description
-    }
-
-    let conversation: SavedConversation
-    let open: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        let c = conversation
-        let last = c.messages.last { $0.role == .assistant && !$0.text.isEmpty }?.text
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 5) {
-                    if c.pinned == true { Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(Color.notchAccent) }
-                    Text(c.title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.ink).lineLimit(2)
-                }
-                if let last {
-                    Text(Self.preview(last)).font(.system(size: 11)).foregroundStyle(.ink.opacity(0.55)).lineLimit(2)
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: 5) {
-                    if let agent = AIAgent(rawValue: c.agent), let icon = AppIcons.icon(agent.appBundle) {
-                        Image(nsImage: icon).resizable().frame(width: 12, height: 12)
-                    }
-                    Text([c.project, HomePalette.time(c.date)].compactMap { $0 }.joined(separator: " · "))
-                        .font(.system(size: 10.5)).foregroundStyle(.ink.opacity(0.45)).lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
-            .padding(10)
-            .card(hovered: hovered)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .accessibilityLabel(c.title)
-    }
-}
-
 /// Above the home's field: a greeting by time of day and what Notch is for, in one line each.
 struct HomeGreeting: View {
     var body: some View {
         let hour = Calendar.current.component(.hour, from: Date())
-        VStack(spacing: 3) {
-            Text(hour < 5 || hour >= 18 ? L("Good evening") : L("Hello"))
-                .font(.system(size: 20, weight: .semibold)).foregroundStyle(.ink)
-            Text(L("Ask Claude Code and Codex, or pick up where you left off."))
-                .font(.system(size: 12)).foregroundStyle(.ink.opacity(0.55))
-        }
+        Text(hour < 5 || hour >= 18 ? L("Good evening") : L("Hello"))
+            .font(.system(size: 22, weight: .semibold)).foregroundStyle(.ink)
         .frame(maxWidth: .infinity)
         .padding(.top, 6)
     }

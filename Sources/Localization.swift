@@ -379,6 +379,8 @@ private let frenchStrings: [String: String] = [
         "Screen": "Écran",
         "General": "Général",
         "Working…": "En cours…",
+        "Knowledge graph of a project": "Graphe de connaissances d’un projet",
+        "Knowledge graph, pinned visuals, organize": "Graphe de connaissances, visuels épinglés, organisation",
         "Favorites": "Favoris",
         "Remove from favorites": "Retirer des favoris",
         "Add to favorites": "Ajouter aux favoris",

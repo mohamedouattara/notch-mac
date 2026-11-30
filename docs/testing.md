@@ -39,7 +39,7 @@ python3 tools/e2e/run_e2e.py test_assistant_autonomy  # one test
 
 - Test conversations are **ephemeral** and the settings a test changes are restored.
 - Usage limits, clocks and resets are simulated with test-only settings (`e2eUsage.<agent>`, `e2eUsageClock`, `e2eResetSeconds`…), so the handoff can be tested without reaching a real limit.
-- Each run writes a report in `tools/e2e/results/`.
+- Each run writes a report in `tools/e2e/results/`, which stays on your Mac (not published).
 
 > [!NOTE]
 > These tests use your Claude and ChatGPT subscriptions. Run the ones that cover your change.
@@ -52,11 +52,11 @@ python3 tools/e2e/run_e2e.py test_assistant_autonomy  # one test
 
 The benchmark uses the running app and both local CLIs. Python and SQLite compute the answer keys. The initial standard suite (seed 42) scored **25/25** in each mode, including both standalone agents. The harder suite adds rounding at multiple stages, business dates across a leap day, Python iterator aliasing and SQL with `NULL` and window functions.
 
-The [first hard run](../eval/results/run-20261126-2029.md) completed three of 20 questions before a provider reached its usage limit. All four modes answered those three correctly. The sample is too small to estimate the benefit of debate.
+The first hard run completed three of 20 questions before a provider reached its usage limit. All four modes answered those three correctly. The sample is too small to estimate the benefit of debate. Run reports stay on your Mac (`eval/results/`, not published).
 
 ```bash
 python3 eval/run_eval.py --suite hard --seed 42 --per-family 5
-python3 eval/run_eval.py --resume eval/results/run-20261126-2029.json
+python3 eval/run_eval.py --resume eval/results/<your-run>.json
 ```
 
 ---

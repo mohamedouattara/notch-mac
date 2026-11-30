@@ -56,7 +56,7 @@ struct IslandView: View {
     var body: some View {
         let top = model.topRadius
         let bottom: CGFloat = model.expanded ? 28 : 10
-        let floating = model.geometry.hasNotch ? 0 : NotchGeometry.floatingGap
+        let floating = model.geometry.hasNotch ? 0 : model.resting ? 1 : NotchGeometry.floatingGap
         // Without a notch: a capsule when closed (the radius is capped at half the height), a rounded panel when open.
         let shape = NotchShape(topRadius: top, bottomRadius: floating > 0 ? (model.expanded ? 30 : 100) : bottom,
                                floating: floating)

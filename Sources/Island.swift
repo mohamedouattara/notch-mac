@@ -174,10 +174,17 @@ final class IslandModel: ObservableObject {
             return CGSize(width: IslandModel.expandedWidth,
                           height: g.height + CGFloat(rows) * IslandModel.rowHeight + (media ? IslandModel.mediaCardHeight : 0) + bar + 18 + detailHeight)
         }
+        // Without a notch and with nothing to show, Notch rests as a thin line at the top edge: it does not cover the
+        // windows below (on a screen without a menu bar, a capsule would sit over their tabs and toolbars). Pushing
+        // the pointer against that line opens it; an activity turns it back into a capsule.
+        if resting { return IslandModel.restingSize }
         let wings = visibleCount == 0 && !mediaWings ? 0 : IslandModel.wing * 2
         return CGSize(width: g.width + wings, height: g.height)
     }
     var topRadius: CGFloat { expanded ? 16 : 7 }
+    static let restingSize = CGSize(width: 90, height: 7)
+    /// Set by the island controller: closed on a screen without a notch, with no activity and no media.
+    @Published var resting = false
 }
 
 enum ChatResize: Equatable {
@@ -859,6 +866,8 @@ final class IslandController {
     }
 
     func refresh() {
+        let resting = !model.geometry.hasNotch && !model.expanded && store.visible.isEmpty && !model.mediaWings && model.peeking == nil
+        if model.resting != resting { withAnimation(Self.openAnimation) { model.resting = resting } }
         fitPanel()
         let rect = islandRect()
         if sensor.frame != rect { sensor.setFrame(rect, display: false) }

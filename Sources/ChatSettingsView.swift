@@ -33,6 +33,7 @@ struct ChatSettingsView: View {
     @AppStorage(Knowledge.enabledKey) private var knowledgeOn = true
     @AppStorage(Knowledge.memoryKey) private var memoryOn = true
     @AppStorage(AnswerStyle.key) private var answerStyle = AnswerStyle.standard
+    @AppStorage(ClaudeAdvisor.key) private var advisor = ClaudeAdvisor.off
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -122,6 +123,17 @@ struct ChatSettingsView: View {
                             .foregroundStyle(autonomy == .full ? Color.notchWarning : .secondary)
                             .fixedSize(horizontal: false, vertical: true).padding(.leading, 26)
                     }
+                }
+                section(L("Claude's advisor"), "person.2.wave.2") {
+                    row(L("Advisor"), "sparkle.magnifyingglass") {
+                        Picker("", selection: $advisor) { ForEach(ClaudeAdvisor.allCases) { Text($0.title).tag($0) } }
+                            .pickerStyle(.segmented).labelsHidden().frame(width: 220)
+                    }
+                    Text(advisor == .off
+                         ? L("A stronger Claude model can guide the one answering at key moments (planning, hard steps): better answers on complex work, more of your Claude usage.")
+                         : String(format: L("%@ guides %@ at key moments. Each consultation uses more of your Claude usage. Codex has no advisor."),
+                                  advisor.title, ListFormatter.localizedString(byJoining: advisor.appliesTo)))
+                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26).fixedSize(horizontal: false, vertical: true)
                 }
                 section(L("Answers"), "character.bubble") {
                     row(L("Knowledge"), "point.3.connected.trianglepath.dotted") {

@@ -491,6 +491,20 @@ def test_edit_and_delete_message():
     return f"edited → {recalled.strip()} · after deleting the message: {after.strip()[:30]}"
 
 
+def test_claude_advisor():
+    """With the advisor on Opus, a Haiku answer consults it (shown among the tools); restored after."""
+    saved = subprocess.run(["defaults", "read", DOMAIN, "claudeAdvisor"], capture_output=True, text=True).stdout.strip()
+    try:
+        defaults("claudeAdvisor", "opus")
+        new_chat()
+        ask("Avant de répondre, consulte ton advisor. Puis explique en deux phrases pourquoi un index accélère les lectures.", **HAIKU, **PLAIN)
+        m = last(answered())
+        assert any(t.startswith("Advisor") for t in m["tools"]), m["tools"]
+        return f"advisor consulted · tools: {m['tools']}"
+    finally:
+        defaults("claudeAdvisor", saved or None)
+
+
 def test_delete_project_with_chats():
     ids = []
     for question in ("Réponds seulement : un.", "Réponds seulement : deux."):
@@ -791,7 +805,7 @@ def test_delete_cleans_up():
 TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mid_conversation, test_web_search_trace, test_browser_read_claude,
          test_browser_click_needs_approval, test_terminal_needs_approval, test_agent_switch_keeps_context,
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
-         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_claude_browser_view, test_knowledge_graph, test_teaching_style, test_memory_across_conversations, test_edit_and_delete_message, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
+         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_claude_browser_view, test_knowledge_graph, test_teaching_style, test_memory_across_conversations, test_edit_and_delete_message, test_claude_advisor, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
          test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_clipboard_offer_appears_then_folds,
          test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_project_instructions, test_assistant_autonomy, test_queue_and_steer, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
 

@@ -150,6 +150,9 @@ Removing a conversation from the history (or clearing the history from the menu)
 > [!NOTE]
 > In a substantial conversation (10 messages, or a long document), every few messages, Notch notes the conversation's terms and their definitions. The graph button in the chat header (with a spinner while it updates) opens this glossary (correct or delete a term, open the interactive graph); the chats' home opens the graph of all conversations or of a project. The agent receives it when it takes a conversation over. For explanations that teach without being long, choose **Settings › Assistant › Answers › Style › Teaching**.
 
+> [!NOTE]
+> **Claude's advisor** (Settings › Assistant): choose Opus or Sonnet, and every weaker Claude model consults it at key moments of a hard answer. Answers improve on complex work, and each consultation uses more of your Claude usage (the advisor reads the conversation). Codex has no advisor.
+
 > [!TIP]
 > Hover one of your messages to copy, edit or delete it. Editing restarts the conversation from that message (the answers after it are replaced); deleting removes the message and its answer, and the agent continues without them.
 

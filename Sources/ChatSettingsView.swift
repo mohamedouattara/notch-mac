@@ -47,8 +47,8 @@ struct ChatSettingsView: View {
                         Picker("", selection: $mode) { ForEach(UIMode.allCases) { Text($0.title).tag($0) } }
                             .pickerStyle(.segmented).labelsHidden().frame(width: 200)
                     }
-                    Text(mode == .simple ? L("Plain words and the essentials. Switch to Advanced for windows, tokens and effort.")
-                                         : L("Every detail: usage windows, tokens and cache, reasoning effort, all models."))
+                    Text(mode == .simple ? L("The essentials, in plain words: fewer buttons and settings. Advanced shows every detail and every setting.")
+                                         : L("Every detail and setting: usage windows, tokens, effort, all models, knowledge graph, formatting, voice, rules."))
                         .font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26).fixedSize(horizontal: false, vertical: true)
                 }
                 section(L("Text"), "textformat") {
@@ -65,11 +65,11 @@ struct ChatSettingsView: View {
                     row(L("Font"), "character") {
                         Picker("", selection: $font) { ForEach(ChatFont.allCases) { Text($0.shortTitle).tag($0) } }
                             .pickerStyle(.segmented).labelsHidden()
-                    }
+                    }.advanced(mode)
                     row(L("Reading width"), "arrow.left.and.right.text.vertical") {
                         Picker("", selection: $columnWidth) { ForEach(ChatWidth.allCases) { Text($0.shortTitle).tag($0) } }
                             .pickerStyle(.segmented).labelsHidden()
-                    }
+                    }.advanced(mode)
                 }
                 section(L("Appearance"), "paintpalette") {
                     row(L("Color"), "paintbrush") {
@@ -93,7 +93,7 @@ struct ChatSettingsView: View {
                     row(L("Your messages"), "bubble.right") {
                         Picker("", selection: $bubbleStyle) { ForEach(ChatBubbleStyle.allCases) { Text($0.shortTitle).tag($0) } }
                             .pickerStyle(.segmented).labelsHidden()
-                    }
+                    }.advanced(mode)
                 }
             case .assistant:
                 section(L("Assistant mode"), "waveform") {
@@ -126,11 +126,11 @@ struct ChatSettingsView: View {
                 section(L("Answers"), "character.bubble") {
                     row(L("Knowledge"), "point.3.connected.trianglepath.dotted") {
                         Toggle(L("Build a glossary of each conversation"), isOn: $knowledgeOn).toggleStyle(.switch).controlSize(.mini)
-                    }
+                    }.advanced(mode)
                     row(L("Memory"), "brain") {
                         Toggle(L("Remind the agent of past conversations on the same subject"), isOn: $memoryOn)
                             .toggleStyle(.switch).controlSize(.mini)
-                    }
+                    }.advanced(mode)
                     row(L("Style"), "graduationcap") {
                         Picker("", selection: $answerStyle) { ForEach(AnswerStyle.allCases) { Text($0.title).tag($0) } }
                             .pickerStyle(.segmented).labelsHidden().frame(width: 200)
@@ -163,7 +163,7 @@ struct ChatSettingsView: View {
                             for raw in urls { if let url = URL(string: raw), NSWorkspace.shared.open(url) { break } }
                         }
                     }
-                }
+                }.advanced(mode)
                 section(L("Approvals"), "checkmark.shield") {
                     if rules.rules.isEmpty {
                         Text(L("No command is always allowed. Use « Always allow » on an approval card."))
@@ -178,7 +178,7 @@ struct ChatSettingsView: View {
                                 .buttonStyle(.notch).foregroundStyle(.secondary).help(L("Ask again for this command"))
                         }
                     }
-                }
+                }.advanced(mode)
             case .general:
                 if mode == .advanced {
                     section(L("Usage in the header"), "gauge.with.dots.needle.33percent") {
@@ -202,7 +202,7 @@ struct ChatSettingsView: View {
                     row(L("When I copy or take a screenshot"), "sparkles") {
                         Toggle(L("Offer actions in the notch"), isOn: $clipboardOffer).toggleStyle(.switch).controlSize(.mini)
                     }
-                    if clipboardOffer {
+                    if clipboardOffer, mode == .advanced {
                         row(L("Shown for"), "timer") {
                             Picker("", selection: $clipboardSeconds) {
                                 Text("5 s").tag(5.0); Text("10 s").tag(10.0); Text("20 s").tag(20.0)
@@ -316,5 +316,12 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self { case .display: "textformat"; case .assistant: "waveform"; case .general: "gearshape" }
+    }
+}
+
+extension View {
+    /// Shown in Advanced mode only (Simple keeps the essentials).
+    @ViewBuilder func advanced(_ mode: UIMode) -> some View {
+        if mode == .advanced { self }
     }
 }

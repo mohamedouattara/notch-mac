@@ -379,6 +379,8 @@ private let frenchStrings: [String: String] = [
         "Screen": "Écran",
         "General": "Général",
         "Working…": "En cours…",
+        "The essentials, in plain words: fewer buttons and settings. Advanced shows every detail and every setting.": "L’essentiel, en mots simples : moins de boutons et de réglages. Le mode avancé montre tous les détails et tous les réglages.",
+        "Every detail and setting: usage windows, tokens, effort, all models, knowledge graph, formatting, voice, rules.": "Tous les détails et réglages : fenêtres d’usage, jetons, effort, tous les modèles, graphe de connaissances, mise en forme, voix, règles.",
         "Knowledge graph of a project": "Graphe de connaissances d’un projet",
         "Knowledge graph, pinned visuals, organize": "Graphe de connaissances, visuels épinglés, organisation",
         "Favorites": "Favoris",

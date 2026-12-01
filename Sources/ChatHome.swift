@@ -272,8 +272,11 @@ struct HomePalette: View {
     /// the pinned visuals and the organization.
     private var conversationsTitle: some View {
         SectionTitle(title: L("Conversations")) {
+            let pins = ChatPins.shared.pins.filter { pin in chat.saved.contains { $0.id == pin.conversation } }
+            // Simple: only the pinned visuals (no menu when there are none); Advanced: graph and organization too.
+            if uiMode == .advanced || !pins.isEmpty {
             Menu {
-                if Knowledge.enabled {
+                if uiMode == .advanced, Knowledge.enabled {
                     Button { openGraph(chat.saved, title: L("All conversations")) } label: {
                         Label(L("Knowledge graph"), systemImage: "point.3.connected.trianglepath.dotted")
                     }
@@ -286,23 +289,25 @@ struct HomePalette: View {
                         }
                     }
                 }
-                let pins = ChatPins.shared.pins.filter { pin in chat.saved.contains { $0.id == pin.conversation } }
                 if !pins.isEmpty {
                     Menu(L("Pinned visuals")) {
                         ForEach(pins.prefix(20)) { pin in Button(pin.title) { pin.open() } }
                     }
                 }
-                Divider()
-                Button(L("Organize into projects now")) { chat.organizeAutomatically() }
-                Toggle(L("Auto-organize new chats"), isOn: $chat.autoOrganize)
-                Button(L("Generate missing titles")) { chat.retitleOlderConversations() }.disabled(!chat.canRetitleHistory)
-                if chat.organizeUndo != nil { Button(L("Undo organization")) { chat.undoOrganize() } }
+                if uiMode == .advanced {
+                    Divider()
+                    Button(L("Organize into projects now")) { chat.organizeAutomatically() }
+                    Toggle(L("Auto-organize new chats"), isOn: $chat.autoOrganize)
+                    Button(L("Generate missing titles")) { chat.retitleOlderConversations() }.disabled(!chat.canRetitleHistory)
+                    if chat.organizeUndo != nil { Button(L("Undo organization")) { chat.undoOrganize() } }
+                }
             } label: {
                 if chat.organizing { ProgressView().controlSize(.mini) }
                 else { Image(systemName: "ellipsis.circle").font(.system(size: 15)) }
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help(L("Knowledge graph, pinned visuals, organize"))
+            .help(uiMode == .advanced ? L("Knowledge graph, pinned visuals, organize") : L("Pinned visuals"))
+            }
         }
     }
 

@@ -444,7 +444,8 @@ struct ChatView: View {
                         ConversationFilesPanel(files: files) { showFiles = false }
                     }
             }
-            if !isHome, Knowledge.enabled, !chat.knowledge.isEmpty || chat.knowledgeUpdating {
+            // The glossary works for the agent in both modes; its chip is an Advanced detail.
+            if !isHome, uiMode == .advanced, Knowledge.enabled, !chat.knowledge.isEmpty || chat.knowledgeUpdating {
                 HeaderChip(symbol: "point.3.connected.trianglepath.dotted",
                            count: chat.knowledge.isEmpty ? nil : chat.knowledge.terms.count,
                            tint: .notchSecondary, busy: chat.knowledgeUpdating,
@@ -736,6 +737,8 @@ struct ChatView: View {
                             return .handled
                         }
                         .padding(.vertical, 3)
+                    // Formatting: the shortcuts work in both modes; the Aa menu is an Advanced control.
+                    if uiMode == .advanced {
                     Menu {
                         ForEach(MarkdownInput.Style.allCases) { style in
                             Button { focused = true; MarkdownInput.apply(style) } label: {
@@ -749,6 +752,7 @@ struct ChatView: View {
                     .padding(.bottom, 7)
                     .help(L("Format the text (Markdown)"))
                     .accessibilityLabel(L("Format"))
+                    }
                     // Send, or stop while an answer is being written (as in current chat apps).
                     Button { chat.state == .waiting ? chat.stop() : send() } label: {
                         Image(systemName: chat.state == .waiting ? "stop.circle.fill" : "arrow.up.circle.fill")

@@ -47,7 +47,8 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 - Format the message with ⌘B, ⌘I, ⌘E (code), ⌘K (link), ⇧⌘X, ⇧⌘C (code block), ⇧⌘L (list) or the Aa menu; your messages show the styles.
 - Chat settings in three tabs (Display, Assistant, General) in an opaque panel, so every setting stays visible; the last tab opened comes back.
 - Option to keep the screen on while an answer is in progress (a macOS power assertion released when the answer ends), optionally only on the power adapter.
-- Simple mode by default and Advanced mode for technical details; light and dark appearance following the system; accent and secondary colors; a color per composer option; clearer clickable elements.
+- Simple mode by default and Advanced mode, with one rule across the app: Simple keeps the essentials in plain words (usage as « 41 % left », fewer models, the + menu in the composer, files and pins in the header, the main settings); Advanced adds every detail and fine setting (usage windows, tokens, effort, all models, the knowledge chip and graph, the Aa formatting menu, organize, font, reading width, voice, approval rules, knowledge and memory switches).
+- Light and dark appearance following the system; accent and secondary colors; a color per composer option; clearer clickable elements.
 - Clipboard and screenshot offers, ⌃⌥S capture and ⌘V paste of a screenshot; reading aloud with the system voice; dictation.
 - Projects with shared instructions, summarized titles, auto-organize, and deletion that lists and removes everything a chat produced.
 

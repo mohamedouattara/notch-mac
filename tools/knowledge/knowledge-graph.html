@@ -17,11 +17,25 @@ html, body { margin:0; padding:0; height:100%; background:var(--bg); color:var(-
 #stage { position:relative; overflow:hidden; }
 svg { width:100%; height:100%; display:block; cursor:grab; }
 svg:active { cursor:grabbing; }
-.edge { stroke:var(--edge); stroke-width:1.2; }
+.edge { stroke:var(--edge); stroke-width:1.2; fill:none; vector-effect:non-scaling-stroke; }
 .edge.on { stroke:var(--hi); stroke-width:2; }
-.elabel { fill:var(--muted); font-size:10px; paint-order:stroke; stroke:var(--bg); stroke-width:3px; pointer-events:none; }
-.node circle { stroke:var(--bg); stroke-width:2; cursor:pointer; }
-.node text { fill:var(--ink); font-size:12px; font-weight:600; paint-order:stroke; stroke:var(--bg); stroke-width:4px; pointer-events:none; }
+.elabel { fill:var(--hi); font-weight:600; paint-order:stroke; stroke:var(--bg); stroke-width:3px; pointer-events:none; display:none; }
+.elabel.show { display:block; }
+.node text.hide { display:none; }
+.node { cursor:grab; }
+.node.dragging { cursor:grabbing; }
+.hidden { display:none; }
+#legend span { cursor:pointer; user-select:none; }
+#legend span.off { opacity:.35; text-decoration:line-through; }
+#focusbar { position:absolute; top:56px; left:14px; display:none; gap:6px; align-items:center; font-size:12px; color:var(--muted); }
+#focusbar.on { display:flex; }
+.bar { position:absolute; right:12px; top:12px; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; max-width:70%; }
+.bar button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+.bar .sep { width:1px; background:var(--line); margin:2px 2px; }
+#app.wide { grid-template-columns: 1fr 0; }
+#app.wide aside { display:none; }
+.node circle { stroke:var(--bg); stroke-width:2; vector-effect:non-scaling-stroke; cursor:pointer; }
+.node text { fill:var(--ink); font-weight:600; paint-order:stroke; stroke:var(--bg); stroke-width:4px; pointer-events:none; }
 .node.dim, .edge.dim, .elabel.dim { opacity:.15; }
 .node.on circle { stroke:var(--hi); stroke-width:3; }
 header { position:absolute; top:12px; left:14px; right:14px; pointer-events:none; }
@@ -54,6 +68,18 @@ aside { background:var(--panel); border-left:1px solid var(--line); display:flex
     <svg id="svg"><g id="view"><g id="edges"></g><g id="nodes"></g></g></svg>
     <header><h1 id="title"></h1><p id="subtitle"></p></header>
     <div id="legend"></div>
+    <div id="focusbar"><span id="focustext"></span><button id="showall">Show all</button></div>
+    <div class="bar" role="toolbar" aria-label="Graph">
+      <button id="arrange" title="Arrange the graph again (A)">✦ Auto-arrange</button>
+      <button data-mode="organic" class="on" title="Linked terms close together">Organic</button>
+      <button data-mode="groups" title="One block per category">By category</button>
+      <button data-mode="radial" title="The selected term in the center, its neighbors around it">Radial</button>
+      <span class="sep"></span>
+      <button id="names" title="Show every name (N)">All names</button>
+      <button id="labels" title="Show every link label (L)">Link labels</button>
+      <button id="panel" title="Hide or show the glossary panel (P)">Panel</button>
+      <button id="helpbtn" title="Drag a term to move it · click to center it · double-click to isolate it with its links · scroll or pinch to zoom · drag the background to pan · F fits · A arranges · Esc shows all">?</button>
+    </div>
     <div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit">Fit</button></div>
   </div>
   <aside>
@@ -75,91 +101,249 @@ const DATA = /*KG_DATA*/null;
   const palette = ["#7b4fd6", "#0b8a91", "#c26a06", "#2f7d32", "#c2185b", "#1565c0", "#6d4c41", "#5e35b1", "#00838f"];
   const groups = [...new Set(data.terms.map(t => t.group || "—"))];
   const color = g => palette[groups.indexOf(g || "—") % palette.length];
-  if (groups.length > 1) $("legend").innerHTML = groups.map(g => `<span style="--c:${color(g)}">${esc(g)}</span>`).join("");
+  const hiddenGroups = new Set();
 
   const key = s => String(s).toLowerCase().trim();
-  const nodes = data.terms.map((t, i) => ({ ...t, i, k: key(t.name), x: 0, y: 0, vx: 0, vy: 0 }));
+  const nodes = data.terms.map((t, i) => ({ ...t, i, k: key(t.name), g: t.group || "—", x: 0, y: 0, vx: 0, vy: 0 }));
   const byKey = new Map(nodes.map(n => [n.k, n]));
   const links = data.relations.map(r => ({ ...r, s: byKey.get(key(r.from)), t: byKey.get(key(r.to)) })).filter(l => l.s && l.t && l.s !== l.t);
-  nodes.forEach(n => n.deg = links.filter(l => l.s === n || l.t === n).length);
+  nodes.forEach(n => { n.links = links.filter(l => l.s === n || l.t === n); n.deg = n.links.length; n.r = 7 + Math.min(11, n.deg * 1.5); });
+  const neighbors = n => new Set([n, ...n.links.map(l => l.s === n ? l.t : l.s)]);
 
-  if (!nodes.length) { $("stage").innerHTML = '<p class="empty">No term yet. The graph fills in as the conversation goes on.</p>'; }
+  if (!nodes.length) { $("stage").innerHTML = '<p class="empty">No term yet. The graph fills in as the conversation goes on.</p>'; return; }
 
-  // Force layout, computed once (then static: nothing runs while you read).
-  const W = 1000, H = 700;
-  nodes.forEach((n, i) => { const a = i * 2.39996, r = 30 * Math.sqrt(i + 1); n.x = W / 2 + r * Math.cos(a); n.y = H / 2 + r * Math.sin(a); });
-  for (let step = 0; step < 320; step++) {
-    const cool = 1 - step / 320;
-    for (let a = 0; a < nodes.length; a++) for (let b = a + 1; b < nodes.length; b++) {
-      const p = nodes[a], q = nodes[b]; let dx = p.x - q.x, dy = p.y - q.y; let d2 = dx * dx + dy * dy || 0.01;
-      const f = 2600 / d2; const d = Math.sqrt(d2); dx /= d; dy /= d;
-      p.vx += dx * f; p.vy += dy * f; q.vx -= dx * f; q.vy -= dy * f;
+  // Layouts, computed in one go (nothing runs while you read): organic (linked terms close), by category (a block
+  // per category), radial (the selected term in the center, then its neighbors, then the rest by distance).
+  const W = 1400, H = 1000;
+  const half = n => Math.max(n.r + 6, n.name.length * 3.6 + 8);   // half the room a node and its name take
+  function spread(list) {   // names never overlap: wide boxes, as the text is wide
+    for (let pass = 0; pass < 60; pass++) for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) {
+      const p = list[a], q = list[b], wx = half(p) + half(q), hy = 30, dx = q.x - p.x, dy = q.y - p.y;
+      if (Math.abs(dx) < wx && Math.abs(dy) < hy) {
+        const ox = wx - Math.abs(dx), oy = hy - Math.abs(dy);
+        if (oy < ox) { const m = (dy >= 0 ? 1 : -1) * oy / 2; p.y -= m; q.y += m; } else { const m = (dx >= 0 ? 1 : -1) * ox / 2; p.x -= m; q.x += m; }
+      }
     }
-    links.forEach(l => { const dx = l.t.x - l.s.x, dy = l.t.y - l.s.y, d = Math.hypot(dx, dy) || 1, f = (d - 120) * 0.02;
-      l.s.vx += dx / d * f; l.s.vy += dy / d * f; l.t.vx -= dx / d * f; l.t.vy -= dy / d * f; });
-    nodes.forEach(n => { n.vx += (W / 2 - n.x) * 0.004; n.vy += (H / 2 - n.y) * 0.004;
-      n.x += Math.max(-30, Math.min(30, n.vx)) * cool; n.y += Math.max(-30, Math.min(30, n.vy)) * cool; n.vx *= 0.5; n.vy *= 0.5; });
   }
+  function organic() {
+    const centers = new Map(groups.map((g, i) => {
+      const a = (i / Math.max(1, groups.length)) * Math.PI * 2, r = groups.length > 1 ? 300 : 0;
+      return [g, { x: W / 2 + r * Math.cos(a), y: H / 2 + r * Math.sin(a) }];
+    }));
+    nodes.forEach((n, i) => { const c = centers.get(n.g), a = i * 2.39996, r = 24 * Math.sqrt(i + 1); n.x = c.x + r * Math.cos(a); n.y = c.y + r * Math.sin(a); n.vx = n.vy = 0; });
+    const steps = nodes.length > 150 ? 260 : 420;
+    for (let step = 0; step < steps; step++) {
+      const cool = 1 - step / steps;
+      for (let a = 0; a < nodes.length; a++) for (let b = a + 1; b < nodes.length; b++) {
+        const p = nodes[a], q = nodes[b]; let dx = p.x - q.x, dy = p.y - q.y, d2 = dx * dx + dy * dy || 0.01, d = Math.sqrt(d2);
+        const f = 9000 / d2; dx /= d; dy /= d; p.vx += dx * f; p.vy += dy * f; q.vx -= dx * f; q.vy -= dy * f;
+      }
+      links.forEach(l => { const dx = l.t.x - l.s.x, dy = l.t.y - l.s.y, d = Math.hypot(dx, dy) || 1, f = (d - 170) * 0.03;
+        l.s.vx += dx / d * f; l.s.vy += dy / d * f; l.t.vx -= dx / d * f; l.t.vy -= dy / d * f; });
+      nodes.forEach(n => { const c = centers.get(n.g); n.vx += (c.x - n.x) * 0.006; n.vy += (c.y - n.y) * 0.006;
+        n.x += Math.max(-40, Math.min(40, n.vx)) * cool; n.y += Math.max(-40, Math.min(40, n.vy)) * cool; n.vx *= 0.45; n.vy *= 0.45; });
+    }
+    spread(nodes);
+  }
+  function byGroups() {
+    const cols = Math.ceil(Math.sqrt(groups.length)); let x0 = 0, y0 = 0, rowH = 0;
+    groups.forEach((g, gi) => {
+      const members = nodes.filter(n => n.g === g).sort((a, b) => b.deg - a.deg || a.name.localeCompare(b.name));
+      const per = Math.max(1, Math.ceil(Math.sqrt(members.length * 1.6))), cellW = 230, cellH = 90;
+      members.forEach((n, i) => { n.x = x0 + (i % per) * cellW + ((Math.floor(i / per) % 2) ? cellW / 2 : 0); n.y = y0 + Math.floor(i / per) * cellH; });
+      const w = per * cellW + 160, h = Math.ceil(members.length / per) * cellH + 140;
+      rowH = Math.max(rowH, h);
+      if ((gi + 1) % cols === 0) { x0 = 0; y0 += rowH; rowH = 0; } else x0 += w;
+    });
+  }
+  function radial(center) {
+    center = center || [...nodes].sort((a, b) => b.deg - a.deg)[0];
+    const dist = new Map([[center, 0]]), queue = [center];
+    while (queue.length) { const n = queue.shift(); neighbors(n).forEach(m => { if (!dist.has(m)) { dist.set(m, dist.get(n) + 1); queue.push(m); } }); }
+    const far = Math.max(0, ...dist.values()) + 1;
+    nodes.forEach(n => { if (!dist.has(n)) dist.set(n, far); });
+    const rings = new Map(); nodes.forEach(n => { const d = dist.get(n); if (!rings.has(d)) rings.set(d, []); rings.get(d).push(n); });
+    [...rings.keys()].sort((a, b) => a - b).forEach(d => {
+      const ring = rings.get(d).sort((a, b) => a.g.localeCompare(b.g) || b.deg - a.deg);
+      const r = d === 0 ? 0 : 60 + d * Math.max(170, ring.length * 34 / (2 * Math.PI));
+      ring.forEach((n, i) => { const a = (i / ring.length) * Math.PI * 2 + d * 0.4; n.x = W / 2 + r * Math.cos(a); n.y = H / 2 + r * Math.sin(a); });
+    });
+    spread(nodes);
+  }
+  let mode = "organic";
+  const arrange = () => mode === "groups" ? byGroups() : mode === "radial" ? radial(selected) : organic();
+  organic();
 
   const NS = "http://www.w3.org/2000/svg";
   const make = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+  const curve = l => { const mx = (l.s.x + l.t.x) / 2, my = (l.s.y + l.t.y) / 2, dx = l.t.x - l.s.x, dy = l.t.y - l.s.y;
+    l.cx = mx - dy * 0.12; l.cy = my + dx * 0.12; return `M${l.s.x},${l.s.y} Q${l.cx},${l.cy} ${l.t.x},${l.t.y}`; };
   links.forEach(l => {
-    l.el = make("line", { class: "edge", x1: l.s.x, y1: l.s.y, x2: l.t.x, y2: l.t.y }, $("edges"));
-    if (l.label) { l.lb = make("text", { class: "elabel", x: (l.s.x + l.t.x) / 2, y: (l.s.y + l.t.y) / 2, "text-anchor": "middle" }, $("edges")); l.lb.textContent = l.label; }
+    l.el = make("path", { class: "edge", d: curve(l) }, $("edges"));
+    if (l.label) { l.lb = make("text", { class: "elabel", "text-anchor": "middle" }, $("edges")); l.lb.textContent = l.label; }
   });
   nodes.forEach(n => {
-    const g = make("g", { class: "node", transform: `translate(${n.x},${n.y})`, tabindex: 0, role: "button", "aria-label": n.name }, $("nodes"));
-    make("circle", { r: 6 + Math.min(10, n.deg * 1.6), fill: color(n.group) }, g);
-    const t = make("text", { x: 0, y: -(10 + Math.min(10, n.deg * 1.6)), "text-anchor": "middle" }, g); t.textContent = n.name;
-    g.addEventListener("click", e => { e.stopPropagation(); select(n); });
-    g.addEventListener("keydown", e => { if (e.key === "Enter") select(n); });
+    const g = make("g", { class: "node", tabindex: 0, role: "button", "aria-label": n.name }, $("nodes"));
+    n.dot = make("circle", { r: n.r, fill: color(n.g) }, g);
+    n.tx = make("text", { "text-anchor": "middle" }, g); n.tx.textContent = n.name;
     n.el = g;
   });
+  const place = n => {
+    n.el.setAttribute("transform", `translate(${n.x},${n.y})`);
+    n.links.forEach(l => { l.el.setAttribute("d", curve(l)); if (l.lb) { l.lb.setAttribute("x", (l.s.x + 2 * l.cx + l.t.x) / 4); l.lb.setAttribute("y", (l.s.y + 2 * l.cy + l.t.y) / 4); } });
+  };
+  nodes.forEach(place);
 
-  // Pan and zoom: drag, wheel or pinch, the buttons.
-  const svg = $("svg"), view = $("view"); let vb = { x: 0, y: 0, w: W, h: H };
-  const apply = () => svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
-  const fit = () => { if (!nodes.length) return apply(); const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y), m = 60;
-    // A small graph is not blown up: at least 900 × 620 units in view, centered.
-    const w = Math.max(900, Math.max(...xs) - Math.min(...xs) + 2 * m), h = Math.max(620, Math.max(...ys) - Math.min(...ys) + 2 * m);
+  // View: the visible area of the drawing; names keep their size on screen at any zoom.
+  const svg = $("svg"); let vb = { x: 0, y: 0, w: W, h: H };
+  let selected = null, hovered = null, focus = null;
+  const ranks = [...nodes].sort((a, b) => b.deg - a.deg);
+  function apply() {
+    svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+    const r = svg.getBoundingClientRect(), scale = (r.width || 1) / vb.w, fs = 12.5 / scale;
+    // Zoomed out, only the main terms are named (the more you zoom in, the more names appear).
+    const named = new Set(ranks.slice(0, Math.max(12, Math.round(nodes.length * Math.min(1, scale * 1.4)))));
+    const near = selected ? neighbors(selected) : hovered ? neighbors(hovered) : null;
+    // Dots and names keep their size on screen: zooming spreads the terms apart instead of blowing them up.
+    nodes.forEach(n => { const r = n.r / scale; n.dot.setAttribute("r", r); n.tx.setAttribute("font-size", fs); n.tx.setAttribute("y", -(r + 5 / scale));
+      n.tx.classList.toggle("hide", !(showAllNames || named.has(n) || (near && near.has(n)) || focus)); });
+    links.forEach(l => { if (l.lb) l.lb.setAttribute("font-size", fs * 0.85); });
+  }
+  const visible = () => nodes.filter(n => !n.el.classList.contains("hidden"));
+  function frame(list, pad = 80) {
+    if (!list.length) return { ...vb };
+    const xs = list.map(n => n.x), ys = list.map(n => n.y);
+    const r = svg.getBoundingClientRect(), ratio = (r.width || 4) / (r.height || 3);
+    let w = Math.max(320, Math.max(...xs) - Math.min(...xs) + 2 * pad), h = Math.max(240, Math.max(...ys) - Math.min(...ys) + 2 * pad);
+    if (w / h < ratio) w = h * ratio; else h = w / ratio;
     const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
-    vb = { x: cx - w / 2, y: cy - h / 2, w, h }; apply(); };
-  const zoomBy = (f, cx, cy) => { cx ??= vb.x + vb.w / 2; cy ??= vb.y + vb.h / 2; vb = { x: cx - (cx - vb.x) * f, y: cy - (cy - vb.y) * f, w: vb.w * f, h: vb.h * f }; apply(); };
-  svg.addEventListener("wheel", e => { e.preventDefault(); const r = svg.getBoundingClientRect();
-    const cx = vb.x + (e.clientX - r.left) / r.width * vb.w, cy = vb.y + (e.clientY - r.top) / r.height * vb.h; zoomBy(Math.exp(e.deltaY * 0.0015), cx, cy); }, { passive: false });
-  let drag = null;
-  svg.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, vb: { ...vb } }; });
-  window.addEventListener("pointermove", e => { if (!drag) return; const r = svg.getBoundingClientRect();
-    vb.x = drag.vb.x - (e.clientX - drag.x) / r.width * vb.w; vb.y = drag.vb.y - (e.clientY - drag.y) / r.height * vb.h; apply(); });
-  window.addEventListener("pointerup", () => drag = null);
-  svg.addEventListener("click", () => select(null));
-  $("zin").onclick = () => zoomBy(0.8); $("zout").onclick = () => zoomBy(1.25); $("zfit").onclick = fit;
-  fit();
+    return { x: cx - w / 2, y: cy - h / 2, w, h };
+  }
+  let anim = null;
+  function goTo(target, ms = 320) {   // a short animation, then nothing runs
+    cancelAnimationFrame(anim); const from = { ...vb }, t0 = performance.now();
+    const ease = t => 1 - Math.pow(1 - t, 3);
+    const tick = now => { const t = Math.min(1, (now - t0) / ms), e = ease(t);
+      vb = { x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e, w: from.w + (target.w - from.w) * e, h: from.h + (target.h - from.h) * e };
+      apply(); if (t < 1) anim = requestAnimationFrame(tick); };
+    anim = requestAnimationFrame(tick);
+  }
+  const fit = () => goTo(frame(visible()));
+  const toPoint = (e) => { const r = svg.getBoundingClientRect(); return { x: vb.x + (e.clientX - r.left) / r.width * vb.w, y: vb.y + (e.clientY - r.top) / r.height * vb.h }; };
+  const zoomBy = (f, c) => { c ??= { x: vb.x + vb.w / 2, y: vb.y + vb.h / 2 };
+    const w = Math.min(W * 6, Math.max(120, vb.w * f)), k = w / vb.w; vb = { x: c.x - (c.x - vb.x) * k, y: c.y - (c.y - vb.y) * k, w, h: vb.h * k }; apply(); };
 
-  // Selection: the term, its definition and its links; the rest fades.
+  // Pointer: drag a term to move it, drag the background to pan, click a term to center it, double-click to isolate.
+  let drag = null;
+  svg.addEventListener("pointerdown", e => {
+    const g = e.target.closest(".node"), n = g && nodes.find(m => m.el === g);
+    drag = { n, start: toPoint(e), x: e.clientX, y: e.clientY, vb: { ...vb }, moved: false };
+    svg.setPointerCapture(e.pointerId); if (n) n.el.classList.add("dragging");
+  });
+  svg.addEventListener("pointermove", e => {
+    if (!drag) { const g = e.target.closest(".node"); const n = g && nodes.find(m => m.el === g); if (n !== hovered) { hovered = n; highlight(); } return; }
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 3) drag.moved = true;
+    if (!drag.moved) return;
+    if (drag.n) { const p = toPoint(e); drag.n.x = p.x; drag.n.y = p.y; place(drag.n); }
+    else { const r = svg.getBoundingClientRect(); vb.x = drag.vb.x - (e.clientX - drag.x) / r.width * vb.w; vb.y = drag.vb.y - (e.clientY - drag.y) / r.height * vb.h; apply(); }
+  });
+  svg.addEventListener("pointerup", e => {
+    if (!drag) return; const { n, moved } = drag; if (n) n.el.classList.remove("dragging"); drag = null;
+    if (moved) return;
+    if (n) { select(n); goTo({ x: n.x - vb.w / 2, y: n.y - vb.h / 2, w: vb.w, h: vb.h }); } else select(null);
+  });
+  svg.addEventListener("dblclick", e => { const g = e.target.closest(".node"); const n = g && nodes.find(m => m.el === g); if (n) isolate(n); });
+  svg.addEventListener("wheel", e => { e.preventDefault(); zoomBy(Math.exp((e.ctrlKey ? 3 : 1) * e.deltaY * 0.0015), toPoint(e)); }, { passive: false });
+  $("zin").onclick = () => zoomBy(0.75); $("zout").onclick = () => zoomBy(1.33); $("zfit").onclick = fit;
+  $("showall").onclick = () => showAll();
+  document.addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT") { if (e.key === "Escape") e.target.blur(); return; }
+    if (e.key === "+" || e.key === "=") zoomBy(0.75); else if (e.key === "-") zoomBy(1.33);
+    else if (e.key === "f" || e.key === "0") fit(); else if (e.key === "Escape") { focus ? showAll() : select(null); }
+    else if (e.key === "Enter" && selected) isolate(selected);
+    else if (e.key === "a") rearrange(); else if (e.key === "n") $("names").click();
+    else if (e.key === "l") $("labels").click(); else if (e.key === "p") $("panel").click();
+  });
+
+  // Auto-arrange: new positions, reached in a short animation; then the view frames the graph again.
+  let showAllNames = false, showAllLabels = false;
+  function rearrange() {
+    const from = nodes.map(n => ({ x: n.x, y: n.y }));
+    arrange();
+    const to = nodes.map(n => ({ x: n.x, y: n.y })), t0 = performance.now(), ms = 450;
+    const target = frame(focus ? [...neighbors(focus)] : visible(), 100);
+    const tick = now => { const t = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - t, 3);
+      nodes.forEach((n, i) => { n.x = from[i].x + (to[i].x - from[i].x) * e; n.y = from[i].y + (to[i].y - from[i].y) * e; place(n); });
+      if (t < 1) requestAnimationFrame(tick); else goTo(target); };
+    requestAnimationFrame(tick);
+  }
+  $("arrange").onclick = rearrange;
+  document.querySelectorAll(".bar [data-mode]").forEach(b => b.onclick = () => {
+    mode = b.dataset.mode; document.querySelectorAll(".bar [data-mode]").forEach(x => x.classList.toggle("on", x === b)); rearrange();
+  });
+  const toggle = (id, set) => { const b = $(id); b.onclick = () => { b.classList.toggle("on", set()); }; };
+  toggle("names", () => { showAllNames = !showAllNames; apply(); return showAllNames; });
+  toggle("labels", () => { showAllLabels = !showAllLabels; highlight(); return showAllLabels; });
+  toggle("panel", () => { const wide = $("app").classList.toggle("wide"); setTimeout(apply, 0); return wide; });
+
+  // Isolate a term with its neighbors; the rest goes away until "Show all".
+  function isolate(n) {
+    focus = n; const keep = neighbors(n);
+    nodes.forEach(m => m.el.classList.toggle("hidden", !keep.has(m)));
+    links.forEach(l => { const on = keep.has(l.s) && keep.has(l.t); l.el.classList.toggle("hidden", !on); if (l.lb) l.lb.classList.toggle("hidden", !on); });
+    $("focustext").textContent = `${n.name} and its ${keep.size - 1} link${keep.size === 2 ? "" : "s"}`; $("focusbar").classList.add("on");
+    select(n); goTo(frame([...keep], 120));
+  }
+  function showAll() {
+    focus = null; $("focusbar").classList.remove("on"); applyGroups(); fit();
+  }
+  function applyGroups() {
+    nodes.forEach(n => n.el.classList.toggle("hidden", hiddenGroups.has(n.g)));
+    links.forEach(l => { const off = hiddenGroups.has(l.s.g) || hiddenGroups.has(l.t.g); l.el.classList.toggle("hidden", off); if (l.lb) l.lb.classList.toggle("hidden", off); });
+  }
+  if (groups.length > 1) {
+    $("legend").innerHTML = groups.map(g => `<span data-g="${esc(g)}" style="--c:${color(g)}" title="Click to hide or show">${esc(g)}</span>`).join("");
+    $("legend").addEventListener("click", e => { const g = e.target.dataset && e.target.dataset.g; if (!g) return;
+      hiddenGroups.has(g) ? hiddenGroups.delete(g) : hiddenGroups.add(g); e.target.classList.toggle("off"); if (!focus) applyGroups(); });
+  }
+
+  // Highlight: the selected (or hovered) term, its links with their labels, its neighbors; the rest fades.
+  function highlight() {
+    const n = selected || hovered, near = n ? neighbors(n) : null;
+    links.forEach(l => { const on = !!n && (l.s === n || l.t === n);
+      l.el.classList.toggle("on", on); l.el.classList.toggle("dim", !!n && !on); if (l.lb) l.lb.classList.toggle("show", on || showAllLabels); });
+    nodes.forEach(m => { m.el.classList.toggle("dim", !!near && !near.has(m)); m.el.classList.toggle("on", m === selected); });
+    apply();
+  }
   function select(n) {
-    const near = new Set(n ? [n] : []);
-    links.forEach(l => { const on = n && (l.s === n || l.t === n); if (on) { near.add(l.s); near.add(l.t); }
-      l.el.classList.toggle("on", !!on); l.el.classList.toggle("dim", !!n && !on); if (l.lb) l.lb.classList.toggle("dim", !!n && !on); });
-    nodes.forEach(m => { m.el.classList.toggle("dim", !!n && !near.has(m)); m.el.classList.toggle("on", m === n); });
+    selected = n; highlight();
     if (!n) { $("detail").innerHTML = ""; return; }
-    const rel = links.filter(l => l.s === n || l.t === n).map(l => l.s === n
+    const rel = n.links.map(l => l.s === n
       ? `<li>${esc(l.label || "related to")} <a data-k="${esc(l.t.k)}">${esc(l.t.name)}</a></li>`
       : `<li><a data-k="${esc(l.s.k)}">${esc(l.s.name)}</a> ${esc(l.label || "related to")} this</li>`).join("");
     const src = (n.sources || []).length ? `<p class="meta">Seen in: ${n.sources.map(esc).join(" · ")}</p>` : "";
-    $("detail").innerHTML = `<h2>${esc(n.name)}</h2><p class="def">${esc(n.definition || "")}</p>${n.group ? `<p class="meta">${esc(n.group)}</p>` : ""}${src}${rel ? `<ul>${rel}</ul>` : ""}`;
+    $("detail").innerHTML = `<h2>${esc(n.name)}</h2><p class="def">${esc(n.definition || "")}</p>${n.group ? `<p class="meta">${esc(n.group)}</p>` : ""}${src}${rel ? `<ul>${rel}</ul>` : ""}<p class="meta"><a data-iso="${esc(n.k)}">Isolate with its links</a></p>`;
   }
-  document.addEventListener("click", e => { const k = e.target.dataset && e.target.dataset.k; if (k && byKey.get(k)) { e.preventDefault(); select(byKey.get(k)); } });
+  const reveal = n => { if (n.el.classList.contains("hidden")) showAll(); select(n); goTo({ x: n.x - Math.min(vb.w, 700) / 2, y: n.y - Math.min(vb.h, 500) / 2, w: Math.min(vb.w, 700), h: Math.min(vb.h, 500) }); };
+  document.addEventListener("click", e => {
+    const d = e.target.dataset || {};
+    if (d.k && byKey.get(d.k)) { e.preventDefault(); reveal(byKey.get(d.k)); }
+    if (d.iso && byKey.get(d.iso)) { e.preventDefault(); isolate(byKey.get(d.iso)); }
+  });
 
-  // Glossary, alphabetical, filtered by the search.
+  // Glossary, alphabetical, filtered by the search; Return goes to the first match.
+  let shown = [];
   function list(q) {
     q = key(q || "");
-    const shown = nodes.filter(n => !q || n.k.includes(q) || key(n.definition || "").includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+    shown = nodes.filter(n => !q || n.k.includes(q) || key(n.definition || "").includes(q)).sort((a, b) => a.name.localeCompare(b.name));
     $("list").innerHTML = shown.map(n => `<div class="t"><b><a data-k="${esc(n.k)}">${esc(n.name)}</a></b><small>${esc(n.definition || "")}</small></div>`).join("")
       || '<p class="empty">No matching term.</p>';
   }
   $("search").addEventListener("input", e => list(e.target.value));
+  $("search").addEventListener("keydown", e => { if (e.key === "Enter" && shown[0]) reveal(shown[0]); });
   list("");
+  window.addEventListener("resize", apply);
+  vb = frame(nodes); apply();
 })();
 </script>
 </body>

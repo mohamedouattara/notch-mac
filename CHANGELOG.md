@@ -24,6 +24,7 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 - Memory across conversations: the first message of a new conversation brings the agent passages of past conversations on the same subject (can be turned off in Settings › Assistant › Answers).
 - The glossary button shows a spinner while the glossary is being built or updated; a substantial conversation from before gets its glossary when you open it (from its 30 latest messages).
 - Files of a conversation: a 📎 count in the chat header lists what you attached (images, documents) and what the agent made (images, visuals, pages), to open, show in the Finder or go to the message.
+- Knowledge graph you can handle: drag a term, click to center it, double-click to isolate it with its links, scroll or pinch to zoom, hide a category from the legend, search and go. Auto-arrange with three layouts (organic, by category, radial around the selected term); names and dots keep their size at any zoom, link labels show for the term in focus (or all, on demand), and the glossary panel can be hidden.
 - Zoom in the viewers: pinch, ⌘-scroll around the pointer, ⌘+ ⌘− ⌘0 ⌘9, double-click to switch between fitted and actual size, drag or scroll to move; images open fitted to the window.
 - Open the files the agents link to: Markdown and text in a Notch reader, images and visuals in Notch's viewer, folders in the Finder, other files with their default app (links with spaces or relative paths used to fail with error -50).
 

@@ -379,6 +379,7 @@ private let frenchStrings: [String: String] = [
         "Screen": "Écran",
         "General": "Général",
         "Working…": "En cours…",
+        "the request came from another Codex session than this chat's, so Notch did not show it.": "la demande venait d’une autre session Codex que celle de ce chat, Notch ne l’a donc pas affichée.",
         "Side chat": "Aparté",
         "Clear the side chat": "Effacer l’aparté",
         "Knows the whole conversation; nothing you ask here is added to it.": "Connaît toute la conversation ; rien de ce que vous demandez ici n’y est ajouté.",

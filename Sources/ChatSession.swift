@@ -1642,7 +1642,13 @@ final class ChatSession: ObservableObject {
         guard agent == .codex else {
             return rejectAutomatically(tool, reason: L("the chat is now answering with another agent, so this Codex request could not be shown."), answer)
         }
-        guard CLIRunner.isWorkspace(payload["cwd"] as? String) else {
+        // Two separate checks. The session: the request must come from this chat's Codex thread (its session id),
+        // not from another Codex. The folder: the workspace or one of its subfolders, never a path outside it.
+        let session = payload["session_id"] as? String
+        if let session, let thread = sessionID, session != thread {
+            return rejectAutomatically(tool, reason: L("the request came from another Codex session than this chat's, so Notch did not show it."), answer)
+        }
+        guard CLIRunner.isInsideWorkspace(payload["cwd"] as? String) else {
             return rejectAutomatically(tool, reason: String(format: L("the request did not come from Notch's chat session (folder %@), so Notch did not show it."),
                                                             payload["cwd"] as? String ?? "?"), answer)
         }

@@ -180,10 +180,13 @@ final class CLIRunner {
         FileManager.default.fileExists(atPath: browserMCP.path) && executable("node") != nil
     }
 
-    /// True when `path` is Notch's own workspace: events of the chat's agents, not of the user's sessions.
-    static func isWorkspace(_ path: String?) -> Bool {
+    /// True when `path` is the workspace or a folder inside it (an agent may run a command from a subfolder).
+    /// Symbolic links and `..` are resolved first, so a path leading out of the workspace is never inside it.
+    static func isInsideWorkspace(_ path: String?) -> Bool {
         guard let path, !path.isEmpty else { return false }
-        return URL(fileURLWithPath: path).resolvingSymlinksInPath().path == workspace.resolvingSymlinksInPath().path
+        let root = workspace.resolvingSymlinksInPath().standardizedFileURL.path
+        let target = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().standardizedFileURL.path
+        return target == root || target.hasPrefix(root + "/")
     }
 
     static var workspace: URL {

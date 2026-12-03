@@ -57,6 +57,7 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 
 - Lean Claude Code calls: no MCP server and only the tools a turn uses (`--strict-mcp-config`, `--tools`); measured −88 to −89 % tokens per call (`tools/bench/tokens.py`, docs/energy.md). Long chats compacted past 200k tokens on both agents, concise reasoning summaries on Codex, background work on Haiku or Codex's Luna.
 - The detached chat is a real window: close, minimize to the Dock, zoom, full screen and tiling work as in any Mac app; its content no longer covers the title bar buttons, and a window enlarged past the screen comes back within reach.
+- A Codex command run from a subfolder of Notch's workspace now shows the approval card instead of being rejected as coming from another session: the request is tied to the chat by its Codex session id, and its folder must be the workspace or a folder inside it (links and `..` resolved).
 - A chat open in the notch is no longer replaced by an activity preview (it vanished for a few seconds, then the island folded).
 - Background work (titles, glossary, organization) runs on the conversation's own agent: a conversation with Codex no longer spends the Claude subscription. The other agent is only a fallback when this one is limited or above 85 % of a window.
 

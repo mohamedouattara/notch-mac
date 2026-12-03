@@ -174,6 +174,12 @@ struct ChatView: View {
 
     private static let bottomID = "chat-bottom"
 
+    private static func toEnd(_ proxy: ScrollViewProxy) {
+        for delay in [0.0, 0.15, 0.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { proxy.scrollTo(bottomID, anchor: .bottom) }
+        }
+    }
+
     /// Messages of the open conversation that contain the searched word (accents and case ignored).
     private var findMatches: [UUID] {
         let term = findText.trimmingCharacters(in: .whitespaces)
@@ -300,12 +306,11 @@ struct ChatView: View {
                     .padding(.vertical, 6)
                     .frame(maxWidth: .infinity)
                 }
-                // An existing conversation opens on its latest messages.
-                .defaultScrollAnchor(.bottom)
-                .onAppear { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
-                .onChange(of: chat.currentConversationID) { _, _ in
-                    DispatchQueue.main.async { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
-                }
+                // An existing conversation opens on its latest messages: an explicit scroll once laid out, then again a
+                // moment later (long answers and visuals settle their height). `defaultScrollAnchor(.bottom)` with a
+                // lazy list left the conversation blank until the reader scrolled.
+                .onAppear { Self.toEnd(proxy) }
+                .onChange(of: chat.currentConversationID) { _, _ in Self.toEnd(proxy) }
                 .onChange(of: chat.messages.count) { _, _ in
                     // A message sent: back to the end, wherever the reader was.
                     withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }

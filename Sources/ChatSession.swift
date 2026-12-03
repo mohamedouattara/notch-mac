@@ -2077,6 +2077,16 @@ final class ChatSession: ObservableObject {
         }
     }
 
+    // MARK: Command progress
+
+    /// The processes of the command the agent is running, watched while Advanced mode shows them.
+    let commandMonitor = CommandMonitor()
+    var turnUsesTerminal: Bool { turn?.terminal == true }
+    var agentPID: Int32? {
+        if agent == .codex { return codexRunner?.pid }
+        return process?.isRunning == true ? process?.processIdentifier : nil
+    }
+
     // MARK: Side chat
 
     /// Questions asked aside, per conversation: they see the whole conversation but never enter it (kept while

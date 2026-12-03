@@ -452,6 +452,9 @@ final class CLIRunner {
         try? inp.fileHandleForWriting.close()
     }
 
+    /// The agent's process while it runs (its commands are its descendants).
+    var pid: Int32? { process?.isRunning == true ? process?.processIdentifier : nil }
+
     func cancel() {
         if process?.isRunning == true { process?.terminate() }
         process = nil

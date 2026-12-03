@@ -8,6 +8,7 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 
 - Switch to the other agent at 95 % of a usage window or when a limit hits mid-answer, with the conversation, tool traces, images, the partial answer and a handoff brief written at 85 %; show a notice; return after the reset; queue the message until the reset when both agents are limited.
 - Show both agents' 5-hour and weekly windows in the header with countdowns and a refresh button; read Codex usage in real time from its logs and Claude usage from its stream (optional status-line relay).
+- Command progress (Advanced mode): while the agent runs a command, the working line shows it with its processor use over the last minute and whether it is active or waiting (no processor use for 20 s: network, a lock, an input, or stuck); unfolded, every process with its CPU, memory and running time. Seen by macOS, since neither Codex nor Claude Code report a command's output before it ends; sampled every 2 s only while shown.
 - Side chat (⌘J, or the bubble in the header): ask about a term or a detail in a panel beside the conversation. It knows the whole conversation and adds nothing to it; answered by the conversation's agent on its light model, kept while Notch runs.
 - Edit or delete one of your messages (on hover: copy, edit, delete). Editing restarts the conversation from it with the new wording; deleting removes it and its answer, for the agent too.
 - Queue messages while an answer runs (Return) and steer the answer in progress (⌘Return). Shift–Return inserts a new line.

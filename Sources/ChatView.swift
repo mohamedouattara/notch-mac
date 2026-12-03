@@ -174,6 +174,18 @@ struct ChatView: View {
 
     private static let bottomID = "chat-bottom"
 
+    /// The working line, and in Advanced mode the command running now, seen by macOS (active or waiting).
+    @ViewBuilder private func workingBlock(since: Date) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            WorkingLine(activity: chat.activity, since: since)
+            if uiMode == .advanced, chat.turnUsesTerminal {
+                CommandProgressView(monitor: chat.commandMonitor)
+                    .onAppear { chat.commandMonitor.watch { [weak chat] in chat?.agentPID } }
+                    .onDisappear { chat.commandMonitor.stop() }
+            }
+        }
+    }
+
     private static func toEnd(_ proxy: ScrollViewProxy) {
         for delay in [0.0, 0.15, 0.5] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { proxy.scrollTo(bottomID, anchor: .bottom) }
@@ -278,7 +290,7 @@ struct ChatView: View {
                                 // As in Claude and ChatGPT: while the agent works, a line under its answer says what it is
                                 // doing and for how long, so a pause in the text never looks like a finished answer.
                                 if isLast, chat.state == .waiting, message.role == .assistant, chat.depth == .quick, !chat.engineRunning {
-                                    WorkingLine(activity: chat.activity, since: message.date)
+                                    workingBlock(since: message.date)
                                         .padding(.top, message.text.isEmpty ? 0 : 4)
                                         .transition(.opacity)
                                 }

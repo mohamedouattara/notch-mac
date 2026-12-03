@@ -251,6 +251,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let chat = island?.chat, let id = UUID(uuidString: parts[2]) else { return .init(status: 404, json: [:]) }
             chat.setProject(id, to: String(data: r.body, encoding: .utf8))
             return .init(status: 200, json: ["ok": true])
+        case ("POST", "chat", 2) where parts[1] == "side":
+            // A side question (body: the text), answered aside: the conversation is not touched.
+            guard let chat = island?.chat else { return .init(status: 404, json: [:]) }
+            chat.askSide(String(data: r.body, encoding: .utf8) ?? "")
+            return .init(status: 202, json: ["ok": true])
         case ("PUT", "chat", 3) where parts[1] == "message":
             // Rewrites one of your messages (body: the new text): the conversation restarts from it.
             guard let chat = island?.chat, let id = UUID(uuidString: parts[2]),
@@ -298,7 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                        "agent": chat.agent.rawValue, "model": chat.model, "effort": chat.effort.rawValue,
                                        "depth": chat.depth.rawValue, "web": chat.webAccess, "terminal": chat.terminalAccess, "browser": chat.browserAccess,
                                        "approvals": chat.approvals.map { ["agent": $0.agent.rawValue, "tool": $0.tool, "detail": $0.detail] },
-                                       "conversation": chat.currentConversationID.uuidString, "knowledgeUpdating": chat.knowledgeUpdating,
+                                       "conversation": chat.currentConversationID.uuidString, "knowledgeUpdating": chat.knowledgeUpdating, "sideBusy": chat.sideBusy, "side": chat.side.map { ["role": $0.role.rawValue, "text": $0.text] },
                                        "handoff": chat.currentHandoff ?? "",
                                        "messages": chat.messages.map { m -> [String: Any] in
                                            ["id": m.id.uuidString, "role": m.role.rawValue, "text": m.text, "model": m.model ?? "", "provider": m.provider ?? "",

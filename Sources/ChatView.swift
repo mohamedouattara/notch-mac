@@ -25,6 +25,8 @@ struct ChatView: View {
     @State private var showPins = false
     @State private var showKnowledge = false
     @State private var showFiles = false
+    /// The side chat beside the conversation.
+    @State private var showSide = false
     /// Your message being rewritten, and the one waiting for the delete confirmation.
     @State private var editingMessage: UUID?
     @State private var editText = ""
@@ -96,6 +98,12 @@ struct ChatView: View {
                 if finding { findBar }
                 messageList
                     .environment(\.findTerm, finding ? findText.trimmingCharacters(in: .whitespaces) : "")
+                    .overlay(alignment: .trailing) {
+                        if showSide {
+                            SideChatPanel(chat: chat) { withAnimation(.easeOut(duration: 0.2)) { showSide = false } }
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
+                    }
                 // The composer follows the reading column (its text lines up with the messages), not the window.
                 VStack(spacing: 8) {
                     statusViews
@@ -434,6 +442,11 @@ struct ChatView: View {
             if !isHome, !chat.messages.isEmpty {
                 iconButton("magnifyingglass", L("Find in this conversation (⌘F)")) { finding ? closeFind() : openFind() }
                     .keyboardShortcut("f", modifiers: .command)
+                HeaderChip(symbol: "text.bubble", count: chat.side.isEmpty ? nil : chat.side.count / 2, tint: .notchSecondary,
+                           busy: chat.sideBusy, help: L("Side chat: ask without adding to the conversation (⌘J)")) {
+                    withAnimation(.easeOut(duration: 0.2)) { showSide.toggle() }
+                }
+                .keyboardShortcut("j", modifiers: .command)
             }
             // The conversation's chips, one style: files, knowledge, pins (each in its feature's color).
             let files = isHome ? [] : ConversationFile.all(in: chat.messages)

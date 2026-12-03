@@ -525,6 +525,25 @@ def test_codex_chat_spends_no_claude():
     return "glossary built on Codex, no Claude process started"
 
 
+def test_side_chat():
+    """A side question knows the conversation, and the conversation stays as it was."""
+    new_chat()
+    ask("Dans ce projet fictif, le robot Pélican importe les factures dans ORCA_DB. Réponds juste : noté.", **HAIKU, **PLAIN)
+    before = answered()["messages"]
+    status, _ = bus("POST", "/chat/side", "Que fait le robot Pélican ? Une phrase.")
+    assert status == 202, status
+    end = time.time() + 90
+    while time.time() < end:
+        st = chat()
+        if not st.get("sideBusy") and len(st.get("side", [])) == 2 and st["side"][1]["text"]: break
+        time.sleep(1)
+    st = chat()
+    answer = st["side"][1]["text"] if len(st.get("side", [])) == 2 else ""
+    assert "orca" in answer.lower() or "factur" in answer.lower(), answer
+    assert [m["text"] for m in st["messages"]] == [m["text"] for m in before], "the side question entered the conversation"
+    return f"side answer: {answer.strip()[:60]} · conversation unchanged ({len(before)} messages)"
+
+
 def test_delete_project_with_chats():
     ids = []
     for question in ("Réponds seulement : un.", "Réponds seulement : deux."):
@@ -825,7 +844,7 @@ def test_delete_cleans_up():
 TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mid_conversation, test_web_search_trace, test_browser_read_claude,
          test_browser_click_needs_approval, test_terminal_needs_approval, test_agent_switch_keeps_context,
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
-         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_claude_browser_view, test_knowledge_graph, test_teaching_style, test_memory_across_conversations, test_edit_and_delete_message, test_codex_chat_spends_no_claude, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
+         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_claude_browser_view, test_knowledge_graph, test_teaching_style, test_memory_across_conversations, test_edit_and_delete_message, test_codex_chat_spends_no_claude, test_side_chat, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
          test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_clipboard_offer_appears_then_folds,
          test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_project_instructions, test_assistant_autonomy, test_queue_and_steer, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
 

@@ -2071,6 +2071,59 @@ final class ChatSession: ObservableObject {
         }
     }
 
+    // MARK: Side chat
+
+    /// Questions asked aside, per conversation: they see the whole conversation but never enter it (kept while
+    /// Notch runs, not saved).
+    @Published private(set) var sideThreads: [UUID: [ChatMessage]] = [:]
+    @Published private(set) var sideBusy = false
+    private var sideRunner: CLIRunner?
+    var side: [ChatMessage] { sideThreads[conversationID] ?? [] }
+
+    /// A side question: answered by the conversation's agent on its light model, with the conversation as context.
+    func askSide(_ text: String) {
+        let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty, !sideBusy else { return }
+        let id = conversationID
+        let previous = sideThreads[id] ?? []
+        sideThreads[id] = previous + [ChatMessage(role: .user, text: question), ChatMessage(role: .assistant, text: "")]
+        sideBusy = true
+        // The conversation as it is (latest messages first kept), then the side exchange so far.
+        var transcript = messages.suffix(40).map { ($0.role == .user ? "User: " : "Assistant: ") + String($0.promptText.prefix(4000)) }
+        while transcript.joined().count > 60_000, transcript.count > 2 { transcript.removeFirst() }
+        let aside = previous.map { ($0.role == .user ? "Side question: " : "Side answer: ") + $0.text }
+        let input = "Main conversation (context only: do not continue it):\n" + transcript.joined(separator: "\n\n")
+            + (aside.isEmpty ? "" : "\n\nEarlier side questions:\n" + aside.joined(separator: "\n\n"))
+            + "\n\nSide question:\n" + question
+        let instructions = Self.basePrompt + " The user asks a side question about the conversation below, without adding it to that conversation. Answer only this question, briefly and precisely, using what the conversation says; explain terms in plain words. Do not use any tool."
+        let runner = CLIRunner()
+        sideRunner = runner
+        let agent = self.agent == .api ? AIAgent.claudeCode : self.agent
+        let light = agent == .claudeCode ? "haiku" : (CodexConfig.availableModels().first { $0.id.contains("luna") }?.id ?? "")
+        runner.run(agent: agent, model: light, instructions: instructions, input: input, effort: agent == .codex ? "low" : nil,
+                   onText: { [weak self] chunk in DispatchQueue.main.async {
+                       guard let self, var thread = self.sideThreads[id], let last = thread.indices.last else { return }
+                       thread[last].text += chunk
+                       self.sideThreads[id] = thread
+                   } },
+                   onFinish: { [weak self] error in DispatchQueue.main.async {
+                       guard let self else { return }
+                       self.sideBusy = false
+                       self.sideRunner = nil
+                       if let error, var thread = self.sideThreads[id], let last = thread.indices.last, thread[last].text.isEmpty {
+                           thread[last].text = "⚠️ " + error
+                           self.sideThreads[id] = thread
+                       }
+                   } })
+    }
+
+    func clearSide() {
+        sideRunner?.cancel()
+        sideRunner = nil
+        sideBusy = false
+        sideThreads[conversationID] = nil
+    }
+
     /// The conversation's glossary, read by the header and the agent; bumped when it changes.
     @Published private(set) var knowledge = KnowledgeGraph()
     /// Glossaries being built or updated (the header shows it for the open conversation).

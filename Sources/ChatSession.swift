@@ -626,9 +626,13 @@ final class ChatSession: ObservableObject {
         if collapsedProjects.contains(name) { collapsedProjects.remove(name) } else { collapsedProjects.insert(name) }
     }
 
-    /// One short call to the quickest model: Haiku, or Codex when Claude is out of usage or missing.
+    /// One short background call (Haiku on Claude, low effort on Codex), on the conversation's agent first.
     private func utilityCall(_ prompt: String, completion: @escaping ([String: Any]?) -> Void) {
-        guard let agent = AIAgent.chatAgents.first(where: {
+        // Background work (titles, glossary, organization) goes to the conversation's own agent: chatting with
+        // Codex must not spend the Claude subscription. The other agent is only a fallback, when this one is
+        // limited, missing or above 85 % of a window.
+        let order = [agent] + AIAgent.chatAgents.filter { $0 != agent }
+        guard let agent = order.first(where: {
             let pressure = usagePressure($0)
             return !stillLimited.contains($0) && !missingAgents.contains($0) && !pressure.reached
                 && pressure.fraction < Self.backgroundUsageThreshold

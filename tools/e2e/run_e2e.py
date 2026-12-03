@@ -505,6 +505,40 @@ def test_claude_advisor():
         defaults("claudeAdvisor", saved or None)
 
 
+def test_codex_chat_spends_no_claude():
+    """A Codex conversation runs its background work (title, glossary) on Codex: no Claude process is started."""
+    brief = ("Projet fictif Albatros. ORCA_DB est la base de recette ; le robot Pélican importe chaque nuit les factures "
+             "des fournisseurs dans ORCA_DB, puis le service Héron contrôle les montants et signale les écarts au tableau "
+             "de bord Mouette. ") * 16
+    seen = []
+    def watch():
+        out = subprocess.run(["pgrep", "-fl", "claude -p"], capture_output=True, text=True).stdout
+        seen.extend(out.splitlines())
+    def turn(text, count, **params):
+        ask(text, agent="codex", effort="low", **PLAIN, **params)
+        end = time.time() + 150
+        while time.time() < end:
+            st = chat(); watch()
+            if st.get("state") != "waiting" and len(st.get("messages", [])) >= count: return st
+            time.sleep(0.5)
+        raise AssertionError("Codex did not answer")
+    new_chat()
+    turn(brief + "Réponds juste : noté.", 2, keep=True)
+    conv = turn("Le service Héron envoie aussi un résumé hebdomadaire. Réponds juste : compris.", 4)["conversation"]
+    db = os.path.expanduser("~/Library/Application Support/Notch/notch.sqlite")
+    stored = lambda: subprocess.run(["sqlite3", db, f"SELECT 1 FROM knowledge WHERE conversation = '{conv.upper()}'"],
+                                    capture_output=True, text=True).stdout.strip()
+    end = time.time() + 120
+    while time.time() < end and not stored():
+        watch(); time.sleep(1)
+    built = bool(stored())
+    new_chat()
+    bus("DELETE", f"/chat/saved/{conv}")
+    assert built, "no glossary built"
+    assert not seen, f"Claude started during a Codex chat: {seen[:1]}"
+    return "glossary built on Codex, no Claude process started"
+
+
 def test_delete_project_with_chats():
     ids = []
     for question in ("Réponds seulement : un.", "Réponds seulement : deux."):
@@ -805,7 +839,7 @@ def test_delete_cleans_up():
 TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mid_conversation, test_web_search_trace, test_browser_read_claude,
          test_browser_click_needs_approval, test_terminal_needs_approval, test_agent_switch_keeps_context,
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
-         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_claude_browser_view, test_knowledge_graph, test_teaching_style, test_memory_across_conversations, test_edit_and_delete_message, test_claude_advisor, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
+         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_claude_browser_view, test_knowledge_graph, test_teaching_style, test_memory_across_conversations, test_edit_and_delete_message, test_claude_advisor, test_codex_chat_spends_no_claude, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
          test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_clipboard_offer_appears_then_folds,
          test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_project_instructions, test_assistant_autonomy, test_queue_and_steer, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
 

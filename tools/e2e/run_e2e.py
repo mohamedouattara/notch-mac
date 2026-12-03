@@ -553,10 +553,17 @@ def test_codex_command_in_workspace_subfolder():
         ask("Exécute la commande pwd avec le répertoire de travail (workdir) réglé sur le sous-dossier e2e-subfolder.",
             agent="codex", effort="low", web=0, terminal=1, browser=0)
         s = wait(lambda s: s.get("approvals") or idle(s), timeout=150)
-        assert s.get("approvals"), f"no approval card; answer: {last(s)['text'][-200:]}"
-        card = s["approvals"][0]
+        if s.get("approvals"):
+            card = s["approvals"][0]
+            new_chat()
+            return f"card shown: {card['tool']} · « {card['detail'][:60]} »"
+        # Assistant mode in full autonomy runs a harmless command without a card: it must have run in the subfolder,
+        # never been rejected as coming from another session.
+        m = last(s)
+        assert "did not come from" not in m["text"] and "ne venait pas" not in m["text"], m["text"]
+        assert any(t.startswith("Command:") for t in m["tools"]) and "e2e-subfolder" in m["text"], (m["tools"], m["text"][-200:])
         new_chat()
-        return f"card: {card['tool']} · « {card['detail'][:60]} »"
+        return "ran in the subfolder (allowed by the assistant's autonomy), not rejected"
     finally:
         if os.path.isdir(sub) and not os.listdir(sub): os.rmdir(sub)
 

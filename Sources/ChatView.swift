@@ -1347,6 +1347,55 @@ final class GlobalHotKey {
 }
 
 /// Panneau qui peut recevoir le clavier sans activer l'application (comme Spotlight).
+/// The chat's keys, shared by the notch's panel and the detached chat window.
+@MainActor
+enum ChatKeys {
+    /// A click on an inactive panel or chat window makes it key first, so the click reaches its target:
+    /// menus (model, depth, Organize, Aa) used to open late, or not at all, from an inactive window.
+    static func prepare(_ window: NSWindow, for event: NSEvent) {
+        if event.type == .leftMouseDown || event.type == .rightMouseDown, !window.isKeyWindow {
+            if window.styleMask.contains(.titled) { NSApp.activate(ignoringOtherApps: true) }
+            window.makeKey()
+        }
+    }
+
+    /// Editing shortcuts in a window without an Edit menu of its own; true when handled.
+    static func perform(_ event: NSEvent, in window: NSWindow, editing: Bool, pasteImage: (() -> Bool)?) -> Bool {
+        guard editing, let responder = window.firstResponder else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        guard let key = event.charactersIgnoringModifiers?.lowercased() else { return false }
+        if modifiers == [.command, .shift], key == "z", let undo = responder.undoManager, undo.canRedo { undo.redo(); return true }
+        if modifiers == .command, key == "v", pasteImage?() == true { return true }
+        if modifiers == .command {
+            let actions = ["a": "selectAll:", "c": "copy:", "v": "paste:", "x": "cut:"]
+            if let action = actions[key], responder.tryToPerform(NSSelectorFromString(action), with: window) { return true }
+            if key == "z", let undo = responder.undoManager, undo.canUndo { undo.undo(); return true }
+        }
+        return false
+    }
+}
+
+/// The detached chat: a real window (not a panel), so macOS gives it everything a window has — close, minimize to
+/// the Dock, zoom, full screen, tiling — and keeps its title bar reachable whatever its size.
+final class ChatAppWindow: NSWindow {
+    var handleKey: ((NSEvent) -> Bool)?
+    var pasteImage: (() -> Bool)?
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown && handleKey?(event) == true { return }
+        ChatKeys.prepare(self, for: event)
+        super.sendEvent(event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if handleKey?(event) == true { return true }
+        if ChatKeys.perform(event, in: self, editing: true, pasteImage: pasteImage) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 final class KeyablePanel: NSPanel {
     var handleKey: ((NSEvent) -> Bool)?
     var chatEditingKeys: (() -> Bool)?
@@ -1356,35 +1405,13 @@ final class KeyablePanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown && handleKey?(event) == true { return }
-        // A click on an inactive panel or chat window makes it key first, so the click reaches its target:
-        // menus (model, depth, Organize, Aa) used to open late, or not at all, from an inactive window.
-        if event.type == .leftMouseDown || event.type == .rightMouseDown, !isKeyWindow {
-            if styleMask.contains(.titled) { NSApp.activate(ignoringOtherApps: true) }
-            makeKey()
-        }
+        ChatKeys.prepare(self, for: event)
         super.sendEvent(event)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if handleKey?(event) == true { return true }
-        if chatEditingKeys?() == true, let responder = firstResponder {
-            let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
-            if let key = event.charactersIgnoringModifiers?.lowercased() {
-                if modifiers == [.command, .shift], key == "z", let undo = responder.undoManager, undo.canRedo {
-                    undo.redo()
-                    return true
-                }
-                if modifiers == .command, key == "v", pasteImage?() == true { return true }
-                if modifiers == .command {
-                    let actions = ["a": "selectAll:", "c": "copy:", "v": "paste:", "x": "cut:"]
-                    if let action = actions[key], responder.tryToPerform(NSSelectorFromString(action), with: self) { return true }
-                    if key == "z", let undo = responder.undoManager, undo.canUndo {
-                        undo.undo()
-                        return true
-                    }
-                }
-            }
-        }
+        if ChatKeys.perform(event, in: self, editing: chatEditingKeys?() == true, pasteImage: pasteImage) { return true }
         return super.performKeyEquivalent(with: event)
     }
 }

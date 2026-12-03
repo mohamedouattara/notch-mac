@@ -6,7 +6,7 @@ import AppKit
 @MainActor
 final class ChatWindowController: NSObject, NSWindowDelegate {
     private let chat: ChatSession
-    private var window: KeyablePanel?
+    private var window: ChatAppWindow?
     /// Chat keys shared with the island (⌘N, ⌘1-3, ⌘+ ⌘− ⌘0, Esc).
     var handleKey: ((NSEvent) -> Bool)?
     var pasteImage: (() -> Bool)?
@@ -20,7 +20,7 @@ final class ChatWindowController: NSObject, NSWindowDelegate {
 
     func show() {
         if window == nil {
-            let w = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: 760, height: 780),
+            let w = ChatAppWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 780),
                                  styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                  backing: .buffered, defer: false)
             w.title = L("Notch chat")
@@ -28,8 +28,7 @@ final class ChatWindowController: NSObject, NSWindowDelegate {
             w.titleVisibility = .hidden
             w.isReleasedWhenClosed = false
             w.hidesOnDeactivate = false
-            w.isFloatingPanel = false
-            w.becomesKeyOnlyIfNeeded = false
+            w.tabbingMode = .disallowed
             // Opens on the desktop (Space) in use, not on the one where it was first created.
             w.collectionBehavior = [.fullScreenPrimary, .managed, .moveToActiveSpace]
             w.minSize = NSSize(width: 440, height: 380)
@@ -37,10 +36,10 @@ final class ChatWindowController: NSObject, NSWindowDelegate {
             w.contentView = FirstMouseHostingView(rootView: ChatWindowRoot(chat: chat, window: w))
             w.delegate = self
             w.handleKey = { [weak self] event in self?.handleKey?(event) ?? false }
-            w.chatEditingKeys = { true }
             w.pasteImage = { [weak self] in self?.pasteImage?() ?? false }
             if !w.setFrameUsingName("NotchChatWindow") { w.center() }
             w.setFrameAutosaveName("NotchChatWindow")
+            Self.keepReachable(w)
             window = w
         }
         // While the chat has its window, Notch is a regular app: Dock icon (it can be kept in the Dock), ⌘Tab, menus.
@@ -49,7 +48,21 @@ final class ChatWindowController: NSObject, NSWindowDelegate {
             installMainMenu()
         }
         NSApp.activate(ignoringOtherApps: true)
+        if let window { Self.keepReachable(window) }
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// A saved size from another screen, or a window dragged past the top, can leave the title bar (and its close
+    /// and minimize buttons) out of reach: the window is brought back inside the visible area of its screen.
+    private static func keepReachable(_ w: NSWindow) {
+        guard !w.styleMask.contains(.fullScreen),
+              let visible = (w.screen ?? NSScreen.main)?.visibleFrame else { return }
+        var f = w.frame
+        f.size.width = min(f.width, visible.width)
+        f.size.height = min(f.height, visible.height)
+        f.origin.x = min(max(f.minX, visible.minX), visible.maxX - f.width)
+        f.origin.y = min(max(f.minY, visible.minY), visible.maxY - f.height)
+        if f != w.frame { w.setFrame(f, display: false) }
     }
 
     private func installMainMenu() {
@@ -74,6 +87,9 @@ final class ChatWindowController: NSObject, NSWindowDelegate {
                             item(L("Cut"), #selector(NSText.cut(_:)), "x"), item(L("Copy"), #selector(NSText.copy(_:)), "c"),
                             item(L("Paste"), #selector(NSText.paste(_:)), "v"), item(L("Select All"), #selector(NSText.selectAll(_:)), "a")])
         submenu(L("Window"), [item(L("Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m"),
+                              item(L("Zoom"), #selector(NSWindow.performZoom(_:)), ""),
+                              item(L("Enter Full Screen"), #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
+                              .separator(),
                               item(L("Close"), #selector(NSWindow.performClose(_:)), "w")])
         NSApp.mainMenu = main
     }
@@ -104,12 +120,13 @@ private struct ChatWindowRoot: View {
     @AppStorage(IslandAppearance.key) private var appearance = IslandAppearance.system
 
     var body: some View {
+        // The content stays below the title bar (the safe area), so it never covers the close, minimize and zoom
+        // buttons; in full screen the title bar goes and the content moves up by itself. Only the background fills
+        // the whole window.
         ChatView(chat: chat, onResize: { _ in }, detached: true)
-            .padding(.top, 22)                       // room for the window buttons
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.islandBackground)
-            .ignoresSafeArea()
+            .background(Color.islandBackground.ignoresSafeArea())
             .onChange(of: appearance, initial: true) { _, value in
                 window?.appearance = switch value {
                 case .system: nil

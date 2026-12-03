@@ -565,6 +565,9 @@ final class IslandController {
 
     private func peek(_ activity: Activity) {
         guard !interactive, !isHidden, !LockScreen.shared.locked else { return }
+        // A chat open in the notch is never replaced by a preview (it used to vanish for 4.5 s, then the island
+        // folded with it): the activity stays in the notch's list, and requests still show once the chat closes.
+        if chat.open && !chat.detached { return }
         if !store.agentRequests.isEmpty && !activity.isAgentRequest { return }
         if model.expanded, let current = model.peeking, activity.id != current.id,
            activity.priority < current.priority { return }

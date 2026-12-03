@@ -1362,9 +1362,13 @@ final class ChatSession: ObservableObject {
                     "--verbose", "--settings", "{\"disableAllHooks\":true,\"alwaysThinkingEnabled\":true}",
                     "--system-prompt", systemPrompt(web: web, terminal: terminal)]
         var denied = ["NotebookEdit", "Task", "Agent"]
-        // ToolSearch : Claude Code s'en sert pour charger les outils web, différés par défaut.
-        if web { args += ["--allowedTools", "WebSearch WebFetch ToolSearch"] } else { denied += ["WebFetch", "WebSearch"] }
         let browser = turn?.browser == true
+        // Lean: no MCP server but Claude in Chrome (--chrome) when the browser is on, and only the built-in tools
+        // this turn may use. Measured: ~77k tokens for a web question before, ~10k after.
+        let tools = (web ? ["WebSearch", "WebFetch"] : []) + (terminal ? ["Bash", "Read", "Edit", "Write", "Glob", "Grep"] : [])
+        args += CLIRunner.leanClaude(tools: tools)   // approvals still reach Notch (checked: Bash asks over stdio)
+        args += ["--autocompact", String(CLIRunner.compactAt)]
+        if web { args += ["--allowedTools", "WebSearch WebFetch"] } else { denied += ["WebFetch", "WebSearch"] }
         // Reasoning summaries for the chat's "Thinking" section (without it, the thinking text comes empty).
         args += ["--thinking-display", "summarized"]
         if browser {

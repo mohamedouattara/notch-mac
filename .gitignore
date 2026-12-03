@@ -14,3 +14,4 @@ eval/results/
 *.sqlite-wal
 *.sqlite-shm
 .playwright-mcp/
+tokens-result.json

@@ -7,7 +7,8 @@ Notch stays in the notch all day, so it must cost nothing when nothing happens. 
 ## Contents
 
 1. [How does Notch stay energy efficient?](#1-how-does-notch-stay-energy-efficient)
-2. [Quiz](#quiz)
+2. [How does Notch save tokens?](#2-how-does-notch-save-tokens)
+3. [Quiz](#quiz)
 
 ---
 
@@ -40,6 +41,31 @@ Use `notch media` to check whether the spectrum is active. `notch media spectrum
 - **Codex usage** is read from FSEvents on its logs, with a 10-second latency, instead of polling.
 - **Artifacts** render live in the last answer only; older ones wait for a click. The generation animation is one Core Animation layer that stops with the block.
 - **Screenshots** are detected with FSEvents on the screenshot folder.
+
+---
+
+## 2. How does Notch save tokens?
+
+Your subscriptions give each agent a usage window. Every call Notch makes counts against it, so Notch sends each agent only what the call needs. The goal is longer sessions, with the same answers.
+
+- **No MCP server, only the tools a turn uses.** Claude Code otherwise sends every tool definition of your MCP servers and its own tools with each call. Notch starts it with `--strict-mcp-config` and `--tools` set to the tools of the turn: none, the web, the terminal, plus Claude in Chrome when the browser is on.
+- **Background work on the conversation's agent, on its light model.** Titles, the glossary and the organization run on the agent you are talking to (a Codex conversation never spends Claude usage), on Haiku or on Codex's Luna.
+- **Long conversations compacted past 200,000 tokens,** instead of re-reading the whole history at every turn; concise reasoning summaries on Codex.
+- **A failed glossary update waits for the next six messages** instead of running again after each answer.
+
+Measured with `tools/bench/tokens.py` (same questions before and after, tokens read by the model per call):
+
+| Call | Before | After | Change |
+|---|---|---|---|
+| Claude background call (Haiku, glossary) | 24,721 | 2,825 | −89 % |
+| Claude chat turn without tools (Sonnet) | 24,606 | 2,710 | −89 % |
+| Claude chat turn with the web (Sonnet) | 76,415 | 8,830 | −88 % |
+| Codex background call (default model → Luna) | 18,574 | 16,534 | −11 %, on a lighter model |
+
+> [!NOTE]
+> Codex's own instructions and tools make most of its 16,500 tokens; Notch already turns off its MCP servers and plugins.
+
+**In summary:** Notch gives each call only the tools and context it needs, so the same usage window lasts much longer.
 
 ---
 

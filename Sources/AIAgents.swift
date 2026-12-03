@@ -167,6 +167,15 @@ final class CLIRunner {
             .map { $0.components(separatedBy: "=").last!.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'"))) }
             .flatMap { $0.isEmpty ? nil : $0 }
     }
+    /// Claude Code with nothing it does not need: no MCP server (yours stay in your own sessions), and only the
+    /// built-in tools named here. Each Notch call used to carry every tool definition.
+    static func leanClaude(tools: [String]) -> [String] {
+        ["--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}", "--tools", tools.joined(separator: ",")]
+    }
+
+    /// Long conversations are summarized past this size, so a turn no longer re-reads a huge history.
+    static let compactAt = 200_000
+
     static var codexBrowserReady: Bool {
         FileManager.default.fileExists(atPath: browserMCP.path) && executable("node") != nil
     }
@@ -257,7 +266,9 @@ final class CLIRunner {
                 args += ["--disable", "hooks"]
             }
             // Reasoning summaries for the chat's "Thinking" section.
-            if chat { args += ["-c", "model_reasoning_summary=\"detailed\""] }
+            // Concise reasoning summaries (enough for the "Thinking" section, fewer tokens than detailed ones), and
+            // long conversations compacted past 200k tokens instead of re-read whole at every turn.
+            if chat { args += ["-c", "model_reasoning_summary=\"concise\"", "-c", "model_auto_compact_token_limit=\(Self.compactAt)"] }
             args += ["--json", "--skip-git-repo-check", "-c", "notify=[]",
                      "-c", "model_reasoning_effort=\"\(effort ?? "low")\""]
             if !chat { args += ["--ephemeral"] }
@@ -300,8 +311,10 @@ final class CLIRunner {
             var args = ["-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
                         "--no-session-persistence", "--settings", "{\"disableAllHooks\":true}",
                         "--system-prompt", instructions]
-            args += web ? ["--allowedTools", "WebSearch WebFetch ToolSearch", "--disallowedTools", "Bash Edit Write Read Glob Grep NotebookEdit Task Agent"]
-                        : ["--disallowedTools", "Bash Edit Write Read Glob Grep WebFetch WebSearch NotebookEdit Task Agent"]
+            // Lean: no MCP server and only the built-in tools this call uses (none, or the web). The user's MCP
+            // servers and every tool definition otherwise ride along with each call (measured: ~24k tokens → ~3k).
+            args += CLIRunner.leanClaude(tools: web ? ["WebSearch", "WebFetch"] : [])
+            args += web ? ["--allowedTools", "WebSearch WebFetch"] : []
             if !model.isEmpty { args += ["--model", model] }
             if let effort { args += ["--effort", effort] }
             p.arguments = args

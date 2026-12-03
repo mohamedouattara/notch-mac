@@ -568,6 +568,23 @@ def test_codex_command_in_workspace_subfolder():
         if os.path.isdir(sub) and not os.listdir(sub): os.rmdir(sub)
 
 
+def test_codex_browser_opens_no_tab_unused():
+    """Browser on, but a message that needs no browser: Codex's turn opens no Chrome tab."""
+    count = lambda: int(subprocess.run(["osascript", "-e", 'tell application "Google Chrome" to set n to 0',
+        "-e", 'tell application "Google Chrome" to repeat with w in windows', "-e", "set n to n + (count of tabs of w)",
+        "-e", "end repeat", "-e", "return n"], capture_output=True, text=True).stdout.strip() or 0)
+    before = count()
+    new_chat()
+    ask("Quelle est la capitale du Japon ? Réponds avec le mot seul.", agent="codex", effort="low", web=0, terminal=0, browser=1)
+    m = last(answered())
+    time.sleep(3)
+    after = count()
+    new_chat()
+    assert "tokyo" in m["text"].lower(), m["text"]
+    assert after <= before, f"a Chrome tab was opened ({before} → {after})"
+    return f"answer: {m['text'].strip()} · Chrome tabs {before} → {after}"
+
+
 def test_delete_project_with_chats():
     ids = []
     for question in ("Réponds seulement : un.", "Réponds seulement : deux."):
@@ -868,7 +885,7 @@ def test_delete_cleans_up():
 TESTS = [test_quick_answer_and_title, test_context_memory, test_access_change_mid_conversation, test_web_search_trace, test_browser_read_claude,
          test_browser_click_needs_approval, test_terminal_needs_approval, test_agent_switch_keeps_context,
          test_limit_mid_answer_handoff, test_switch_before_limit_and_return, test_handoff_brief,
-         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_claude_browser_view, test_knowledge_graph, test_teaching_style, test_memory_across_conversations, test_edit_and_delete_message, test_codex_chat_spends_no_claude, test_side_chat, test_codex_command_in_workspace_subfolder, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
+         test_usage_windows_and_refresh, test_organize_route, test_codex_browser_read, test_codex_browser_same_tab, test_codex_browser_opens_no_tab_unused, test_claude_browser_view, test_knowledge_graph, test_teaching_style, test_memory_across_conversations, test_edit_and_delete_message, test_codex_chat_spends_no_claude, test_side_chat, test_codex_command_in_workspace_subfolder, test_keep_screen_on, test_delete_project_with_chats, test_rejection_without_card_says_so, test_thinking_is_shown,
          test_codex_reasoning_is_shown, test_ephemeral_tests_leave_no_history, test_debate_exchange_live, test_tokens_per_answer, test_queue_until_reset, test_clipboard_offer_appears_then_folds,
          test_clipboard_offer_can_be_turned_off, test_screenshot_offer, test_always_allow_rule, test_project_instructions, test_assistant_autonomy, test_queue_and_steer, test_answer_language_setting, test_explain_and_debug_actions, test_delete_cleans_up]
 

@@ -35,6 +35,7 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 - Add assistant mode: hold ⌃⌥Space and speak, or type; autonomy Always ask (default), Safe by default or Full access; destructive commands always wait for approval. Turning it on turns on web, terminal and browser, and any tool can be kept out.
 - Let agents use the user's own Chrome (Claude in Chrome; Codex through Playwright MCP in extension mode).
 - Show the page the agent is using in the browser inside its answer, updated after each of its actions (no polling), with a Live badge while it works; click to see it full size, or ↗ to bring that same Chrome tab forward. Codex pages are captured by Notch, which follows a tab Codex opens; Claude in Chrome takes one screenshot per page change for it.
+- A message that never uses the browser no longer opens a Chrome tab: Notch joins Chrome only after Codex's first browser action, then keeps that tab for the next turns.
 - Keep Codex in the same Chrome tab for the whole conversation instead of opening a new tab group at every turn; a new conversation gets its own tab. The browser connection stops 15 minutes after the last browser turn or when Notch quits.
 - Add "Always allow" rules, never for risky commands. Explain rejections made by Notch instead of attributing them to the user.
 

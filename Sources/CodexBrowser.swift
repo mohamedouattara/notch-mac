@@ -40,6 +40,12 @@ enum CodexBrowser {
     /// Captures the page Codex is on for this conversation, after one of its browser actions: the chat shows it, so
     /// the user follows along without switching to Chrome. Writes a JPEG at `file`; `done` gets the page's title
     /// and address, or nil when there is nothing to show.
+    /// Codex has just used the browser in this conversation: keep that browser connection for the next turns.
+    static func join(_ conversation: UUID) {
+        guard let server = servers[conversation], server.isRunning else { return }
+        server.join()
+    }
+
     static func capture(for conversation: UUID, to file: URL, done: @escaping (_ title: String?, _ page: String?) -> Void) -> Bool {
         guard let server = servers[conversation], server.isRunning else { return false }
         server.capture(to: file, done: done)
@@ -158,25 +164,40 @@ enum CodexBrowser {
 
         /// Opens Notch's own session on the server and connects it to Chrome. While this session is open, the
         /// browser connection outlives each Codex turn (the server closes it when its last client leaves).
+        private var sessionOpen = false
+        private var joining = false
+
+        /// Opens Notch's own session on the server, without touching Chrome: a message that never uses the browser
+        /// must not open a tab. Chrome is joined only after Codex's first browser action (`join`).
         private func hold(_ url: URL) {
             keeper = URLSession(configuration: .ephemeral)
             post(["jsonrpc": "2.0", "id": 1, "method": "initialize",
                   "params": ["protocolVersion": "2025-03-26", "capabilities": [String: Any](),
                              "clientInfo": ["name": "Notch", "version": "1"]]]) { [weak self] _ in
                 self?.post(["jsonrpc": "2.0", "method": "notifications/initialized"]) { _ in
-                    // Listing the tabs is read-only; it makes the server connect this session to Chrome.
-                    self?.call("browser_tabs", ["action": "list"]) { _ in
-                        guard let self else { return }
-                        self.held = true
-                        if let (file, done) = self.nextCapture { self.nextCapture = nil; self.capture(to: file, done: done) }
-                    }
+                    guard let self else { return }
+                    self.sessionOpen = true
+                    if self.nextCapture != nil { self.join() }
                 }
+            }
+        }
+
+        /// Codex used the browser: Notch's session joins the browser Codex opened (listing the tabs is read-only
+        /// and opens nothing new), so the connection — and the tab — outlive Codex's turn.
+        func join() {
+            guard sessionOpen, !held, !joining else { return }
+            joining = true
+            call("browser_tabs", ["action": "list"]) { [weak self] _ in
+                guard let self else { return }
+                self.joining = false
+                self.held = true
+                if let (file, done) = self.nextCapture { self.nextCapture = nil; self.capture(to: file, done: done) }
             }
         }
 
         /// One capture at a time; a request made meanwhile replaces the waiting one (only the latest page matters).
         func capture(to file: URL, done: @escaping (String?, String?) -> Void) {
-            guard held, !capturing else { nextCapture = (file, done); return }
+            guard held, !capturing else { nextCapture = (file, done); join(); return }
             capturing = true
             call("browser_tabs", ["action": "list"]) { [weak self] tabs in
                 guard let self else { return }

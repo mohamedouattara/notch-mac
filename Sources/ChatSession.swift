@@ -1569,6 +1569,7 @@ final class ChatSession: ObservableObject {
                             onTool: { [weak self] trace in DispatchQueue.main.async {
                                 guard let self, self.attemptID == id, self.state == .waiting else { return }
                                 self.recordTool(trace)
+                                if browser, trace.summary.hasPrefix("Tool: notch_browser.") { CodexBrowser.join(conversation) }
                                 if browser, Self.changesPage(trace.summary) { self.captureCodexPage(conversation: conversation) }
                             } },
                             onUsage: { [weak self] delta in DispatchQueue.main.async {

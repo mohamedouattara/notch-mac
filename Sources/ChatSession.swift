@@ -233,7 +233,6 @@ final class ChatSession: ObservableObject {
     private var runningBrowser: Bool?
     private var runningLanguage: AnswerLanguage?
     private var runningStyle: AnswerStyle?
-    private var runningAdvisor: ClaudeAdvisor?
     /// Web, terminal and browser access of the Claude session in use.
     private var sessionAccess: [Bool]?
     private var runningEffort: ChatEffort?
@@ -641,7 +640,9 @@ final class ChatSession: ObservableObject {
         let runner = CLIRunner()
         utilityRunners.append(runner)
         var text = ""
-        runner.run(agent: agent, model: claude ? "haiku" : "", instructions: "", input: prompt,
+        // The light model of each side: Haiku, or Codex's fast and affordable one (Luna) when the account has it.
+        let light = claude ? "haiku" : (CodexConfig.availableModels().first { $0.id.contains("luna") }?.id ?? "")
+        runner.run(agent: agent, model: light, instructions: "", input: prompt,
                    effort: claude ? nil : "low",
                    onText: { chunk in DispatchQueue.main.async { text += chunk } },
                    onFinish: { [weak self, weak runner] error in DispatchQueue.main.async {
@@ -1324,10 +1325,7 @@ final class ChatSession: ObservableObject {
             prompt += " You can use the user's web browser with your browser tools: open and read pages, and when the user asks, click, type and fill forms. Reading runs freely; every action that clicks, types, sends or runs a script waits for the user's approval in the notch, and may be denied: then do not retry it. Say in one short sentence what you are about to do. Never enter passwords or payment details, never confirm a purchase, a payment, a deletion or a message to someone without the user's explicit instruction in this conversation; stop and ask instead. When done, report what you did and what you found, with the page links."
         }
         if turn?.assistant == true { prompt += AssistantMode.instructions }
-        // The advisor is a tool too: when it applies, it stays allowed (and is worth calling on hard questions).
-        let advised = agent == .claudeCode && ClaudeAdvisor.current.argument(for: model) != nil
-        if advised { prompt += " You have an advisor (a stronger model): consult it before answering a complex or ambiguous request, or when you are unsure; not for simple questions." }
-        if !web && !terminal && turn?.browser != true { prompt += advised ? " Do not use any tool other than the advisor." : " Do not use any tool." }
+        if !web && !terminal && turn?.browser != true { prompt += " Do not use any tool." }
         return prompt
     }
 
@@ -1336,8 +1334,7 @@ final class ChatSession: ObservableObject {
         // Modèle changé (niveau relevé) : la session repart avec le nouveau modèle, contexte conservé (--resume).
         if process?.isRunning == true, runningModel != model || runningWeb != web
             || runningTerminal != terminal || runningEffort != effort || runningBrowser != (turn?.browser == true)
-            || runningLanguage != AnswerLanguage.current || runningStyle != AnswerStyle.current
-            || runningAdvisor != ClaudeAdvisor.current {
+            || runningLanguage != AnswerLanguage.current || runningStyle != AnswerStyle.current {
             // The answer language is in the session's instructions: a change starts a new session.
             stopProcess(immediately: true)
         }
@@ -1385,8 +1382,6 @@ final class ChatSession: ObservableObject {
         args += ["--disallowedTools", denied.joined(separator: " ")]
         if !model.isEmpty { args += ["--model", model] }
         if let value = effort.argument { args += ["--effort", value] }
-        // Claude's advisor (Settings › Assistant): a stronger model consulted at key moments, for weaker models only.
-        if let advisor = ClaudeAdvisor.current.argument(for: model) { args += ["--advisor", advisor] }
         if let sessionID { args += ["--resume", sessionID] }   // reprise d'une conversation gardée
         p.arguments = args
         let out = Pipe(), inp = Pipe(), err = Pipe()
@@ -1435,7 +1430,6 @@ final class ChatSession: ObservableObject {
         runningEffort = effort
         runningLanguage = AnswerLanguage.current
         runningStyle = AnswerStyle.current
-        runningAdvisor = ClaudeAdvisor.current
         input = inp.fileHandleForWriting
     }
 
@@ -1455,11 +1449,6 @@ final class ChatSession: ObservableObject {
             case "system":
                 if let id = event["session_id"] as? String { sessionID = id }
             case "assistant":
-                // The advisor consulted: shown among the answer's tools ("Advisor: Opus").
-                for block in (event["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
-                where block["type"] as? String == "server_tool_use" && block["name"] as? String == "advisor" {
-                    recordTool(ToolTrace(summary: "Advisor: " + ClaudeAdvisor.current.title))
-                }
                 for block in (event["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
                 where block["type"] as? String == "tool_use" && block["name"] as? String != "ToolSearch" {
                     if (block["name"] as? String)?.hasPrefix("mcp__claude-in-chrome__") == true,
@@ -1487,14 +1476,13 @@ final class ChatSession: ObservableObject {
                     if !written.isEmpty, !written.hasSuffix("\n") { appendText("\n\n") }
                 }
                 if let e = event["event"] as? [String: Any], e["type"] as? String == "content_block_start",
-                   let block = e["content_block"] as? [String: Any], ["tool_use", "server_tool_use"].contains(block["type"] as? String ?? "") {
+                   let block = e["content_block"] as? [String: Any], block["type"] as? String == "tool_use" {
                     switch block["name"] as? String {
                     case "WebSearch": activity = L("Searching the web…")
                     case "WebFetch": activity = L("Reading a web page…")
                     case "Bash": activity = L("Preparing a command…")
                     case "Edit", "Write": activity = L("Preparing a file change…")
                     case let name? where name.hasPrefix("mcp__claude-in-chrome__"): activity = L("Using the browser…")
-                    case "advisor": activity = String(format: L("Consulting the advisor (%@)…"), ClaudeAdvisor.current.title)
                     default: break
                     }
                 }
@@ -2094,9 +2082,10 @@ final class ChatSession: ObservableObject {
         utilityCall(Knowledge.prompt(messages: messages, from: knowledge.covered, known: knowledge)) { [weak self] json in
             guard let self else { return }
             self.knowledgeInFlight.remove(id)
-            guard let json else { return }
             var graph = id == self.conversationID ? self.knowledge : Knowledge.load(id)
-            Knowledge.merge(json, into: &graph)
+            // A failed attempt still counts as done for these messages: the next try waits for 6 more, instead of
+            // spending a call after every answer.
+            if let json { Knowledge.merge(json, into: &graph) }
             graph.covered = count
             Knowledge.save(graph, id)
             if id == self.conversationID { self.knowledge = graph }

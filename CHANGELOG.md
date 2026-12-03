@@ -34,7 +34,6 @@ All notable changes to Notch are listed here. Versions follow [Semantic Versioni
 - Let agents use the user's own Chrome (Claude in Chrome; Codex through Playwright MCP in extension mode).
 - Show the page the agent is using in the browser inside its answer, updated after each of its actions (no polling), with a Live badge while it works; click to see it full size, or ↗ to bring that same Chrome tab forward. Codex pages are captured by Notch, which follows a tab Codex opens; Claude in Chrome takes one screenshot per page change for it.
 - Keep Codex in the same Chrome tab for the whole conversation instead of opening a new tab group at every turn; a new conversation gets its own tab. The browser connection stops 15 minutes after the last browser turn or when Notch quits.
-- Claude's advisor (Settings › Assistant): Opus or Sonnet guides every weaker Claude model of Notch at key moments, through Claude Code's advisor tool; the consultation shows among the answer's tools and the status line. Left out where it adds nothing (an advisor must be more capable); Codex has none.
 - Add "Always allow" rules, never for risky commands. Explain rejections made by Notch instead of attributing them to the user.
 
 ### Interface
